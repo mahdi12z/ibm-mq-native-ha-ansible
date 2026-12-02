@@ -100,20 +100,51 @@ def verify_pre_jks_checkpoint(state, expected_plan):
                     and private_key.public_key().public_numbers() == csr.public_key().public_numbers(),
                     'Client private key disagrees with its CSR')
 
-if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web','resume-nginx']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
-    if x.mode == 'resume-tls':
-        verify_pre_jks_checkpoint(state, p)
-    elif x.mode in ('resume-web', 'resume-nginx'):
-        require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
-                'A private existing deployment state directory is required')
-        require(x.mode == 'resume-nginx' or {path.name for path in state.iterdir()} ==
+def verify_signed_state(state, p, *, before_mqweb=False):
+    require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
+            'A private existing deployment state directory is required')
+    if before_mqweb:
+        require({path.name for path in state.iterdir()} ==
                 {'plan.json', 'csr', 'client-private', 'bundle', 'ca-private', 'ca-pins.json'},
                 'Expected the signed, pre-start deployment checkpoint')
-        require(json.loads((state / 'plan.json').read_text()) == p,
-                'Existing certificate plan differs from the current deployment inputs')
-        check_issued(p, state / 'csr', state / 'bundle',
-                     json.loads((state / 'ca-pins.json').read_text()))
+    require(json.loads((state / 'plan.json').read_text()) == p,
+            'Existing certificate plan differs from the current deployment inputs')
+    check_issued(p, state / 'csr', state / 'bundle',
+                 json.loads((state / 'ca-pins.json').read_text()))
+
+
+def verify_controller_keys(state, plan):
+    domains = {endpoint['trust_domain'] for endpoint in plan['endpoints'].values()}
+    client_ids = {name for name, endpoint in plan['endpoints'].items()
+                  if endpoint['host'] == 'controller'}
+    groups = (
+        ('ca-private', state / 'bundle' / 'ca', domains),
+        ('client-private', state / 'bundle' / 'issued', client_ids),
+    )
+    for private_dir, certificates, names in groups:
+        directory = state / private_dir
+        require(directory.is_dir() and not directory.is_symlink()
+                and directory.stat().st_mode & 0o077 == 0,
+                'Missing or unprotected directory: ' + private_dir)
+        for label in sorted(names):
+            path = directory / (label + '.key')
+            require(path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o077 == 0,
+                    'Missing or unprotected key: ' + label)
+            key = s.load_pem_private_key(path.read_bytes(), password=None)
+            cert = x509.load_pem_x509_certificate((certificates / (label + '.crt')).read_bytes())
+            require(isinstance(key, rsa.RSAPrivateKey)
+                    and key.public_key().public_numbers() == cert.public_key().public_numbers(),
+                    'Private key does not match certificate: ' + label)
+
+
+if __name__=='__main__':
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web','resume-nginx','controller-check']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    if x.mode == 'resume-tls':
+        verify_pre_jks_checkpoint(state, p)
+    elif x.mode in ('resume-web', 'resume-nginx', 'controller-check'):
+        verify_signed_state(state, p, before_mqweb=x.mode == 'resume-web')
+        if x.mode == 'controller-check':
+            verify_controller_keys(state, p)
     else:
         require(state.is_absolute() and not state.exists(), 'Fresh unique state directory required')
     if x.mode=='init':
