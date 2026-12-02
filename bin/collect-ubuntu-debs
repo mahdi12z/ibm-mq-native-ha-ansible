@@ -15,7 +15,7 @@ mq)
   pkgs=(acl openssl python3 python3-apt ca-certificates "$@") ;;
 nginx)
   [[ $# == 0 ]] || exit 2
-  pkgs=(nginx acl openssl ca-certificates curl python3 python3-apt) ;;
+  pkgs=(nginx acl openssl ca-certificates curl libcurl4t64 python3 python3-apt) ;;
 *) exit 2;;
 esac
 apt-get -s --no-install-recommends --no-remove install "${pkgs[@]}"
