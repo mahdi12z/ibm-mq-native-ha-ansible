@@ -90,12 +90,12 @@
     register: mq_license_result
   - name: Simulate package installation without removal
     ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-s'', ''--no-remove'', ''--no-download'', ''install'']
+      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-s'', ''--no-remove'', ''--no-download'', ''install'']
         + (mq_selected_debs.stdout | from_json) }}'
     changed_when: false
   - name: Install MQ package set without network downloads
     ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-y'', ''--no-remove'', ''--no-download'', ''install'']
+      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-y'', ''--no-remove'', ''--no-download'', ''install'']
         + (mq_selected_debs.stdout | from_json) }}'
     environment:
       DEBIAN_FRONTEND: noninteractive
