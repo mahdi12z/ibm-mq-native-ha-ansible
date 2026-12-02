@@ -93,3 +93,7 @@
     failed_when: group_collision.rc != 2
     when: release_require_clean | default(false) | bool and inventory_hostname in
       groups.mq_nodes
+  - name: Record successful completion of the clean-state audit
+    ansible.builtin.set_fact:
+      release_clean_audit_passed: true
+    when: release_require_clean | default(false) | bool
