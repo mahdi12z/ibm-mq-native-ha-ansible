@@ -13,7 +13,7 @@
 - name: Import CA and signed reply into JKS
   ansible.builtin.command:
     argv:
-    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - '{{ mq_install_path }}/bin/runmqktool'
     - -importcert
     - -noprompt
     - -alias
@@ -38,7 +38,7 @@
 - name: Verify installed JKS certificate
   ansible.builtin.command:
     argv:
-    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - '{{ mq_install_path }}/bin/runmqktool'
     - -exportcert
     - -rfc
     - -alias
