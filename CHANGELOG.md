@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Issue all private lab roots and signed endpoint certificates for ten calendar years. Keep validation compatible with existing shorter-lived deployments.
+
 ## 1.0.0-rc.2
 
 - Based on the supplied 61-file integrity-verified integration bundle, including the revised safe media archive parser and tests.
