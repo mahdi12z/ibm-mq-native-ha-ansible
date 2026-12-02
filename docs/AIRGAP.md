@@ -1,6 +1,6 @@
 # Offline preparation
 
-Only the controller/reference systems may contact approved repositories. Target playbooks use local verified archives, `apt-get --no-download --no-remove`, no repository modification and no internet fallback. Keep binary artifacts outside Git. Provenance matters: SHA256 detects alteration relative to approved hash; it is not publisher authentication.
+Only the controller/reference systems may contact approved repositories. Target playbooks use local verified archives, `apt-get --no-remove` with both APT source locations disabled for each invocation, no repository modification and no internet fallback. Keep APT's local archive acquisition enabled so it can resolve the absolute file paths passed to dpkg. Keep binary artifacts outside Git. Provenance matters: SHA256 detects alteration relative to approved hash; it is not publisher authentication.
 
 ## Controller
 
