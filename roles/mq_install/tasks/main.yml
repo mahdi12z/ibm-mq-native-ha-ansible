@@ -139,6 +139,14 @@
     - item.split('\t')[2] == mq_version or item.split('\t')[2].startswith(mq_version
       + '-')
   loop: '{{ mq_installed_debs.stdout_lines }}'
+- name: Verify the IBM MQ Java keystore tool before queue manager creation
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/runmqktool'
+    - -help
+  become: true
+  become_user: mqm
+  changed_when: false
 - name: Configure mqm login file descriptor limits
   ansible.builtin.copy:
     dest: /etc/security/limits.d/99-mqm-fourvm.conf
