@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 ROOT=pathlib.Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'bin'))
-from prepare import plan
+from prepare import plan, verify_controller_keys, verify_signed_state
 from pki import sign, name
 from pki_policy import validate_bundle
 from nativeha_tls import render
@@ -39,10 +39,23 @@ class Release(unittest.TestCase):
     def test_pki_end_to_end_fixture(self):
         inv,site,sec=fixture(); p=plan(inv,site,sec)
         with tempfile.TemporaryDirectory() as td:
-            d=pathlib.Path(td); (d/'csr').mkdir(); (d/'plan.json').write_text(json.dumps(p))
+            d=pathlib.Path(td); (d/'csr').mkdir(); (d/'client-private').mkdir(); (d/'plan.json').write_text(json.dumps(p))
             for id,pol in p['endpoints'].items():
                 k=rsa.generate_private_key(public_exponent=65537,key_size=3072); c=x509.CertificateSigningRequestBuilder().subject_name(name(pol['cn'])).sign(k,hashes.SHA256()); (d/'csr'/f'{id}.csr').write_bytes(c.public_bytes(serialization.Encoding.PEM))
+                if pol['host'] == 'controller':
+                    (d/'client-private'/f'{id}.key').write_bytes(k.private_bytes(
+                        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                        serialization.NoEncryption()))
             sign(d); self.assertEqual(len(validate_bundle(p,d/'bundle')),14)
+            with tempfile.TemporaryDirectory() as restored:
+                moved = pathlib.Path(restored) / 'restored-state'
+                shutil.copytree(d, moved)
+                verify_signed_state(moved, p)
+                verify_controller_keys(moved, p)
+                key = moved / 'client-private' / 'client-QM01-mqapp01.key'
+                key.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, 'unprotected key'):
+                    verify_controller_keys(moved, p)
             with self.assertRaises(FileExistsError): sign(d)
             f=d/'csr/frontend.csr'; f.write_bytes((d/'csr/web-ibmmq1.csr').read_bytes())
             with self.assertRaises(ValueError): check_set(p,d/'csr')
