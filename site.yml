@@ -18,7 +18,7 @@
       argv:
       - '{{ ansible_playbook_python }}'
       - '{{ playbook_dir }}/bin/prepare.py'
-      - check
+      - '{{ "resume-tls" if release_resume_tls | default(false) | bool else "check" }}'
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
     changed_when: false
@@ -85,6 +85,7 @@
       - init
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Load endpoint plan
     ansible.builtin.include_vars:
       file: '{{ release_state_dir }}/plan.json'
@@ -101,15 +102,18 @@
   tasks:
   - name: Install offline dependencies
     ansible.builtin.include_tasks: tasks/offline-debs.yml
+    when: not (release_resume_tls | default(false) | bool)
   - name: Install MQ
     ansible.builtin.include_role:
       name: mq_install
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create queue managers without startup or application listener
     ansible.builtin.include_role:
       name: nativeha_prepare
     loop: '{{ mq_queue_managers }}'
     loop_control:
       loop_var: qm
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create unique private primary groups for all approved service identities
     ansible.builtin.group:
       name: '{{ item }}'
@@ -118,6 +122,7 @@
       | map(attribute=''name'') | list) + (hostvars.localhost.security_inputs.web_accounts
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
       list) }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create dedicated remote console service identities on every MQ node
     ansible.builtin.user:
       name: '{{ item }}'
@@ -132,6 +137,7 @@
     - mqrweb1
     - mqrweb2
     - mqrweb3
+    when: not (release_resume_tls | default(false) | bool)
   - name: Verify bridge service principals are not members of administrative groups
     ansible.builtin.command:
       argv:
@@ -158,6 +164,7 @@
       append: false
     loop: '{{ hostvars.localhost.security_inputs.client_identities + (hostvars.localhost.security_inputs.web_accounts
       | selectattr(''role'',''equalto'',''MQWebUser'') | list) }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Verify users are not privileged mqm group members
     ansible.builtin.command:
       argv:
@@ -182,6 +189,7 @@
         if endpoint.key.startswith(''repl-'') else ''application'' }}'
       endpoint_label: '{{ ''qm-replication'' if endpoint.key.startswith(''repl-'')
         else ''qm-application'' }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create JKS and fetch CSR
     ansible.builtin.include_tasks: tasks/web-csr.yml
     vars:
