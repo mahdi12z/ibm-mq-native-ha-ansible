@@ -314,18 +314,22 @@
 
         '
     no_log: true
+    when: not (release_resume_oam | default(false) | bool)
   - name: Configure JKS, Liberty AES and mqweb unit
     ansible.builtin.include_tasks: tasks/web-receive.yml
+    when: not (release_resume_oam | default(false) | bool)
   - name: Link IBM systemd monitor sample
     ansible.builtin.file:
       src: "{{ mq_install_path }}/samp/mqmonitor@.service"
       dest: /etc/systemd/system/mqmonitor@.service
       state: link
+    when: not (release_resume_oam | default(false) | bool)
   - name: Create monitor limits drop-in directory
     ansible.builtin.file:
       path: /etc/systemd/system/mqmonitor@.service.d
       state: directory
       mode: '0755'
+    when: not (release_resume_oam | default(false) | bool)
   - name: Install monitor limits
     ansible.builtin.copy:
       dest: /etc/systemd/system/mqmonitor@.service.d/limits.conf
@@ -335,6 +339,11 @@
         LimitNOFILE={{ mq_nofile }}
 
         '
+    when: not (release_resume_oam | default(false) | bool)
+  - name: Require this instance passed the continuation preflight
+    ansible.builtin.assert:
+      that: release_clean_audit_passed | default(false) | bool
+    when: release_resume_oam | default(false) | bool
   - name: Record TLS gate after all local certificate imports and configuration
     ansible.builtin.set_fact:
       release_tls_prepared: true
