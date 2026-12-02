@@ -71,6 +71,12 @@
   gather_facts: false
   any_errors_fatal: true
   tasks:
+  - name: Require each target to pass the clean-state audit
+    ansible.builtin.assert:
+      that:
+      - hostvars[item].release_clean_audit_passed | default(false) | bool
+      fail_msg: "Clean-state audit did not complete successfully on {{ item }}. Review the audit errors before retrying."
+    loop: '{{ groups.mq_nodes + groups.nginx_nodes }}'
   - name: Generate deployment-specific state and client CSR keys
     ansible.builtin.command:
       argv:
