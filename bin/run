@@ -3,12 +3,12 @@ set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
 mode=${1:-}; inv=${2:-}
-usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|verify|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume-tls/resume-web/resume-oam/resume-nginx/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
+usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume-tls/resume-web/resume-oam/resume-nginx/controller-check/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
 [[ -n $mode && -d $inv ]] || { usage; exit 2; }
 inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
 cfg=; target=
-case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
+case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
 case "$mode" in web-failover|reboot|native-failover) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2; esac
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) echo 'STOP: unsupported option'; exit 2;; esac; done
 cd "$ROOT"
@@ -27,6 +27,7 @@ PY
 runplay() { local play=$1; shift; ansible-playbook -i "$inv/hosts.yml" "$ROOT/$play" -e "$extra" "$@"; }
 case "$mode" in
 validate)
+  sha256sum --check --quiet SHA256SUMS
   python bin/scan-source.py
   python tests/test_release.py
   python tests/test_media_archive.py
@@ -48,6 +49,8 @@ resume-oam)
 resume-nginx)
   python bin/prepare.py resume-nginx "$inv" "$cfg"
   runplay nginx.yml -e "@$cfg" -e '{"release_resume_nginx":true}' "$@";;
+controller-check)
+  python bin/prepare.py controller-check "$inv" "$cfg";;
 verify) runplay verify.yml "$@";;
 web)
   runplay acceptance/web.yml "$@"
