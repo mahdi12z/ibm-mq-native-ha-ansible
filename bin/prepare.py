@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import hashes,serialization as s
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pki import pem, name, write
 from check_contract import validate
-from csr_policy import check_csr
+from csr_policy import check_csr, check_issued
 
 def require(ok,msg):
     if not ok: raise ValueError(msg)
@@ -101,9 +101,19 @@ def verify_pre_jks_checkpoint(state, expected_plan):
                     'Client private key disagrees with its CSR')
 
 if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
     if x.mode == 'resume-tls':
         verify_pre_jks_checkpoint(state, p)
+    elif x.mode == 'resume-web':
+        require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
+                'A private existing deployment state directory is required')
+        require({path.name for path in state.iterdir()} ==
+                {'plan.json', 'csr', 'client-private', 'bundle', 'ca-private', 'ca-pins.json'},
+                'Expected the signed, pre-start deployment checkpoint')
+        require(json.loads((state / 'plan.json').read_text()) == p,
+                'Existing certificate plan differs from the current deployment inputs')
+        check_issued(p, state / 'csr', state / 'bundle',
+                     json.loads((state / 'ca-pins.json').read_text()))
     else:
         require(state.is_absolute() and not state.exists(), 'Fresh unique state directory required')
     if x.mode=='init':
