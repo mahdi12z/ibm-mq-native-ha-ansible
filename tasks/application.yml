@@ -24,6 +24,7 @@
     become_user: mqm
     register: mqsc_apply
     failed_when: mqsc_apply.rc != 0 or mqsc_apply.stdout is search('AMQ[0-9]{4}E') or 'AMQ8405' in mqsc_apply.stdout or 'AMQ8426' in mqsc_apply.stdout
+    when: not (release_resume_oam | default(false) | bool)
   - name: Grant only approved queue access to each certificate-mapped OS identity
     ansible.builtin.command:
       argv:
@@ -39,6 +40,7 @@
     become_user: mqm
     loop: '{{ security_inputs.client_identities | selectattr(''queue_manager'',''equalto'',qm.name)
       | list }}'
+    when: not (release_resume_oam | default(false) | bool)
   - name: Grant access to named test queue only
     ansible.builtin.command:
       argv:
@@ -58,6 +60,7 @@
     become_user: mqm
     loop: '{{ security_inputs.client_identities | selectattr(''queue_manager'',''equalto'',qm.name)
       | list }}'
+    when: not (release_resume_oam | default(false) | bool)
   - name: Apply approved remote-console OAM before opening the listener
     ansible.builtin.include_tasks: remote-oam.yml
   - name: Refresh TLS configuration and start listener last
