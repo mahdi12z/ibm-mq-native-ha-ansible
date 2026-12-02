@@ -18,7 +18,7 @@
       argv:
       - '{{ ansible_playbook_python }}'
       - '{{ playbook_dir }}/bin/prepare.py'
-      - '{{ "resume-tls" if release_resume_tls | default(false) | bool else "check" }}'
+      - '{{ "resume-web" if release_resume_web | default(false) | bool else ("resume-tls" if release_resume_tls | default(false) | bool else "check") }}'
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
     changed_when: false
@@ -194,6 +194,7 @@
     ansible.builtin.include_tasks: tasks/web-csr.yml
     vars:
       mqweb_keystore_passwords: '{{ hostvars.localhost.mqweb_keystore_passwords }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Generate dedicated remote-console client CSR per QM and node
     ansible.builtin.include_tasks: tasks/remote-csr.yml
     loop: '{{ hostvars.localhost.pki_plan.endpoints | dict2items | selectattr(''value.host'',''equalto'',inventory_hostname)
@@ -205,6 +206,7 @@
       remote_dir: '{{ mqweb_pki_dir }}/remote/{{ endpoint_qm }}'
       remote_jks_password: '{{ (hostvars.localhost.mqweb_keystore_passwords[inventory_hostname]
         ~ '':remote:'' ~ endpoint_qm) | hash(''sha256'') }}'
+    when: not (release_resume_web | default(false) | bool)
 - name: Prepare NGINX TLS private key and CSR without starting proxy
   hosts: nginx_nodes
   become: true
@@ -218,6 +220,7 @@
       owner: root
       group: root
       mode: '0700'
+    when: not (release_resume_web | default(false) | bool)
   - name: Generate frontend key and CSR on NGINX host
     ansible.builtin.command:
       argv:
@@ -234,15 +237,18 @@
       - /etc/fourvm-nginx-tls/frontend.key
       - -out
       - /etc/fourvm-nginx-tls/request.csr
+    when: not (release_resume_web | default(false) | bool)
   - name: Restrict private key permission
     ansible.builtin.file:
       path: /etc/fourvm-nginx-tls/frontend.key
       mode: '0600'
+    when: not (release_resume_web | default(false) | bool)
   - name: Fetch public frontend CSR
     ansible.builtin.fetch:
       src: /etc/fourvm-nginx-tls/request.csr
       dest: '{{ release_state_dir }}/csr/frontend.csr'
       flat: true
+    when: not (release_resume_web | default(false) | bool)
 - name: Sign complete CSR set with separated lab CAs
   hosts: localhost
   connection: local
@@ -255,6 +261,7 @@
       - '{{ ansible_playbook_python }}'
       - '{{ playbook_dir }}/bin/pki.py'
       - '{{ release_state_dir }}'
+    when: not (release_resume_web | default(false) | bool)
 - name: Install signed MQ certificates and configure TLS before first startup
   hosts: mq_nodes
   become: true
@@ -279,6 +286,7 @@
         if endpoint.key.startswith(''repl-'') else ''application'' }}'
       endpoint_label: '{{ ''qm-replication'' if endpoint.key.startswith(''repl-'')
         else ''qm-application'' }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Add Native HA TLS attributes, without changing peer configuration
     ansible.builtin.script:
       cmd: bin/apply-nativeha-tls.py {{ mq_data_root }}/qmgrs/{{ item.name }}/qm.ini
@@ -286,6 +294,7 @@
       executable: /usr/bin/python3
     become_user: mqm
     loop: '{{ mq_queue_managers }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Import remote-console JKS and server trust
     ansible.builtin.include_tasks: tasks/remote-receive.yml
     loop: '{{ hostvars.localhost.pki_plan.endpoints | dict2items | selectattr(''value.host'',''equalto'',inventory_hostname)
@@ -293,6 +302,7 @@
     loop_control:
       loop_var: endpoint
     vars: *id001
+    when: not (release_resume_web | default(false) | bool)
   - name: Write unique protected remote connection encryption key
     ansible.builtin.copy:
       dest: '{{ mqweb_pki_dir }}/remote-key'
