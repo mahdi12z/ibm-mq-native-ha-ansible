@@ -101,13 +101,13 @@ def verify_pre_jks_checkpoint(state, expected_plan):
                     'Client private key disagrees with its CSR')
 
 if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web','resume-nginx']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
     if x.mode == 'resume-tls':
         verify_pre_jks_checkpoint(state, p)
-    elif x.mode == 'resume-web':
+    elif x.mode in ('resume-web', 'resume-nginx'):
         require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
                 'A private existing deployment state directory is required')
-        require({path.name for path in state.iterdir()} ==
+        require(x.mode == 'resume-nginx' or {path.name for path in state.iterdir()} ==
                 {'plan.json', 'csr', 'client-private', 'bundle', 'ca-private', 'ca-pins.json'},
                 'Expected the signed, pre-start deployment checkpoint')
         require(json.loads((state / 'plan.json').read_text()) == p,
