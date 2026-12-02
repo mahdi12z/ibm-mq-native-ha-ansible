@@ -7,7 +7,7 @@
   loop: "{{ ['mqrweb1','mqrweb2','mqrweb3'] | product(remote_oam_grants) | list }}"
   vars:
     remote_oam_grants:
-      - ['-t','qmgr','+inq','+setall','+dsp','+connect','+altuser']
+      - ['-t','qmgr','+inq','+setall','+dsp','+connect','+altusr']
       - ['-t','topic','-n','SYSTEM.ADMIN.TOPIC','+sub','+dsp']
       - ['-t','queue','-n','SYSTEM.REST.REPLY.QUEUE','+put','+get','+browse','+inq']
       - ['-t','queue','-n','SYSTEM.ADMIN.COMMAND.QUEUE','+put','+setall']
