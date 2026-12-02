@@ -22,10 +22,10 @@
     that: ubuntu_debs.matched > 0
 - name: Simulate offline package install
   ansible.builtin.command:
-    argv: "{{ ['apt-get','-s','--no-download','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
+    argv: "{{ ['apt-get','-o','Dir::Etc::sourcelist=/dev/null','-o','Dir::Etc::sourceparts=-','-s','--no-download','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
   changed_when: false
 - name: Install dependencies only from approved offline bundle
   ansible.builtin.command:
-    argv: "{{ ['apt-get','-y','--no-download','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
+    argv: "{{ ['apt-get','-o','Dir::Etc::sourcelist=/dev/null','-o','Dir::Etc::sourceparts=-','-y','--no-download','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
   environment:
     DEBIAN_FRONTEND: noninteractive
