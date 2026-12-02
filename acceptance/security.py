@@ -24,23 +24,28 @@ def probe(name,ccdt,key,label,queue,expected):
     return status=='PASS'
 def main():
     global P,U,BIN,SAMPLE,QM,QUEUE
-    parser=argparse.ArgumentParser();parser.add_argument('--repo',type=pathlib.Path,required=True);parser.add_argument('--user',required=True);parser.add_argument('--qm',required=True);parser.add_argument('--queue',required=True);parser.add_argument('--mq-install-path',type=pathlib.Path,default=pathlib.Path('/opt/mqm'));parser.add_argument('--isolated-lab',action='store_true',required=True);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--repo',type=pathlib.Path,required=True);parser.add_argument('--user',required=True);parser.add_argument('--certificate-label', help='Local MQ key repository label, defaults to --user');parser.add_argument('--qm',required=True);parser.add_argument('--queue',required=True);parser.add_argument('--mq-install-path',type=pathlib.Path,default=pathlib.Path('/opt/mqm'));parser.add_argument('--isolated-lab',action='store_true',required=True);args=parser.parse_args()
     P,U,QM,QUEUE=args.repo,args.user,args.qm,args.queue;BIN=str(args.mq_install_path/'bin')+'/';SAMPLE=str(args.mq_install_path/'samp/bin/amqsputc')
     require(os.geteuid()==0 and P.is_absolute() and args.mq_install_path.is_absolute(),'Run on approved client as root with absolute paths')
-    require(re.fullmatch(r'[a-z][a-z0-9_-]{0,11}',U) and U not in ('root','mqm') and re.fullmatch(r'[A-Z][A-Z0-9]{0,47}',QM) and re.fullmatch(r'[A-Z][A-Z0-9.]{0,47}',QUEUE) and not QUEUE.startswith('SYSTEM.'),'Invalid input')
+    require(re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',U) and U not in ('root','mqm') and re.fullmatch(r'[A-Z][A-Z0-9]{0,47}',QM) and re.fullmatch(r'[A-Z][A-Z0-9.]{0,47}',QUEUE) and not QUEUE.startswith('SYSTEM.'),'Invalid input')
+    certificate_label = args.certificate_label if args.certificate_label is not None else U
+    require(re.fullmatch(r'[A-Za-z0-9._-]{1,64}', certificate_label), 'Invalid certificate label')
     require(P.is_dir() and not P.is_symlink(),'Missing client repo')
     require(all((P/f).is_file() for f in ('ccdt.json','keystore.kdb','keystore.sth','server-ca.crt')),'Missing client files')
-    user=pwd.getpwnam(U); require(user.pw_uid!=0 and 'mqm' not in subprocess.check_output(['id','-nG',U],text=True).split(),'Client must not be privileged'); original=json.loads((P/'ccdt.json').read_text()); ch=original['channel']; require(len(ch)==1 and ch[0]['name']=='FOURVM.APP.SVRCONN','Unexpected CCDT')
+    user=pwd.getpwnam(U)
+    groups = set(subprocess.check_output(['id', '-nG', U], text=True).split())
+    require(user.pw_uid != 0 and not groups.intersection({'mqm', 'root', 'sudo'}), 'Client must not be privileged')
+    original=json.loads((P/'ccdt.json').read_text()); ch=original['channel']; require(len(ch)==1 and ch[0]['name']=='FOURVM.APP.SVRCONN','Unexpected CCDT')
     results=[]
     with tempfile.TemporaryDirectory(prefix='fourvm-security-',dir='/var/tmp') as name:
         t=pathlib.Path(name);os.chown(t,user.pw_uid,user.pw_gid);t.chmod(0o700)
         cross=json.loads(json.dumps(original));cross['channel'][0]['name']='FOURVM.WEB.SVRCONN';(t/'cross.json').write_text(json.dumps(cross));os.chown(t/'cross.json',user.pw_uid,user.pw_gid);(t/'cross.json').chmod(0o600)
-        base=(P/'ccdt.json',P/'keystore',U)
+        base=(P/'ccdt.json',P/'keystore',certificate_label)
         require(probe('BASELINE_OPEN',*base,QUEUE,{('OPEN_OK',0)}),'Positive control failed; no negative claims')
         # A nonprivileged client must be refused at MQOPEN on the administrative command queue.
         results.append(probe('OAM_ADMIN_QUEUE_DENIED',*base,'SYSTEM.ADMIN.COMMAND.QUEUE',{('MQOPEN',2035)}))
         denials={('MQCONN',2035),('MQCONNX',2035)}
-        results.append(probe('APP_CERT_ON_WEB_CHANNEL',t/'cross.json',P/'keystore',U,QUEUE,denials))
+        results.append(probe('APP_CERT_ON_WEB_CHANNEL',t/'cross.json',P/'keystore',certificate_label,QUEUE,denials))
         for n in ('trustonly','untrusted'):
             db=t/(n+'.kdb');cms('-keydb','-create','-db',db,'-type','cms','-genpw','-stash');cms('-cert','-add','-db',db,'-stashed','-label','server-ca','-file',P/'server-ca.crt','-format','ascii')
             if n=='untrusted': cms('-cert','-create','-db',db,'-stashed','-label',U,'-dn','CN='+U,'-size','2048','-sig_alg','SHA256WithRSA')
