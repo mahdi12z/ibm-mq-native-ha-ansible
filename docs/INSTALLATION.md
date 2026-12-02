@@ -70,3 +70,7 @@ bin/run security "$INV" "$CFG" --ask-pass --ask-become-pass
 ```
 
 Review every result. Follow CLIENT-CONNECTION for positive/negative client tests, WEB-CONSOLE for login/authorization, FAILOVER for disruptive tests, and VALIDATION for release gates. Save sanitized results outside Git. Fail if DNS, trust, permissions or runtime checks fail. For a failed install, stop; preserve private state and audit evidence; inspect TROUBLESHOOTING. Never rerun clean deployment against partially configured hosts. Restore clean snapshots externally only with separate authorization or allocate fresh VMs, fresh state and Vault. Existing lab remains unchanged.
+
+## Resume after the first mqweb JKS creation failed
+
+Use `bin/run resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass` when all MQ instances were created and stopped, all MQ CMS requests were fetched, the first web JKS task failed before writing files, and NGINX was untouched. Keep the original encrypted Vault and controller state in place. The command checks this checkpoint before continuing with JKS creation and the remaining install plays. If a later stage fails, preserve its evidence and inspect that stage before attempting recovery.
