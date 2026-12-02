@@ -74,3 +74,11 @@ Review every result. Follow CLIENT-CONNECTION for positive/negative client tests
 ## Resume after the first mqweb JKS creation failed
 
 Use `bin/run resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass` when all MQ instances were created and stopped, all MQ CMS requests were fetched, the first web JKS task failed before writing files, and NGINX was untouched. Keep the original encrypted Vault and controller state in place. The command checks this checkpoint before continuing with JKS creation and the remaining install plays. If a later stage fails, preserve its evidence and inspect that stage before attempting recovery.
+
+## Later recovery checkpoints
+
+- `resume-web`: signed CSRs and all server key imports are complete, but mqweb configuration stopped before services were configured. Reuses all issued certificates and the existing Vault.
+- `resume-oam`: all three Native HA instances are already running and synchronized, mqweb systemd configuration exists, and the application listener and mqweb are still stopped after the OAM stage failure. Continues OAM and the remaining install stages without restarting Native HA.
+- `resume-nginx`: the MQ side and remote console registration are complete and NGINX was not installed. Preserves the staged frontend key and the signed controller state. Validates backend TLS before installing the proxy. The controller uses the same inventory and deployment YAML. For older retries, move the legacy `/var/tmp/fourvm-ubuntu-debs` directory out of the way if the clean-state audit reports it, keeping it outside the active staging path.
+
+Use `bin/run MODE "$INV" "$CFG" --ask-pass --ask-become-pass` at the matching checkpoint. Set `MODE` to the appropriate command above. Keep the original state and Vault. If the checkpoint check fails, inspect the current deployment stage before continuing.
