@@ -8,14 +8,14 @@
     mode: '0700'
 - name: Generate independent remote-console JKS key
   ansible.builtin.command:
-    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-genkeypair', '-alias', remote-console, '-keyalg', RSA, '-keysize', '3072', '-sigalg', SHA256withRSA, '-dname', "CN={{ endpoint.value.cn }}", '-storetype', JKS, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS, '-keypass:env', FOURVM_JKS]
+    argv: ["{{ mq_install_path }}/bin/runmqktool", '-genkeypair', '-alias', remote-console, '-keyalg', RSA, '-keysize', '3072', '-sigalg', SHA256withRSA, '-dname', "CN={{ endpoint.value.cn }}", '-storetype', JKS, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS, '-keypass:env', FOURVM_JKS]
   become_user: mqm
   environment:
     FOURVM_JKS: "{{ remote_jks_password }}"
   no_log: true
 - name: Create remote-console CSR
   ansible.builtin.command:
-    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-certreq', '-alias', remote-console, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS, '-file', "{{ remote_dir }}/request.csr"]
+    argv: ["{{ mq_install_path }}/bin/runmqktool", '-certreq', '-alias', remote-console, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS, '-file', "{{ remote_dir }}/request.csr"]
   become_user: mqm
   environment:
     FOURVM_JKS: "{{ remote_jks_password }}"
