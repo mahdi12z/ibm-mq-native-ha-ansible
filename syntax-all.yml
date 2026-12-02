@@ -1,0 +1,25 @@
+- name: Parse every dynamic task without contacting hosts (syntax check only)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+  - name: Never execute syntax-only playbook
+    ansible.builtin.fail:
+      msg: Syntax only; do not run
+  - ansible.builtin.import_role:
+      name: mq_install
+  - ansible.builtin.import_role:
+      name: nativeha_prepare
+  - ansible.builtin.import_tasks: tasks/application.yml
+  - ansible.builtin.import_tasks: tasks/cluster-gate.yml
+  - ansible.builtin.import_tasks: tasks/cms-csr.yml
+  - ansible.builtin.import_tasks: tasks/cms-receive.yml
+  - ansible.builtin.import_tasks: tasks/offline-debs.yml
+  - ansible.builtin.import_tasks: tasks/remote-csr.yml
+  - ansible.builtin.import_tasks: tasks/remote-oam.yml
+  - ansible.builtin.import_tasks: tasks/remote-receive.yml
+  - ansible.builtin.import_tasks: tasks/remote-register.yml
+  - ansible.builtin.import_tasks: tasks/start-qm.yml
+  - ansible.builtin.import_tasks: tasks/web-csr.yml
+  - ansible.builtin.import_tasks: tasks/web-receive.yml
+  - ansible.builtin.import_tasks: tasks/remote-readback.yml

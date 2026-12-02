@@ -1,0 +1,15 @@
+---
+mq_nofile: 10240
+mq_license_accept: false
+mq_os_dependencies_prepared: false
+mq_environment: lab
+mq_required_deb_packages:
+  - ibmmq-runtime
+  - ibmmq-server
+  - ibmmq-java
+  - ibmmq-jre
+  - ibmmq-gskit
+  - ibmmq-web
+  - ibmmq-sdk
+  - ibmmq-client
+  - ibmmq-samples

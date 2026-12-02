@@ -1,0 +1,103 @@
+- name: Distribute public CA and signed certificate
+  ansible.builtin.copy:
+    src: '{{ item.src }}'
+    dest: '{{ endpoint_dir }}/{{ item.dest }}'
+    owner: mqm
+    group: mqm
+    mode: '0600'
+  loop:
+  - src: '{{ release_state_dir }}/bundle/ca/{{ endpoint.value.trust_domain }}.crt'
+    dest: ca.crt
+  - src: '{{ release_state_dir }}/bundle/issued/{{ endpoint.key }}.crt'
+    dest: leaf.crt
+- name: Import CA signer
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/runmqakm'
+    - -cert
+    - -add
+    - -db
+    - '{{ endpoint_dir }}/keystore.kdb'
+    - -stashed
+    - -label
+    - site-ca
+    - -file
+    - '{{ endpoint_dir }}/ca.crt'
+    - -format
+    - ascii
+  become_user: mqm
+- name: Receive signed personal certificate
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/runmqakm'
+    - -cert
+    - -receive
+    - -db
+    - '{{ endpoint_dir }}/keystore.kdb'
+    - -stashed
+    - -file
+    - '{{ endpoint_dir }}/leaf.crt'
+    - -format
+    - ascii
+  become_user: mqm
+- name: Validate installed certificate chain
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/runmqakm'
+    - -cert
+    - -validate
+    - -db
+    - '{{ endpoint_dir }}/keystore.kdb'
+    - -stashed
+    - -label
+    - '{{ endpoint_label }}'
+  become_user: mqm
+- name: Add independent application client trust anchor
+  when: endpoint.key.startswith('app-')
+  block:
+  - name: Copy client CA
+    ansible.builtin.copy:
+      src: '{{ release_state_dir }}/bundle/ca/application-client-{{ endpoint_qm }}.crt'
+      dest: '{{ endpoint_dir }}/client-ca.crt'
+      owner: mqm
+      group: mqm
+      mode: '0600'
+  - name: Trust client CA
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/runmqakm'
+      - -cert
+      - -add
+      - -db
+      - '{{ endpoint_dir }}/keystore.kdb'
+      - -stashed
+      - -label
+      - client-ca
+      - -file
+      - '{{ endpoint_dir }}/client-ca.crt'
+      - -format
+      - ascii
+    become_user: mqm
+  - name: Copy separate remote console CA
+    ansible.builtin.copy:
+      src: '{{ release_state_dir }}/bundle/ca/remote-admin-{{ endpoint_qm }}.crt'
+      dest: '{{ endpoint_dir }}/remote-ca.crt'
+      owner: mqm
+      group: mqm
+      mode: '0600'
+  - name: Trust only dedicated remote console CA for bridge certificates
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/runmqakm'
+      - -cert
+      - -add
+      - -db
+      - '{{ endpoint_dir }}/keystore.kdb'
+      - -stashed
+      - -label
+      - remote-ca
+      - -file
+      - '{{ endpoint_dir }}/remote-ca.crt'
+      - -format
+      - ascii
+    become_user: mqm

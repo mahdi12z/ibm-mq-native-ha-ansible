@@ -1,0 +1,42 @@
+---
+- name: Copy remote-console public certs
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ remote_dir }}/{{ item.dest }}"
+    owner: mqm
+    group: mqm
+    mode: '0600'
+  loop:
+    - {src: "{{ release_state_dir }}/bundle/ca/{{ endpoint.value.trust_domain }}.crt", dest: ca.crt}
+    - {src: "{{ release_state_dir }}/bundle/issued/{{ endpoint.key }}.crt", dest: leaf.crt}
+    - {src: "{{ release_state_dir }}/bundle/ca/application-server-{{ endpoint_qm }}.crt", dest: server-ca.crt}
+- name: Import remote identity and its CA into client JKS
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-importcert', '-noprompt', '-alias', "{{ item.alias }}", '-file', "{{ remote_dir }}/{{ item.file }}", '-storetype', JKS, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS]
+  loop:
+    - {alias: site-ca, file: ca.crt}
+    - {alias: remote-console, file: leaf.crt}
+  become_user: mqm
+  environment:
+    FOURVM_JKS: "{{ remote_jks_password }}"
+  no_log: true
+- name: Create dedicated remote server truststore
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-importcert', '-noprompt', '-alias', server-ca, '-file', "{{ remote_dir }}/server-ca.crt", '-storetype', JKS, '-keystore', "{{ remote_dir }}/trust.jks", '-storepass:env', FOURVM_JKS]
+  become_user: mqm
+  environment:
+    FOURVM_JKS: "{{ remote_jks_password }}"
+  no_log: true
+- name: Check installed client identity
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-exportcert', '-rfc', '-alias', remote-console, '-keystore', "{{ remote_dir }}/client.jks", '-storepass:env', FOURVM_JKS]
+  become_user: mqm
+  environment:
+    FOURVM_JKS: "{{ remote_jks_password }}"
+  register: remote_cert
+  no_log: true
+  changed_when: false
+- name: Validate remote client certificate matches CSR reply
+  ansible.builtin.assert:
+    that: "(remote_cert.stdout.split() | join('')) == (lookup('ansible.builtin.file', release_state_dir + '/bundle/issued/' + endpoint.key + '.crt').split() | join(''))"
+  no_log: true

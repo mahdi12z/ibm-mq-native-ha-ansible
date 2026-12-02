@@ -1,0 +1,65 @@
+---
+- import_playbook: ../verify.yml
+- name: Approved single replica mqweb outage on an isolated lab
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require a valid replica-only target and dedicated lab
+      ansible.builtin.assert:
+        that:
+          - mq_license_profile == 'developer_lab'
+          - acceptance_target in groups.mq_nodes
+          - hostvars[acceptance_target].observed_roles.values() | reject('equalto','Replica') | list | length == 0
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+      run_once: true
+    - name: Require healthy verified frontend before any interruption
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}','{{ release_project_dir }}/acceptance/web_probe.py','{{ release_inventory_dir }}','{{ release_state_dir }}','--frontend-only']
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+    - ansible.builtin.pause:
+        prompt: 'Isolated idle lab only. Stop one replica mqweb, not its QM. Type WEBFAIL'
+      register: approval
+      run_once: true
+    - ansible.builtin.assert:
+        that: approval.user_input | trim == 'WEBFAIL'
+      run_once: true
+    - name: Stop selected web service and attempt restoration even after test failure
+      when: inventory_hostname == acceptance_target
+      block:
+        - ansible.builtin.systemd_service:
+            name: mqweb.service
+            state: stopped
+        - ansible.builtin.wait_for:
+            host: '{{ ansible_host }}'
+            port: '{{ mqweb_port }}'
+            state: stopped
+            timeout: 60
+        - ansible.builtin.command:
+            argv: ['{{ ansible_playbook_python }}','{{ release_project_dir }}/acceptance/web_probe.py','{{ release_inventory_dir }}','{{ release_state_dir }}','--frontend-only']
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          register: during
+          until: during.rc == 0
+          retries: 5
+          delay: 2
+        - ansible.builtin.debug:
+            msg: 'Frontend available with one web service stopped; upstream switch proof requires access log correlation.'
+      always:
+        - ansible.builtin.systemd_service:
+            name: mqweb.service
+            state: started
+        - ansible.builtin.command:
+            argv: ['{{ mq_install_path }}/bin/dspmqweb', status]
+          become_user: mqm
+          register: restored_web
+          changed_when: false
+          until: restored_web.rc == 0 and 'MQWB1124I' in restored_web.stdout
+          retries: 30
+          delay: 5
+- import_playbook: ../verify.yml

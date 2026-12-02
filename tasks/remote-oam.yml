@@ -1,0 +1,27 @@
+---
+# IBM documented minimum for the console service identity. Explicit approval in deployment config.
+- name: Grant minimum documented administrative-console authorities per bridge identity
+  ansible.builtin.command:
+    argv: "{{ [mq_install_path + '/bin/setmqaut','-m',qm.name,'-p',item.0] + item.1 }}"
+  become_user: mqm
+  loop: "{{ ['mqrweb1','mqrweb2','mqrweb3'] | product(remote_oam_grants) | list }}"
+  vars:
+    remote_oam_grants:
+      - ['-t','qmgr','+inq','+setall','+dsp','+connect','+altuser']
+      - ['-t','topic','-n','SYSTEM.ADMIN.TOPIC','+sub','+dsp']
+      - ['-t','queue','-n','SYSTEM.REST.REPLY.QUEUE','+put','+get','+browse','+inq']
+      - ['-t','queue','-n','SYSTEM.ADMIN.COMMAND.QUEUE','+put','+setall']
+      - ['-t','queue','-n','SYSTEM.REST.REPLY.QUEUE.TZ','+crt','+inq','+dlt']
+      - ['-t','queue','-n','{{ release_lab_queue }}','+dsp','+inq','+browse','+put','+get','+chg','+clr']
+- name: Grant minimum remote-console user rights, limited to lab queue
+  ansible.builtin.command:
+    argv: "{{ [mq_install_path + '/bin/setmqaut','-m',qm.name,'-p',item.0.name] + item.1 }}"
+  become_user: mqm
+  loop: "{{ (security_inputs.web_accounts | selectattr('role','equalto','MQWebUser') | list) | product(web_user_oam_grants) | list }}"
+  vars:
+    web_user_oam_grants:
+      - ['-t','qmgr','+dsp','+connect']
+      - ['-t','topic','-n','SYSTEM.ADMIN.TOPIC','+sub','+dsp']
+      - ['-t','queue','-n','SYSTEM.REST.REPLY.QUEUE','+put','+get','+browse','+inq']
+      - ['-t','queue','-n','SYSTEM.ADMIN.COMMAND.QUEUE','+put']
+      - ['-t','queue','-n','{{ release_lab_queue }}','+dsp','+inq','+browse']

@@ -1,0 +1,37 @@
+---
+- import_playbook: ../verify.yml
+- name: Explicitly approved single-node reboot on isolated lab only
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - mq_license_profile == 'developer_lab'
+          - acceptance_target in groups.mq_nodes
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+      run_once: true
+    - ansible.builtin.pause:
+        prompt: 'One VM reboot. Confirm isolated lab, hypervisor recovery access, no concurrent maintenance. Type REBOOT'
+      register: approval
+      run_once: true
+    - ansible.builtin.assert:
+        that: approval.user_input | trim == 'REBOOT'
+      run_once: true
+    - ansible.builtin.reboot:
+        reboot_timeout: 600
+        post_reboot_delay: 10
+        test_command: /usr/bin/true
+      when: inventory_hostname == acceptance_target
+    - name: Wait for local Native HA full quorum for every QM
+      ansible.builtin.command:
+        argv: ['{{ mq_install_path }}/bin/dspmq','-m','{{ item.name }}','-o',nativeha,'-x']
+      become_user: mqm
+      loop: '{{ mq_queue_managers }}'
+      register: recovered
+      changed_when: false
+      until: recovered.rc == 0 and 'QUORUM(3/3)' in recovered.stdout and (recovered.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and (recovered.stdout | regex_findall('INSYNC\\(yes\\)') | length == 4)
+      retries: 90
+      delay: 5
+- import_playbook: ../verify.yml

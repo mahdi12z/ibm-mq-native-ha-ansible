@@ -1,0 +1,19 @@
+---
+- name: Start all instances concurrently via IBM sample systemd unit
+  ansible.builtin.systemd_service:
+    name: "mqmonitor@{{ qm.name }}.service"
+    state: started
+    no_block: true
+    daemon_reload: true
+- name: Wait for local Native HA quorum and in-sync state
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/bin/dspmq", '-m', "{{ qm.name }}", '-o', nativeha]
+  become_user: mqm
+  register: ha_status
+  changed_when: false
+  until: ha_status.rc == 0 and 'QUORUM(3/3)' in ha_status.stdout and 'INSYNC(yes)' in ha_status.stdout and ('ROLE(Active)' in ha_status.stdout_lines[0] or 'ROLE(Replica)' in ha_status.stdout_lines[0])
+  retries: 90
+  delay: 5
+- name: Record local role for cluster gate
+  ansible.builtin.set_fact:
+    release_qm_roles: "{{ release_qm_roles | default({}) | combine({qm.name: ('Active' if 'ROLE(Active)' in ha_status.stdout_lines[0] else 'Replica')}) }}"

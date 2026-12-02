@@ -1,0 +1,22 @@
+---
+- name: Create per-instance protected CMS folder
+  ansible.builtin.file:
+    path: "{{ endpoint_dir }}"
+    state: directory
+    owner: mqm
+    group: mqm
+    mode: '0700'
+- name: Create CMS repository with generated password and stash
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/bin/runmqakm", '-keydb', '-create', '-db', "{{ endpoint_dir }}/keystore.kdb", '-type', cms, '-genpw', '-stash']
+  become_user: mqm
+  no_log: true
+- name: Generate unique CSR on target
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/bin/runmqakm", '-certreq', '-create', '-db', "{{ endpoint_dir }}/keystore.kdb", '-stashed', '-label', "{{ endpoint_label }}", '-dn', "CN={{ endpoint.value.cn }}", '-size', '3072', '-sig_alg', SHA256WithRSA, '-file', "{{ endpoint_dir }}/request.csr"]
+  become_user: mqm
+- name: Fetch public CSR only
+  ansible.builtin.fetch:
+    src: "{{ endpoint_dir }}/request.csr"
+    dest: "{{ release_state_dir }}/csr/{{ endpoint.key }}.csr"
+    flat: true

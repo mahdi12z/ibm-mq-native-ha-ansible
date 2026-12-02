@@ -1,0 +1,23 @@
+---
+- name: Inspect channel and queue configuration on active QM
+  ansible.builtin.command:
+    argv: ['{{ mq_install_path }}/bin/runmqsc','{{ qm.name }}']
+    stdin: |
+      DISPLAY QMGR CHLAUTH CONNAUTH SSLKEYR CERTLABL
+      DISPLAY CHANNEL('FOURVM.APP.SVRCONN') SSLCAUTH SSLCIPH MCAUSER
+      DISPLAY CHANNEL('FOURVM.WEB.SVRCONN') SSLCAUTH SSLCIPH MCAUSER
+      DISPLAY CHLAUTH('FOURVM.APP.SVRCONN') ALL
+      DISPLAY CHLAUTH('FOURVM.WEB.SVRCONN') ALL
+      DISPLAY QLOCAL('{{ release_lab_queue }}') CURDEPTH IPPROCS OPPROCS DEFPSIST
+  become_user: mqm
+  register: policy
+  changed_when: false
+- name: Require policy and an idle test queue
+  ansible.builtin.assert:
+    that:
+      - "'CHLAUTH(ENABLED)' in policy.stdout"
+      - policy.stdout | regex_findall('SSLCAUTH\\(REQUIRED\\)') | length == 2
+      - "'USERSRC(NOACCESS)' in policy.stdout"
+      - "'CURDEPTH(0)' in policy.stdout"
+      - "'IPPROCS(0)' in policy.stdout"
+      - "'OPPROCS(0)' in policy.stdout"

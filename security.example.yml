@@ -1,0 +1,15 @@
+firewall_mode: unmanaged
+management_cidrs: []
+application_cidrs: []
+ssh_cidrs: []
+web_accounts:
+- name: mqadmin
+  role: MQWebAdmin
+- name: mqreadonly
+  role: MQWebAdminRO
+- name: mqwebuser
+  role: MQWebUser
+client_identities:
+- name: mqapp01
+  queue_manager: QM01
+  certificate_dn: CN=mqapp01

@@ -1,0 +1,16 @@
+import json,sys,yaml,os,hashlib
+import jsonschema
+from pathlib import Path
+os.umask(0o077)
+i=Path(sys.argv[1]); s=Path(sys.argv[2]); inv=yaml.safe_load((i/'hosts.yml').read_text()); site=yaml.safe_load((i/'group_vars/all/site.yml').read_text()); hosts=inv['all']['children']['mq_nodes']['hosts']
+schema=None
+if len(sys.argv)>3:
+    paths=[s/('ccdt-schema-'+n+'.json') for n in hosts]
+    if len({hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})!=1: raise SystemExit('STOP: IBM CCDT schema differs across MQ nodes')
+    schema=json.loads(paths[0].read_text())
+for qm in site['mq_queue_managers']:
+    for suffix,channel in (('.ccdt.json','FOURVM.APP.SVRCONN'),('.web.ccdt.json','FOURVM.WEB.SVRCONN')):
+        c={'channel':[{'name':channel,'type':'clientConnection','clientConnection':{'queueManager':qm['name'],'connection':[{'host':v['ansible_host'],'port':qm['listener_port']} for v in hosts.values()]},'transmissionSecurity':{'cipherSpecification':'ANY_TLS12'}}]}
+        if schema is not None: jsonschema.validate(c,schema)
+        with (s/(qm['name']+suffix)).open('x') as f: json.dump(c,f,indent=2)
+print('Separate CCDT files generated; shipped schema validated' if schema is not None else 'Fixture CCDT generated; actual IBM schema not checked')

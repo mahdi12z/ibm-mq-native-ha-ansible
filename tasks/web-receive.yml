@@ -1,0 +1,119 @@
+- name: Copy web public chain
+  ansible.builtin.copy:
+    src: '{{ item.src }}'
+    dest: '{{ mqweb_pki_dir }}/{{ item.dest }}'
+    owner: mqm
+    group: mqm
+    mode: '0600'
+  loop:
+  - src: '{{ release_state_dir }}/bundle/ca/web-backend.crt'
+    dest: ca.crt
+  - src: '{{ release_state_dir }}/bundle/issued/web-{{ inventory_hostname }}.crt'
+    dest: leaf.crt
+- name: Import CA and signed reply into JKS
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - -importcert
+    - -noprompt
+    - -alias
+    - '{{ item.alias }}'
+    - -file
+    - '{{ mqweb_pki_dir }}/{{ item.file }}'
+    - -storetype
+    - JKS
+    - -keystore
+    - '{{ mqweb_pki_dir }}/mqweb.jks'
+    - -storepass:env
+    - FOURVM_JKS
+  loop:
+  - alias: site-ca
+    file: ca.crt
+  - alias: mqweb
+    file: leaf.crt
+  become_user: mqm
+  environment:
+    FOURVM_JKS: '{{ mqweb_keystore_passwords[inventory_hostname] }}'
+  no_log: true
+- name: Verify installed JKS certificate
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - -exportcert
+    - -rfc
+    - -alias
+    - mqweb
+    - -keystore
+    - '{{ mqweb_pki_dir }}/mqweb.jks'
+    - -storepass:env
+    - FOURVM_JKS
+  become_user: mqm
+  environment:
+    FOURVM_JKS: '{{ mqweb_keystore_passwords[inventory_hostname] }}'
+  register: web_installed_cert
+  no_log: true
+  changed_when: false
+- name: Check JKS identity matches issued leaf
+  ansible.builtin.assert:
+    that: (web_installed_cert.stdout.split() | join('')) == (lookup('ansible.builtin.file',
+      release_state_dir + '/bundle/issued/web-' + inventory_hostname + '.crt').split()
+      | join(''))
+  no_log: true
+- name: Derive and write AES-256 Base64 key on target; encode via stdin
+  ansible.builtin.script:
+    cmd: bin/encode-web.py {{ mqweb_pki_dir }} {{ mq_install_path }}
+    executable: /usr/bin/python3
+  become_user: mqm
+  environment:
+    FOURVM_AES: '{{ mqweb_aes_keys[inventory_hostname] }}'
+    FOURVM_WEB_SECRETS: '{{ (mqweb_account_passwords | combine({''keystore'': mqweb_keystore_passwords[inventory_hostname]}))
+      | to_json }}'
+  register: web_encoding
+  no_log: true
+- name: Parse encoded values
+  ansible.builtin.set_fact:
+    mqweb_encoded_passwords: '{{ web_encoding.stdout | trim | from_json }}'
+  no_log: true
+- name: Render Web XML from approved registry and TLS material
+  ansible.builtin.template:
+    src: mqwebuser.xml.j2
+    dest: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/mqwebuser.xml"
+    owner: mqm
+    group: mqm
+    mode: '0600'
+    backup: true
+  vars:
+    mqweb_accounts: '{{ security_inputs.web_accounts }}'
+    mqweb_bind_address: '{{ ansible_host }}'
+  no_log: true
+- name: Install independent mqweb systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mqweb.service
+    mode: '0644'
+    content: '[Unit]
+
+      Description=IBM MQ Web Console
+
+      Wants=network-online.target
+
+      After=network-online.target
+
+      [Service]
+
+      Type=forking
+
+      User=mqm
+
+      ExecStart={{ mq_install_path }}/bin/strmqweb
+
+      ExecStop={{ mq_install_path }}/bin/endmqweb
+
+      TimeoutStartSec=600
+
+      LimitNOFILE={{ mq_nofile }}
+
+      [Install]
+
+      WantedBy=multi-user.target
+
+      '

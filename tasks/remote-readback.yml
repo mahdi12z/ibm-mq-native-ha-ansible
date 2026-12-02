@@ -1,0 +1,27 @@
+---
+- name: Read back registered remote QM without printing credentials
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', (release_project_dir | default(playbook_dir)) + '/bin/register_remote.py') }}"
+      - --bin-dir
+      - "{{ mq_install_path }}/bin"
+      - --remote-dir
+      - "{{ mqweb_pki_dir }}/remote/{{ qm.name }}"
+      - --config
+      - "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json"
+      - --keyfile
+      - "{{ mqweb_pki_dir }}/remote-key"
+      - --qm
+      - "{{ qm.name }}"
+      - --check-existing
+  become_user: mqm
+  no_log: true
+  changed_when: false
+  register: remote_readback
+- name: Confirm remote definition readback succeeded
+  ansible.builtin.assert:
+    that: "'REMOTE REGISTRATION READBACK: PASS' in remote_readback.stdout"
+    quiet: true
+  no_log: true

@@ -1,0 +1,95 @@
+- name: Non-destructive audit of current or clean targets
+  hosts: all
+  gather_facts: true
+  become: true
+  any_errors_fatal: true
+  tasks:
+  - name: Require verified controller approval for clean deployment mode
+    ansible.builtin.assert:
+      that: hostvars.localhost.release_controller_approved | default(false) | bool
+    when: release_require_clean | default(false) | bool
+  - name: Validate actual OS and address
+    ansible.builtin.assert:
+      that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_release == 'noble'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_host in ansible_facts.all_ipv4_addresses
+      - ansible_facts.hostname == inventory_hostname
+      - groups.mq_nodes | length == 3
+      - groups.nginx_nodes | length == 1
+  - name: Probe clean state without changes
+    ansible.builtin.script:
+      cmd: bin/check-clean.py {{ 'mq' if inventory_hostname in groups.mq_nodes else
+        'nginx' }} {{ ([mqweb_port] + (mq_queue_managers | map(attribute='replication_port')
+        | list) + (mq_queue_managers | map(attribute='listener_port') | list) if inventory_hostname
+        in groups.mq_nodes else [80,nginx_https_port]) | join(',') }} {{ '--require-clean'
+        if release_require_clean | default(false) | bool else '' }}
+      executable: /usr/bin/python3
+    changed_when: false
+    register: clean_result
+  - name: Report clean state
+    ansible.builtin.debug:
+      msg: '{{ clean_result.stdout | trim }}'
+  - name: Require independent local filesystem and free capacity
+    ansible.builtin.command: findmnt -T /var -n -o FSTYPE
+    register: fs_type
+    changed_when: false
+  - name: Verify MQ filesystem
+    ansible.builtin.assert:
+      that: fs_type.stdout | trim in ['ext4','xfs']
+    when: inventory_hostname in groups.mq_nodes
+  - name: Verify actual replication address on MQ host
+    ansible.builtin.assert:
+      that: replication_address in ansible_facts.all_ipv4_addresses
+    when: inventory_hostname in groups.mq_nodes
+  - name: Check free space on required paths
+    ansible.builtin.command:
+      argv:
+      - df
+      - -PB1
+      - /
+      - /opt
+      - /var
+      - /var/tmp
+    register: storage
+    changed_when: false
+  - name: Require at least 15 GiB per filesystem for initial lab deployment
+    ansible.builtin.assert:
+      that: item.split()[3] | int >= 16106127360
+    loop: '{{ storage.stdout_lines[1:] }}'
+    when: release_require_clean | default(false) | bool
+  - name: Probe planned OS principals before any changes
+    ansible.builtin.command:
+      argv:
+      - getent
+      - passwd
+      - '{{ item }}'
+    loop: '{{ ([''mqm'',''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+      | default({})).client_identities | default([]) | map(attribute=''name'') | list)
+      + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
+      | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
+      list)) if (release_require_clean | default(false) | bool and inventory_hostname
+      in groups.mq_nodes) else [] }}'
+    register: principal_collision
+    changed_when: false
+    failed_when: principal_collision.rc != 2
+    when: release_require_clean | default(false) | bool and inventory_hostname in
+      groups.mq_nodes
+  - name: Probe planned private primary groups before any changes
+    ansible.builtin.command:
+      argv:
+      - getent
+      - group
+      - '{{ item }}'
+    loop: '{{ ([''mqm'',''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+      | default({})).client_identities | default([]) | map(attribute=''name'') | list)
+      + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
+      | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
+      list)) if (release_require_clean | default(false) | bool and inventory_hostname
+      in groups.mq_nodes) else [] }}'
+    register: group_collision
+    changed_when: false
+    failed_when: group_collision.rc != 2
+    when: release_require_clean | default(false) | bool and inventory_hostname in
+      groups.mq_nodes

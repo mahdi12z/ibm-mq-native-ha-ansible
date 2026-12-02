@@ -1,0 +1,70 @@
+---
+- import_playbook: ../verify.yml
+- name: Controlled single active instance failover in isolated lab
+  hosts: mq_nodes
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require exact QM and full lab group
+      ansible.builtin.assert:
+        that:
+          - mq_license_profile == 'developer_lab'
+          - acceptance_qm in mq_queue_managers | map(attribute='name') | list
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+      run_once: true
+    - ansible.builtin.pause:
+        prompt: 'Stop ONLY the verified active monitor for the selected QM. Isolated idle lab, no concurrent maintenance. Type HAFAIL'
+      register: approval
+      run_once: true
+    - ansible.builtin.assert:
+        that: approval.user_input | trim == 'HAFAIL'
+      run_once: true
+    - name: Recheck active role immediately before stopping
+      ansible.builtin.command:
+        argv: ['{{ mq_install_path }}/bin/dspmq','-m','{{ acceptance_qm }}','-o',nativeha,'-x']
+      become_user: mqm
+      changed_when: false
+      register: fresh_role
+    - ansible.builtin.assert:
+        that:
+          - "('ROLE(Active)' in fresh_role.stdout_lines[0]) == (observed_roles[acceptance_qm] == 'Active')"
+          - "'QUORUM(3/3)' in fresh_role.stdout_lines[0]"
+    - name: Stop the confirmed active and always attempt restoration
+      when: observed_roles[acceptance_qm] == 'Active'
+      block:
+        - ansible.builtin.systemd_service:
+            name: 'mqmonitor@{{ acceptance_qm }}.service'
+            state: stopped
+        - name: Observe remaining quorum and new roles
+          ansible.builtin.command:
+            argv: ['{{ mq_install_path }}/bin/dspmq','-m','{{ acceptance_qm }}','-o',nativeha,'-x']
+          delegate_to: '{{ peer }}'
+          become_user: mqm
+          loop: '{{ groups.mq_nodes | reject("equalto", inventory_hostname) | list }}'
+          loop_control:
+            loop_var: peer
+          register: during_ha
+          changed_when: false
+          until: during_ha.rc == 0 and 'QUORUM(2/3)' in during_ha.stdout_lines[0] and ('ROLE(Active)' in during_ha.stdout_lines[0] or 'ROLE(Replica)' in during_ha.stdout_lines[0])
+          retries: 60
+          delay: 5
+        - name: Require one elected active and one replica
+          ansible.builtin.assert:
+            that:
+              - during_ha.results | map(attribute='stdout_lines') | map('first') | select('search','ROLE\\(Active\\)') | list | length == 1
+              - during_ha.results | map(attribute='stdout_lines') | map('first') | select('search','ROLE\\(Replica\\)') | list | length == 1
+      always:
+        - ansible.builtin.systemd_service:
+            name: 'mqmonitor@{{ acceptance_qm }}.service'
+            state: started
+        - name: Wait for recovered local full quorum and synchronization
+          ansible.builtin.command:
+            argv: ['{{ mq_install_path }}/bin/dspmq','-m','{{ acceptance_qm }}','-o',nativeha,'-x']
+          become_user: mqm
+          register: recovered_ha
+          changed_when: false
+          until: recovered_ha.rc == 0 and 'QUORUM(3/3)' in recovered_ha.stdout_lines[0] and (recovered_ha.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and (recovered_ha.stdout | regex_findall('INSYNC\\(yes\\)') | length == 4)
+          retries: 90
+          delay: 5
+- import_playbook: ../verify.yml

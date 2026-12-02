@@ -1,0 +1,72 @@
+# Clean installation runbook
+
+Status: RC2; never run against existing MQ or NGINX hosts. The previous lab's manual CA recovery is excluded. No old certificate, password, queue or state is required or reused.
+
+## 1. Prerequisites
+
+- One controller with Python 3.12, Ansible, OpenSSH, `dpkg-deb`, OpenSSL, curl and sufficient space for approved media. See AIRGAP for offline dependencies.
+- Four **fresh** Ubuntu 24.04 amd64 VMs. Three MQ instances on independent ext4/XFS local disks/failure domains, one dedicated NGINX proxy. Hostnames match inventory aliases. No previous MQ packages, data, NGINX config, protected deployment paths or listeners. Allocate storage and validate IOPS; preflight checks >=15 GiB per relevant filesystem, not workload sizing.
+- Verify target SSH fingerprints independently and enroll known_hosts. Never disable host key checking. Use a dedicated SSH user with reviewed sudo privileges. Install `sshpass` on controller only if using password auth.
+- Confirm DNS externally: frontend record points to proxy IPv4. Backend TLS name is an SNI/SAN identity and does not require resolving to one host because connections target inventory IPs. Required network paths in ARCHITECTURE; no firewall rules modified.
+- Authorize exact IBM MQ Developer media and use lab only. Verify release digest against approved source. Do not assume a later fix pack is qualified.
+
+## 2. Prepare controller and environment
+
+From the repository root in an activated controller venv:
+
+```bash
+umask 077
+read -r -p 'Absolute private environment directory (outside Git): ' ENV_DIR
+[[ "$ENV_DIR" == /* && ! -e "$ENV_DIR" ]] || { echo 'STOP: new absolute path required'; exit 1; }
+install -d -m 0700 "$ENV_DIR"
+cp -a inventories/example "$ENV_DIR/inventory"
+install -m 0600 deployment.example.yml "$ENV_DIR/deployment.yml"
+install -m 0600 security.example.yml "$ENV_DIR/security-inputs.yml"
+export INV="$ENV_DIR/inventory" CFG="$ENV_DIR/deployment.yml"
+${EDITOR:-vi} "$INV/hosts.yml"
+${EDITOR:-vi} "$INV/group_vars/all/site.yml"
+${EDITOR:-vi} "$ENV_DIR/security-inputs.yml"
+${EDITOR:-vi} "$CFG"
+```
+
+Replace all documentation addresses/names and paths. Set actual media digest, approved Ubuntu DEB directories, `release_security_inputs`, `release_vault_file` (e.g. `$ENV_DIR/mqweb.vault.yml` expanded in YAML), and **new non-existing** `release_state_dir`. Do not put shell variables literally inside YAML; edit actual absolute values. All approvals default false. Review OAM in SECURITY before enabling.
+
+```bash
+python bin/check_contract.py "$INV"
+python bin/security_plan.py "$INV" "$ENV_DIR/security-inputs.yml"
+python bin/init-vault.py "$INV" "$ENV_DIR/security-inputs.yml" "$ENV_DIR/mqweb.vault.yml"
+# Verify file is encrypted and restricted without printing content.
+stat -c '%a %U %n' "$ENV_DIR/mqweb.vault.yml"
+ansible-vault view "$ENV_DIR/mqweb.vault.yml" >/dev/null
+```
+
+Use a new long Vault passphrase stored in an approved password manager; passwords are generated randomly, not printed. For approved local credential retrieval only, use `ansible-vault view "$ENV_DIR/mqweb.vault.yml"` in a private terminal without recording or screen sharing; do not capture its output in logs. Prefer transfer to the approved password manager. Never paste Vault contents, even encrypted, into Git. Fresh environments get fresh credentials. `init-vault.py` refuses overwrite.
+
+## 3. Validate and audit (no target configuration changes)
+
+```bash
+bin/run validate "$INV"
+bin/run audit "$INV" --ask-pass --ask-become-pass
+```
+
+Expected `clean: true` on all four hosts; audit reports dirty state without mutating. Do not treat audit exit zero as clean: examine every result. Ansible may create temporary module files during remote probes. Verify actual OS, IPs, free space and independent storage. `validate` does not test vendor binaries. Use exact local media and dependencies from AIRGAP. Confirm DNS and route reachability separately. Set the five explicit approvals to true only after reviewing scope, license, PKI and OAM:
+
+`release_authorize_clean_install`, `mq_license_accept`, `release_lab_ca`, `release_app_oam_approved`, `release_remote_console_oam_approved`.
+
+## 4. Deploy once
+
+```bash
+bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass
+```
+
+Prompts: SSH, become, Vault; no CA password from an old environment. The controller checks inputs, all hosts pass clean gate, packages are installed offline, QMs created stopped, CSRs generated locally, lab roots sign, TLS imports and peer configuration complete before start. Then all instances start, quorum and roles verified, application MQSC/OAM applied only to active, listeners started, CCDT generated and validated against the installed vendor schema, web registration uses PTY + two secret prompts + readback and only mqweb restarts, then NGINX backend TLS checks and HTTPS startup. Final verified HTTPS probe is not a full acceptance certificate.
+
+## 5. Acceptance and handover
+
+```bash
+bin/run verify "$INV" --ask-pass --ask-become-pass
+bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass
+bin/run security "$INV" "$CFG" --ask-pass --ask-become-pass
+```
+
+Review every result. Follow CLIENT-CONNECTION for positive/negative client tests, WEB-CONSOLE for login/authorization, FAILOVER for disruptive tests, and VALIDATION for release gates. Save sanitized results outside Git. Fail if DNS, trust, permissions or runtime checks fail. For a failed install, stop; preserve private state and audit evidence; inspect TROUBLESHOOTING. Never rerun clean deployment against partially configured hosts. Restore clean snapshots externally only with separate authorization or allocate fresh VMs, fresh state and Vault. Existing lab remains unchanged.

@@ -1,0 +1,42 @@
+---
+- name: Install remote-console CCDT on this mqweb node
+  ansible.builtin.copy:
+    src: "{{ release_state_dir }}/{{ qm.name }}.web.ccdt.json"
+    dest: "{{ remote_dir }}/ccdt.json"
+    owner: mqm
+    group: mqm
+    mode: '0600'
+- name: Register remote QM using controlling terminal and verify readback
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', (release_project_dir | default(playbook_dir)) + '/bin/register_remote.py') }}"
+      - --bin-dir
+      - "{{ mq_install_path }}/bin"
+      - --remote-dir
+      - "{{ remote_dir }}"
+      - --config
+      - "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json"
+      - --keyfile
+      - "{{ mqweb_pki_dir }}/remote-key"
+      - --qm
+      - "{{ qm.name }}"
+    stdin: "{{ remote_jks_password }}"
+    stdin_add_newline: false
+  become_user: mqm
+  no_log: true
+  register: reg_result
+  changed_when: "'REGISTER_RC=' in reg_result.stdout"
+  failed_when: false
+- name: Report only sanitized registration result
+  ansible.builtin.debug:
+    msg:
+      rc: "{{ reg_result.rc | default(-1) }}"
+      diagnostic: "{{ reg_result.stdout | default('') | regex_findall('(?m)^REGISTER_RC=-?[0-9]+ PROMPTS_ANSWERED=[0-9]+ IBM_CODES=(?:[A-Z0-9,]+|none)$|^REMOTE REGISTRATION READBACK: PASS$|^READBACK_STOP=[a-z_]+(?: codes=(?:[A-Z0-9,]+|none))?$|^READBACK_FIELDS_FAILED=[A-Za-z,]+$|^INVALID_PROPERTY=[A-Za-z]+$') }}"
+- name: Require exact registration readback
+  ansible.builtin.assert:
+    that:
+      - reg_result.rc | default(-1) == 0
+      - "'REMOTE REGISTRATION READBACK: PASS' in (reg_result.stdout | default(''))"
+    fail_msg: Remote registration not verified; stop without overwriting existing definition.

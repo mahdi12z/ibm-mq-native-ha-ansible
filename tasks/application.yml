@@ -1,0 +1,77 @@
+- name: Check active role for this queue manager
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/dspmq'
+    - -m
+    - '{{ qm.name }}'
+    - -o
+    - nativeha
+  become_user: mqm
+  register: this_qm
+  changed_when: false
+- name: Configure only the active instance
+  when: release_qm_roles[qm.name] == 'Active'
+  block:
+  - name: Refuse security change if elected active role changed since cluster gate
+    ansible.builtin.assert:
+      that: '''ROLE(Active)'' in this_qm.stdout_lines[0] and ''QUORUM(3/3)'' in this_qm.stdout_lines[0]'
+  - name: Apply exact TLS channel and lab queue definitions before listener start
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/runmqsc'
+      - '{{ qm.name }}'
+      stdin: '{{ lookup(''ansible.builtin.template'',''application.mqsc.j2'') }}'
+    become_user: mqm
+    register: mqsc_apply
+    failed_when: mqsc_apply.rc != 0 or mqsc_apply.stdout is search('AMQ[0-9]{4}E') or 'AMQ8405' in mqsc_apply.stdout or 'AMQ8426' in mqsc_apply.stdout
+  - name: Grant only approved queue access to each certificate-mapped OS identity
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/setmqaut'
+      - -m
+      - '{{ qm.name }}'
+      - -t
+      - qmgr
+      - -p
+      - '{{ item.name }}'
+      - +connect
+      - +inq
+    become_user: mqm
+    loop: '{{ security_inputs.client_identities | selectattr(''queue_manager'',''equalto'',qm.name)
+      | list }}'
+  - name: Grant access to named test queue only
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/setmqaut'
+      - -m
+      - '{{ qm.name }}'
+      - -t
+      - queue
+      - -n
+      - '{{ release_lab_queue }}'
+      - -p
+      - '{{ item.name }}'
+      - +put
+      - +get
+      - +browse
+      - +inq
+    become_user: mqm
+    loop: '{{ security_inputs.client_identities | selectattr(''queue_manager'',''equalto'',qm.name)
+      | list }}'
+  - name: Apply approved remote-console OAM before opening the listener
+    ansible.builtin.include_tasks: remote-oam.yml
+  - name: Refresh TLS configuration and start listener last
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/runmqsc'
+      - '{{ qm.name }}'
+      stdin: 'REFRESH SECURITY TYPE(SSL)
+
+        START LISTENER(''FOURVM.APP.LISTENER'')
+
+        DISPLAY LISTENER(''FOURVM.APP.LISTENER'') ALL
+
+        '
+    become_user: mqm
+    register: mqsc_start
+    failed_when: mqsc_start.rc != 0 or mqsc_start.stdout is search('AMQ[0-9]{4}E')

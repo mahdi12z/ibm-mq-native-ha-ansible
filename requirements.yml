@@ -1,0 +1,4 @@
+---
+# Only ansible.builtin modules are used; no external Galaxy collections required.
+collections: []
+roles: []

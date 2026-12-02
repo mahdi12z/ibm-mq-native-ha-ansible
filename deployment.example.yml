@@ -1,0 +1,23 @@
+---
+# Copy outside git. Do not put secrets here.
+release_authorize_clean_install: false
+mq_license_accept: false
+mq_environment: lab
+mq_media_path: /absolute/path/to/IBM-MQ.tar.gz
+mq_media_sha256: REPLACE_WITH_APPROVED_SHA256
+# Local, approved APT dependency archives, staged by operator for Ubuntu 24.04 amd64.
+# Directories must contain SHA256SUMS + all required .deb files.
+ubuntu_mq_deb_dir: /absolute/path/to/mq-ubuntu-debs
+ubuntu_nginx_deb_dir: /absolute/path/to/nginx-ubuntu-debs
+# Unique new directory, outside Git, must not exist before deployment.
+release_state_dir: /absolute/path/to/environment/clean-run-001
+release_security_inputs: /absolute/path/to/environment/security/security-inputs.yml
+release_vault_file: /absolute/path/to/environment/security/mqweb.vault.yml
+# Explicit lab CA approval; CA private keys retained on controller only, mode 0600.
+release_lab_ca: false
+# Approved lab queue and grant only put/get/browse/inq, never admin.
+release_lab_queue: LAB.TEST
+release_app_oam_approved: false
+
+# Explicit approval of the documented, limited remote-console OAM policy.
+release_remote_console_oam_approved: false

@@ -1,0 +1,16 @@
+# PKI and trust boundaries
+
+For one QM the controller generates six independent direct-root trust anchors: web-frontend, web-backend, replication-QM, application-server-QM, application-client-QM and remote-admin-QM. Fourteen leaf endpoints for one client: frontend 1, web backend 3, replication 3, app server 3, remote-admin clients 3, app client 1. RSA >=3072, SHA256, CA BasicConstraints and key usage, leaf SAN/EKU and CSR public-key matching checked. Lab roots 1825 days, leaves 365 days. Frontend DNS SAN from inventory; backend common DNS SAN plus node name/address; peer/application SAN from node and configured IP. Client leaves use clientAuth and exact certificate CN. No reuse of former lab CA or passphrase.
+
+Controller state contains `plan.json`, `csr/`, `bundle/ca/`, `bundle/issued/`, `ca-private/`, `client-private/`, CA pins and CCDT. Only signed public material goes back to servers. Client private key delivery must use an authenticated protected channel or secret manager. Public trust roots may be distributed after independent fingerprint verification. NGINX stores separate frontend/backend roots under `/etc/fourvm-nginx-tls`; MQ per-QM CMS repositories are under `/var/mqm/qmgrs/<QM>/ssl/`. JKS on each mqweb node. Restrict key/stash permissions and back up encrypted. Renewal/rotation is **not** automated; never rerun fresh installer to rotate a certificate. Prepare a reviewed maintenance/rotation plan, including trust overlap and rollback, before expiry.
+
+Public-only checks (from controller with actual environment paths):
+
+```bash
+STATE=$(python -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["release_state_dir"])' "$CFG")
+python bin/pki_policy.py "$STATE/bundle" --inventory "$INV" --security "$ENV_DIR/security-inputs.yml"
+python bin/csr_policy.py "$STATE/csr" --inventory "$INV" --security "$ENV_DIR/security-inputs.yml" --bundle "$STATE/bundle" --pins "$STATE/ca-pins.json"
+openssl x509 -in "$STATE/bundle/ca/web-frontend.crt" -noout -subject -issuer -dates -fingerprint -sha256
+```
+
+Pins generated during initial sign detect later drift but are not independent third-party CA approval. Confirm organizational CA policy separately.

@@ -1,0 +1,154 @@
+- name: Check queue manager contract and host replication address
+  ansible.builtin.assert:
+    that:
+    - qm.name is match('^[A-Z][A-Z0-9]{0,47}$')
+    - groups['mq_nodes'] | length == 3
+    - replication_address in ansible_facts['all_ipv4_addresses']
+    - mq_first_start_requires_tls | bool
+    - mq_replication_tls_required | bool
+    - qm.replication_port | int >= 1024
+    - qm.listener_port | int >= 1024
+    - qm.listener_port | int != qm.replication_port | int
+- name: Resolve data path
+  ansible.builtin.set_fact:
+    stage04_qm_dir: '{{ mq_data_root }}/qmgrs/{{ qm.name }}'
+- name: List registered queue managers
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/dspmq'
+  become: true
+  become_user: mqm
+  register: stage04_qm_list
+  changed_when: false
+- name: Check queue manager data path
+  ansible.builtin.stat:
+    path: '{{ stage04_qm_dir }}'
+  register: stage04_qm_path
+- name: Require consistent fresh or resumed state
+  ansible.builtin.assert:
+    that:
+    - stage04_qm_path.stat.exists == (('QMNAME(' ~ qm.name ~ ')') in stage04_qm_list.stdout)
+    - not stage04_qm_path.stat.exists or stage04_qm_path.stat.isdir
+    fail_msg: Inconsistent QM registration/data path; stop without deletion or repair.
+- name: Check role-owned creation marker
+  ansible.builtin.stat:
+    path: '{{ stage04_qm_dir }}/.fourvm-created'
+  register: stage04_qm_marker
+- name: Refuse implicit adoption of existing MQ instance
+  ansible.builtin.assert:
+    that:
+    - not stage04_qm_path.stat.exists or stage04_qm_marker.stat.isreg | default(false)
+    fail_msg: Existing or interrupted instance requires operator review; this is a
+      fresh-install role.
+- name: Read the existing marker before any resumed change
+  ansible.builtin.slurp:
+    src: '{{ stage04_qm_dir }}/.fourvm-created'
+  register: stage04_existing_marker
+  when: stage04_qm_path.stat.exists
+- name: Reject drift in existing immutable parameters before editing
+  ansible.builtin.assert:
+    that:
+    - '(stage04_existing_marker.content | b64decode | from_json) == {''name'': qm.name,
+      ''instance'': inventory_hostname, ''log_file_pages'': qm.log_file_pages, ''log_primary'':
+      qm.log_primary, ''log_secondary'': qm.log_secondary}'
+  when: stage04_qm_path.stat.exists
+- name: Read listening ports before first creation
+  ansible.builtin.command:
+    argv:
+    - ss
+    - -H
+    - -lnt
+  register: stage04_listeners
+  changed_when: false
+  when: not stage04_qm_path.stat.exists
+- name: Check reserved ports are not listening
+  ansible.builtin.assert:
+    that:
+    - not (stage04_listeners.stdout is search(':' ~ (qm.replication_port | string)
+      ~ '\\s'))
+    - not (stage04_listeners.stdout is search(':' ~ (qm.listener_port | string) ~
+      '\\s'))
+  when: not stage04_qm_path.stat.exists
+- name: Create Native HA instance without starting it or creating application listener
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/crtmqm'
+    - -lr
+    - '{{ inventory_hostname }}'
+    - -lf
+    - '{{ qm.log_file_pages | string }}'
+    - -lp
+    - '{{ qm.log_primary | string }}'
+    - -ls
+    - '{{ qm.log_secondary | string }}'
+    - '{{ qm.name }}'
+  become: true
+  become_user: mqm
+  when: not stage04_qm_path.stat.exists
+- name: Verify the queue manager is not running
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/dspmq'
+    - -m
+    - '{{ qm.name }}'
+  become: true
+  become_user: mqm
+  register: stage04_qm_status
+  changed_when: false
+- name: Assert stopped state before editing qm.ini
+  ansible.builtin.assert:
+    that:
+    - stage04_qm_status.stdout is search('STATUS\\(Ended[^)]*\\)')
+- name: Prepare exact topology document on target
+  ansible.builtin.tempfile:
+    state: file
+    suffix: .json
+  become: true
+  become_user: mqm
+  register: stage04_peers_file
+- name: Configure peer topology without changing NativeHALocalInstance or starting
+    MQ
+  become: true
+  become_user: mqm
+  block:
+  - name: Write expected peer topology
+    ansible.builtin.copy:
+      dest: '{{ stage04_peers_file.path }}'
+      mode: '0600'
+      content: "{\n{% for node in groups['mq_nodes'] | sort %}\n  \"{{ node }}\":\
+        \ \"{{ hostvars[node].replication_address }}({{ qm.replication_port }})\"\
+        {{ ',' if not loop.last else '' }}\n{% endfor %}\n}\n"
+  - name: Validate or append peer set atomically
+    ansible.builtin.script:
+      cmd: configure-peers.py {{ stage04_qm_dir }}/qm.ini {{ inventory_hostname }}
+        {{ stage04_peers_file.path }}
+      executable: /usr/bin/python3
+    register: stage04_peer_result
+    changed_when: '''PEERS ADDED'' in stage04_peer_result.stdout'
+  always:
+  - name: Remove only the generated temporary topology document
+    ansible.builtin.file:
+      path: '{{ stage04_peers_file.path }}'
+      state: absent
+- name: Record fresh preparation ownership
+  ansible.builtin.copy:
+    dest: '{{ stage04_qm_dir }}/.fourvm-created'
+    owner: mqm
+    group: mqm
+    mode: '0600'
+    force: false
+    content: '{{ {''name'': qm.name, ''instance'': inventory_hostname, ''log_file_pages'':
+      qm.log_file_pages, ''log_primary'': qm.log_primary, ''log_secondary'': qm.log_secondary}
+      | to_json }}
+
+      '
+- name: Read and verify preparation marker on every run
+  ansible.builtin.slurp:
+    src: '{{ stage04_qm_dir }}/.fourvm-created'
+  register: stage04_marker_contents
+- name: Reject drift in immutable creation parameters
+  ansible.builtin.assert:
+    that:
+    - '(stage04_marker_contents.content | b64decode | from_json) == {''name'': qm.name,
+      ''instance'': inventory_hostname, ''log_file_pages'': qm.log_file_pages, ''log_primary'':
+      qm.log_primary, ''log_secondary'': qm.log_secondary}'

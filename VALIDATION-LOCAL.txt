@@ -1,0 +1,52 @@
+RC2 local validation (fixture-only)
+Python 3.13.5
+test_contract (__main__.Release.test_contract) ... ok
+test_pki_end_to_end_fixture (__main__.Release.test_pki_end_to_end_fixture) ... ok
+test_static (__main__.Release.test_static) ... ok
+test_templates (__main__.Release.test_templates) ... ok
+test_tls_transform (__main__.Release.test_tls_transform) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 2.902s
+
+OK
+COMPLETE CSR SET AND ISSUED BUNDLE VERIFIED
+test_ibm_alias_rejects_unknown_targets_and_locations (__main__.ArchiveTest.test_ibm_alias_rejects_unknown_targets_and_locations) ... ok
+test_ibm_jre_legal_alias (__main__.ArchiveTest.test_ibm_jre_legal_alias) ... ok
+test_internal_links_and_extraction (__main__.ArchiveTest.test_internal_links_and_extraction) ... ok
+test_reject_unsafe_members (__main__.ArchiveTest.test_reject_unsafe_members) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.016s
+
+OK
+test_timeout (__main__.TestPTY.test_timeout) ... /usr/lib/python3.13/pty.py:95: DeprecationWarning: This process (fixture process) is multi-threaded, use of forkpty() may lead to deadlocks in the child.
+  pid, fd = os.forkpty()
+ok
+test_two_passwords (__main__.TestPTY.test_two_passwords) ... ok
+test_vendor_error (__main__.TestPTY.test_vendor_error) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.824s
+
+OK
+test_collision (__main__.Portability.test_collision) ... ok
+test_inventory_variant (__main__.Portability.test_inventory_variant) ... ok
+test_no_lab_literals (__main__.Portability.test_no_lab_literals) ... ok
+test_readback (__main__.Portability.test_readback) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.621s
+
+OK
+REMOTE REGISTRATION READBACK: PASS
+READBACK_STOP=identifier_mismatch
+nginx: the configuration file <fixture-temp>/nginx.conf syntax is ok
+nginx: configuration file <fixture-temp>/nginx.conf test is successful
+NGINX actual syntax test PASS (fixture certificate only; no service start)
+TOPOLOGY / SECURITY CONTRACT: PASS
+NGINX FRONTEND: mq.example.invalid
+Read-only contract check; not deployment approval
+Python compile, YAML parse (duplicate-key check), Jinja syntax parse and shell syntax PASS
+Ansible executable unavailable in packaging sandbox; package installation attempt could not resolve pinned version. Controller/CI syntax gate pending.
+BASIC SOURCE SCAN: PASS (86 files; manual review still required)

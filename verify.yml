@@ -1,0 +1,88 @@
+---
+- name: Inspect installed cluster without changing it
+  hosts: mq_nodes
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require complete MQ target set
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | length == 3
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - groups.nginx_nodes | length == 1
+    - name: Read current role and quorum for each QM
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", '-m', "{{ item.name }}", '-o', nativeha, '-x']
+      become_user: mqm
+      loop: "{{ mq_queue_managers }}"
+      register: roles_result
+      changed_when: false
+    - name: Assert locally synchronized quorum
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in item.stdout_lines[0]"
+          - "'INSYNC(yes)' in item.stdout_lines[0]"
+          - item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
+          - item.stdout | regex_findall('INSYNC\\(yes\\)') | length == 4
+          - item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
+          - "'ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]"
+      loop: "{{ roles_result.results }}"
+    - name: Record actual local roles
+      ansible.builtin.set_fact:
+        observed_roles: "{{ observed_roles | default({}) | combine({item.item.name: ('Active' if 'ROLE(Active)' in item.stdout_lines[0] else 'Replica')}) }}"
+      loop: "{{ roles_result.results }}"
+    - name: Check web server status
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmqweb", status]
+      become_user: mqm
+      changed_when: false
+      register: web_status
+    - name: Check web server running
+      ansible.builtin.assert:
+        that: "'MQWB1124I' in web_status.stdout"
+    - name: Check monitor active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, "mqmonitor@{{ item.name }}.service"]
+      loop: "{{ mq_queue_managers }}"
+      changed_when: false
+    - name: Check monitor enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, "mqmonitor@{{ item.name }}.service"]
+      loop: "{{ mq_queue_managers }}"
+      changed_when: false
+    - name: Check web service active and enabled
+      ansible.builtin.command:
+        argv: [systemctl, "{{ item }}", mqweb.service]
+      loop: [is-active, is-enabled]
+      changed_when: false
+    - name: Verify remote registration readback for every QM
+      ansible.builtin.include_tasks: tasks/remote-readback.yml
+      loop: "{{ mq_queue_managers }}"
+      loop_control:
+        loop_var: qm
+      vars:
+        mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+- name: Verify cluster-wide role cardinality
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require exactly one active and two replicas per QM
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract',hostvars,'observed_roles') | map(attribute=item.name) | select('equalto','Active') | list | length == 1
+          - groups.mq_nodes | map('extract',hostvars,'observed_roles') | map(attribute=item.name) | select('equalto','Replica') | list | length == 2
+      loop: "{{ hostvars[groups.mq_nodes[0]].mq_queue_managers }}"
+- name: Verify NGINX configuration
+  hosts: nginx_nodes
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check syntax without reload
+      ansible.builtin.command: nginx -t
+      changed_when: false
+    - name: Check NGINX is active
+      ansible.builtin.command: systemctl is-active nginx
+      changed_when: false

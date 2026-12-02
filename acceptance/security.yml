@@ -1,0 +1,14 @@
+---
+- import_playbook: ../verify.yml
+- name: Inspect active QM security and idle test queue policy without changing it
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Validate configured MQSC security on active instance
+      ansible.builtin.include_tasks: security-qm.yml
+      loop: '{{ mq_queue_managers }}'
+      loop_control:
+        loop_var: qm
+      when: observed_roles[qm.name] == 'Active'

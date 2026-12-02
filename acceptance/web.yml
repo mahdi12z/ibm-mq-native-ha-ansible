@@ -1,0 +1,33 @@
+---
+- import_playbook: ../verify.yml
+- name: Verify each backend directly from dedicated NGINX with the backend CA
+  hosts: nginx_nodes
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check actual backend HTTPS with expected SAN
+      ansible.builtin.command:
+        argv:
+          - curl
+          - --noproxy
+          - '*'
+          - --cacert
+          - /etc/fourvm-nginx-tls/backend-ca.crt
+          - --resolve
+          - '{{ mqweb_backend_tls_name }}:{{ mqweb_port }}:{{ hostvars[item].ansible_host }}'
+          - --connect-timeout
+          - '5'
+          - --max-time
+          - '20'
+          - --silent
+          - --show-error
+          - --output
+          - /dev/null
+          - --write-out
+          - '%{http_code}'
+          - 'https://{{ mqweb_backend_tls_name }}:{{ mqweb_port }}/ibmmq/console/'
+      loop: '{{ groups.mq_nodes }}'
+      register: backend_probe
+      changed_when: false
+      failed_when: backend_probe.rc != 0 or backend_probe.stdout not in ['200','301','302','303','307','308','401']

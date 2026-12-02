@@ -1,0 +1,153 @@
+- name: Require approved media, license acceptance and expected package layout
+  ansible.builtin.assert:
+    that:
+    - mq_media_path is string
+    - mq_media_path is match('^/')
+    - mq_media_sha256 is string
+    - mq_media_sha256 is match('^[a-f0-9]{64}$')
+    - mq_install_path == '/opt/mqm'
+    - mq_installation == 'Installation1'
+    - mq_license_profile in ['developer_lab', 'commercial']
+    - mq_license_accept | default(false) | bool
+    - mq_os_dependencies_prepared | default(false) | bool
+    - mq_license_profile != 'developer_lab' or mq_environment | default('unset') ==
+      'lab'
+- name: Inspect exact installation binary
+  ansible.builtin.stat:
+    path: '{{ mq_install_path }}/bin/dspmqver'
+  register: mq_install_binary
+- name: Inspect existing package registrations
+  ansible.builtin.command:
+    argv:
+    - dpkg-query
+    - -W
+    - -f=${Package}\t${db:Status-Status}\t${Version}\n
+    - ibmmq-*
+  register: mq_existing_packages
+  changed_when: false
+  failed_when: mq_existing_packages.rc not in [0, 1]
+- name: Refuse implicit repair of a partial installation
+  ansible.builtin.assert:
+    that:
+    - mq_install_binary.stat.exists or (mq_existing_packages.stdout | trim | length
+      == 0)
+    fail_msg: Existing MQ package state requires manual review; no purge or upgrade
+      is performed.
+- name: Verify controller media digest
+  ansible.builtin.stat:
+    path: '{{ mq_media_path }}'
+    checksum_algorithm: sha256
+    get_checksum: true
+  delegate_to: localhost
+  become: false
+  register: mq_media_controller
+  when: not mq_install_binary.stat.exists
+- name: Validate controller media digest
+  ansible.builtin.assert:
+    that:
+    - mq_media_controller.stat.isreg | default(false)
+    - mq_media_controller.stat.checksum == mq_media_sha256
+  when: not mq_install_binary.stat.exists
+- name: Install fresh media only
+  when: not mq_install_binary.stat.exists
+  block:
+  - name: Create unique on-disk installation workspace
+    ansible.builtin.tempfile:
+      state: directory
+      path: /var/tmp
+      prefix: mq-fourvm-
+    register: mq_stage
+  - name: Copy IBM installation archive
+    ansible.builtin.copy:
+      src: '{{ mq_media_path }}'
+      dest: '{{ mq_stage.path }}/media.tar.gz'
+      owner: root
+      group: root
+      mode: '0600'
+  - name: Verify target archive digest
+    ansible.builtin.stat:
+      path: '{{ mq_stage.path }}/media.tar.gz'
+      checksum_algorithm: sha256
+    register: mq_media_remote
+  - name: Assert transfer integrity
+    ansible.builtin.assert:
+      that: mq_media_remote.stat.checksum == mq_media_sha256
+  - name: Validate and safely extract verified media in a new private directory
+    ansible.builtin.script:
+      cmd: check-media.py {{ mq_stage.path }}/media.tar.gz --extract {{ mq_stage.path }}/unpacked
+      executable: /usr/bin/python3
+  - name: Discover and verify exact required DEB packages
+    ansible.builtin.script:
+      cmd: select-debs.py {{ mq_stage.path }}/unpacked/MQServer {{ mq_version }}
+      executable: /usr/bin/python3
+    register: mq_selected_debs
+    changed_when: false
+  - name: Accept explicitly approved IBM license
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_stage.path }}/unpacked/MQServer/mqlicense.sh'
+      - -accept
+    register: mq_license_result
+  - name: Simulate package installation without removal
+    ansible.builtin.command:
+      argv: '{{ [''apt-get'', ''-s'', ''--no-remove'', ''--no-download'', ''install'']
+        + (mq_selected_debs.stdout | from_json) }}'
+    changed_when: false
+  - name: Install MQ package set without network downloads
+    ansible.builtin.command:
+      argv: '{{ [''apt-get'', ''-y'', ''--no-remove'', ''--no-download'', ''install'']
+        + (mq_selected_debs.stdout | from_json) }}'
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+  - name: Set primary MQ installation on fresh install
+    ansible.builtin.command:
+      argv:
+      - '{{ mq_install_path }}/bin/setmqinst'
+      - -i
+      - -p
+      - '{{ mq_install_path }}'
+  rescue:
+  - name: Stop and retain staging evidence
+    ansible.builtin.fail:
+      msg: MQ installation did not complete. Inspect the on-disk staging directory;
+        no automatic deletion, package repair or rollback performed.
+- name: Validate exact MQ binary version
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/dspmqver'
+    - -b
+    - -f
+    - '2'
+  become: true
+  become_user: mqm
+  register: mq_installed_version
+  changed_when: false
+- name: Verify expected IBM MQ version
+  ansible.builtin.assert:
+    that: mq_installed_version.stdout | trim == mq_version
+- name: Verify all required package names and exact release
+  ansible.builtin.command:
+    argv: "{{ ['dpkg-query', '-W', '-f=${Package}\t${db:Status-Status}\t${Version}\n\
+      '] + mq_required_deb_packages }}"
+  register: mq_installed_debs
+  changed_when: false
+- name: Verify each package is installed at selected release
+  ansible.builtin.assert:
+    that:
+    - item.split('\t') | length == 3
+    - item.split('\t')[1] == 'installed'
+    - item.split('\t')[2] == mq_version or item.split('\t')[2].startswith(mq_version
+      + '-')
+  loop: '{{ mq_installed_debs.stdout_lines }}'
+- name: Configure mqm login file descriptor limits
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/99-mqm-fourvm.conf
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+    content: 'mqm soft nofile {{ mq_nofile }}
+
+      mqm hard nofile {{ mq_nofile }}
+
+      '

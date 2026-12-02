@@ -1,0 +1,6 @@
+---
+- name: Check all three instances reached exactly one active and two replicas
+  ansible.builtin.assert:
+    that:
+      - groups.mq_nodes | map('extract',hostvars,'release_qm_roles') | map(attribute=qm.name) | select('equalto','Active') | list | length == 1
+      - groups.mq_nodes | map('extract',hostvars,'release_qm_roles') | map(attribute=qm.name) | select('equalto','Replica') | list | length == 2

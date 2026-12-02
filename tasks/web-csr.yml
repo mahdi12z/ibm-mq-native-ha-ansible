@@ -1,0 +1,27 @@
+---
+- name: Create protected web TLS directory
+  ansible.builtin.file:
+    path: "{{ mqweb_pki_dir }}"
+    state: directory
+    owner: mqm
+    group: mqm
+    mode: '0700'
+- name: Generate web JKS identity
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-genkeypair', '-alias', mqweb, '-keyalg', RSA, '-keysize', '3072', '-sigalg', SHA256withRSA, '-dname', "CN={{ inventory_hostname }}", '-storetype', JKS, '-keystore', "{{ mqweb_pki_dir }}/mqweb.jks", '-storepass:env', FOURVM_JKS, '-keypass:env', FOURVM_JKS]
+  become_user: mqm
+  environment:
+    FOURVM_JKS: "{{ mqweb_keystore_passwords[inventory_hostname] }}"
+  no_log: true
+- name: Export web CSR
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/java/jre64/bin/keytool", '-certreq', '-alias', mqweb, '-storetype', JKS, '-keystore', "{{ mqweb_pki_dir }}/mqweb.jks", '-storepass:env', FOURVM_JKS, '-file', "{{ mqweb_pki_dir }}/request.csr"]
+  become_user: mqm
+  environment:
+    FOURVM_JKS: "{{ mqweb_keystore_passwords[inventory_hostname] }}"
+  no_log: true
+- name: Fetch public web CSR
+  ansible.builtin.fetch:
+    src: "{{ mqweb_pki_dir }}/request.csr"
+    dest: "{{ release_state_dir }}/csr/web-{{ inventory_hostname }}.csr"
+    flat: true

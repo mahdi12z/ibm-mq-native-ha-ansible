@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Adapted from upstream mqweb template; Stage 05 supplies independently encoded credentials. -->
+<server>
+  <featureManager>
+    <feature>appSecurity-2.0</feature>
+    <feature>basicAuthenticationMQ-1.0</feature>
+  </featureManager>
+  <include location="{{ mqweb_pki_dir | e }}/mqweb-aes.xml"/>
+{% for app in ['com.ibm.mq.console', 'com.ibm.mq.rest'] %}
+  <enterpriseApplication id="{{ app }}">
+    <application-bnd>
+{% for u in mqweb_accounts %}
+      <security-role name="{{ u.role | e }}">
+        <user name="{{ u.name | e }}" realm="defaultRealm"/>
+      </security-role>
+{% endfor %}
+    </application-bnd>
+  </enterpriseApplication>
+{% endfor %}
+  <basicRegistry id="basic" realm="defaultRealm">
+{% for u in mqweb_accounts %}
+    <user name="{{ u.name | e }}" password="{{ mqweb_encoded_passwords[u.name] | e }}"/>
+{% endfor %}
+  </basicRegistry>
+  <variable name="httpHost" value="{{ mqweb_bind_address | e }}"/>
+  <variable name="httpsPort" value="{{ mqweb_port }}"/>
+  <variable name="httpPort" value="-1"/>
+  <variable name="mqRestCsrfValidation" value="true"/>
+  <variable name="secureLtpa" value="true"/>
+  <variable name="mqConsoleRemoteSupportEnabled" value="true"/>
+  <variable name="mqConsoleRemoteAllowLocal" value="false"/>
+  <variable name="mqConsoleRemoteUIAdmin" value="false"/>
+  <variable name="managementMode" value="externallyprovisioned"/>
+  <variable name="remoteKeyfile" value="{{ mqweb_pki_dir | e }}/remote-key"/>
+  <keyStore id="siteMQWebKeyStore" location="{{ mqweb_pki_dir | e }}/mqweb.jks" type="JKS" password="{{ mqweb_encoded_passwords['keystore'] | e }}"/>
+  <ssl id="siteMQWebSSLConfig" keyStoreRef="siteMQWebKeyStore" serverKeyAlias="mqweb" clientAuthentication="false" clientAuthenticationSupported="false" sslProtocol="TLSv1.2"/>
+  <sslDefault sslRef="siteMQWebSSLConfig"/>
+</server>
