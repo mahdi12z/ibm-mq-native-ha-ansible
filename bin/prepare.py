@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import hashes,serialization as s
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pki import pem, name, write
 from check_contract import validate
+from csr_policy import check_csr
 
 def require(ok,msg):
     if not ok: raise ValueError(msg)
@@ -66,8 +67,45 @@ def prepare(invdir,cfg):
     for k in ('ubuntu_mq_deb_dir','ubuntu_nginx_deb_dir'): validate_debs(cfg[k])
     v=Path(cfg['release_vault_file']); require(v.is_file() and not v.is_symlink() and v.stat().st_mode & 0o077==0 and v.open('rb').read(15)==b'$ANSIBLE_VAULT;','Vault not protected/encrypted')
     return p
+def verify_pre_jks_checkpoint(state, expected_plan):
+    require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
+            'A private existing deployment state directory is required')
+    require({path.name for path in state.iterdir()} == {'plan.json', 'csr', 'client-private'},
+            'Unexpected controller state; resume-tls requires the unsigned pre-JKS checkpoint')
+    require(json.loads((state / 'plan.json').read_text()) == expected_plan,
+            'Existing certificate plan differs from the current deployment inputs')
+    endpoints = expected_plan['endpoints']
+    required = {key: policy for key, policy in endpoints.items()
+                if policy['repository'] == 'CMS/KDB' or policy['host'] == 'controller'}
+    directory = state / 'csr'
+    require(directory.is_dir() and not directory.is_symlink(), 'Invalid CSR directory')
+    require({path.name for path in directory.iterdir()} == {key + '.csr' for key in required},
+            'Expected the original CMS and controller CSRs only')
+    fingerprints = set()
+    for key, policy in required.items():
+        path = directory / (key + '.csr')
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 65536,
+                'Invalid checkpoint CSR: ' + key)
+        csr = x509.load_pem_x509_csr(path.read_bytes())
+        fingerprint = check_csr(csr, policy)
+        require(fingerprint not in fingerprints, 'Duplicate checkpoint CSR public key')
+        fingerprints.add(fingerprint)
+        if policy['host'] == 'controller':
+            key_path = state / 'client-private' / (key + '.key')
+            require(key_path.is_file() and not key_path.is_symlink()
+                    and key_path.stat().st_mode & 0o077 == 0,
+                    'Missing or unprotected client private key')
+            private_key = s.load_pem_private_key(key_path.read_bytes(), password=None)
+            require(isinstance(private_key, rsa.RSAPrivateKey)
+                    and private_key.public_key().public_numbers() == csr.public_key().public_numbers(),
+                    'Client private key disagrees with its CSR')
+
 if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir']); require(state.is_absolute() and not state.exists(),'Fresh unique state directory required')
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    if x.mode == 'resume-tls':
+        verify_pre_jks_checkpoint(state, p)
+    else:
+        require(state.is_absolute() and not state.exists(), 'Fresh unique state directory required')
     if x.mode=='init':
         state.mkdir(mode=0o700,parents=True); (state/'csr').mkdir(); (state/'client-private').mkdir(); write(state/'plan.json',json.dumps(p,indent=2).encode())
         for id,pol in p['endpoints'].items():
