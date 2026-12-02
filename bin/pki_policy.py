@@ -8,6 +8,16 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from security_plan import plan
+CERTIFICATE_VALIDITY_YEARS = 10
+
+
+def validity_deadline(issued_from):
+    year = issued_from.year + CERTIFICATE_VALIDITY_YEARS
+    if issued_from.month == 2 and issued_from.day == 29:
+        return issued_from.replace(year=year, day=28)
+    return issued_from.replace(year=year)
+
+
 EKU={'serverAuth':ExtendedKeyUsageOID.SERVER_AUTH,'clientAuth':ExtendedKeyUsageOID.CLIENT_AUTH}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
@@ -19,6 +29,8 @@ def spki(c):
     return hashlib.sha256(c.public_key().public_bytes(serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)).hexdigest()
 def valid_dates(c,now,minimum=30):
     require(c.not_valid_before_utc<=now and c.not_valid_after_utc>=now+timedelta(days=minimum),'Certificate not currently valid or expires too soon')
+    require(c.not_valid_after_utc <= validity_deadline(c.not_valid_before_utc),
+            'Certificate validity exceeds ten calendar years')
 def rsa_strength(c):
     key=c.public_key(); require(isinstance(key,rsa.RSAPublicKey) and key.key_size>=3072,'Expected RSA >=3072 bits')
 def check_ca(c,now):
@@ -32,7 +44,7 @@ def check_leaf(c,ca,policy,now):
     check_ca(ca,now); valid_dates(c,now); rsa_strength(c)
     c.verify_directly_issued_by(ca)
     require(c.not_valid_after_utc<=ca.not_valid_after_utc,'Leaf outlives CA')
-    require(c.not_valid_after_utc-c.not_valid_before_utc<=timedelta(days=366),'Leaf validity exceeds 366 days')
+    require(c.not_valid_before_utc >= ca.not_valid_before_utc,'Leaf starts before CA validity')
     require(c.subject.get_attributes_for_oid(NameOID.COMMON_NAME)==[x509.NameAttribute(NameOID.COMMON_NAME,policy['cn'])],'Leaf CN mismatch')
     require(not c.extensions.get_extension_for_class(x509.BasicConstraints).value.ca,'Leaf is a CA')
     ku=c.extensions.get_extension_for_class(x509.KeyUsage).value

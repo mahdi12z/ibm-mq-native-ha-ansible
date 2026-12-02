@@ -1,5 +1,5 @@
 import sys, pathlib, tempfile, json, os, re, subprocess, shutil, xml.etree.ElementTree as ET, unittest, yaml
-from datetime import datetime,timezone
+from datetime import datetime,timedelta,timezone
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -7,7 +7,8 @@ from jinja2 import Environment,FileSystemLoader,StrictUndefined
 ROOT=pathlib.Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'bin'))
 from prepare import plan, verify_controller_keys, verify_signed_state
 from pki import sign, name
-from pki_policy import validate_bundle
+from pki_policy import valid_dates, validate_bundle, validity_deadline
+from types import SimpleNamespace
 from nativeha_tls import render
 from csr_policy import check_set
 
@@ -36,6 +37,18 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError): plan(inv,site,sec)
         inv,site,sec=fixture(); sec['client_identities'][0]['name']='mqm'
         with self.assertRaises(ValueError): plan(inv,site,sec)
+    def test_certificate_validity_limits(self):
+        starts = datetime(2024, 2, 29, 12, 0, tzinfo=timezone.utc)
+        ends = datetime(2034, 2, 28, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(validity_deadline(starts), ends)
+        cert = SimpleNamespace(not_valid_before_utc=starts, not_valid_after_utc=ends)
+        valid_dates(cert, starts)
+        cert.not_valid_after_utc = starts + timedelta(days=365)
+        valid_dates(cert, starts)
+        cert.not_valid_after_utc = ends + timedelta(seconds=1)
+        with self.assertRaisesRegex(ValueError, 'exceeds ten calendar years'):
+            valid_dates(cert, starts)
+
     def test_pki_end_to_end_fixture(self):
         inv,site,sec=fixture(); p=plan(inv,site,sec)
         with tempfile.TemporaryDirectory() as td:
@@ -47,6 +60,19 @@ class Release(unittest.TestCase):
                         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                         serialization.NoEncryption()))
             sign(d); self.assertEqual(len(validate_bundle(p,d/'bundle')),14)
+            roots = {path.stem: x509.load_pem_x509_certificate(path.read_bytes())
+                     for path in (d/'bundle/ca').glob('*.crt')}
+            self.assertEqual(len(roots), 6)
+            for ca in roots.values():
+                starts = ca.not_valid_before_utc
+                day = 28 if (starts.month, starts.day) == (2, 29) else starts.day
+                self.assertEqual(ca.not_valid_after_utc,
+                                 starts.replace(year=starts.year + 10, day=day))
+            for endpoint, policy in p['endpoints'].items():
+                cert = x509.load_pem_x509_certificate((d/'bundle/issued'/f'{endpoint}.crt').read_bytes())
+                ca = roots[policy['trust_domain']]
+                self.assertEqual(cert.not_valid_before_utc, ca.not_valid_before_utc)
+                self.assertEqual(cert.not_valid_after_utc, ca.not_valid_after_utc)
             with tempfile.TemporaryDirectory() as restored:
                 moved = pathlib.Path(restored) / 'restored-state'
                 shutil.copytree(d, moved)
