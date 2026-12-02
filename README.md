@@ -22,6 +22,7 @@ The example uses documentation-only IPs and names under `.invalid`; do not deplo
 | `bin/run validate "$INV"` | local fixtures, source scan, Ansible syntax only |
 | `bin/run audit "$INV" --ask-pass --ask-become-pass` | read-only target preflight |
 | `bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass` | one-shot new clean environment; prompts for Vault |
+| `bin/run controller-check "$INV" "$CFG"` | verify restored controller inputs and signed PKI state locally |
 | `bin/run verify "$INV" --ask-pass --ask-become-pass` | read-only Native HA, systemd, remote definitions and NGINX |
 | `bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass` | backend TLS, frontend DNS/HTTPS, wrong Host/SNI/IP |
 | `bin/run security "$INV" "$CFG" --ask-pass --ask-become-pass` | inspect MQSC/OAM prerequisites; separate client probes required |
@@ -29,7 +30,7 @@ The example uses documentation-only IPs and names under `.invalid`; do not deplo
 | `bin/run reboot "$INV" "$TARGET" --ask-pass --ask-become-pass` | approved single lab VM reboot |
 | `bin/run native-failover "$INV" "$QM" --ask-pass --ask-become-pass` | approved single active QM monitor outage |
 
-Omit password flags only when SSH keys and sudo are already configured and verified. Do not pass passwords on command lines. Do not invoke internal tasks with tags/limits or execute `syntax-all.yml` normally. Do not deploy on existing or partial MQ/NGINX systems. A rerun intentionally refuses pre-existing state; no adoption, purge, repair, upgrade or automatic rollback.
+Omit password flags only when SSH keys and sudo are already configured and verified. Do not pass passwords on command lines. Do not invoke internal tasks with tags/limits or execute `syntax-all.yml` normally. Do not deploy on existing or partial MQ/NGINX systems. The clean installer refuses pre-existing state. Use the documented recovery commands at their supported checkpoints. The backup runbook covers controller replacement.
 
 ## Documentation
 

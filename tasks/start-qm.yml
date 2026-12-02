@@ -5,6 +5,7 @@
     state: started
     no_block: true
     daemon_reload: true
+  when: not (release_resume_oam | default(false) | bool)
 - name: Wait for local Native HA quorum and in-sync state
   ansible.builtin.command:
     argv: ["{{ mq_install_path }}/bin/dspmq", '-m', "{{ qm.name }}", '-o', nativeha]

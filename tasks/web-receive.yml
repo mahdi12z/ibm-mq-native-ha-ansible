@@ -10,10 +10,11 @@
     dest: ca.crt
   - src: '{{ release_state_dir }}/bundle/issued/web-{{ inventory_hostname }}.crt'
     dest: leaf.crt
+  when: not (release_resume_web | default(false) | bool)
 - name: Import CA and signed reply into JKS
   ansible.builtin.command:
     argv:
-    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - '{{ mq_install_path }}/bin/runmqktool'
     - -importcert
     - -noprompt
     - -alias
@@ -35,10 +36,11 @@
   environment:
     FOURVM_JKS: '{{ mqweb_keystore_passwords[inventory_hostname] }}'
   no_log: true
+  when: not (release_resume_web | default(false) | bool)
 - name: Verify installed JKS certificate
   ansible.builtin.command:
     argv:
-    - '{{ mq_install_path }}/java/jre64/bin/keytool'
+    - '{{ mq_install_path }}/bin/runmqktool'
     - -exportcert
     - -rfc
     - -alias
@@ -59,7 +61,7 @@
       release_state_dir + '/bundle/issued/web-' + inventory_hostname + '.crt').split()
       | join(''))
   no_log: true
-- name: Derive and write AES-256 Base64 key on target; encode via stdin
+- name: Derive and write AES-256 Base64 key on target; encode via a private PTY
   ansible.builtin.script:
     cmd: bin/encode-web.py {{ mqweb_pki_dir }} {{ mq_install_path }}
     executable: /usr/bin/python3

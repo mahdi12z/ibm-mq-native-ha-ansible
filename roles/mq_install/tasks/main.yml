@@ -90,12 +90,12 @@
     register: mq_license_result
   - name: Simulate package installation without removal
     ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-s'', ''--no-remove'', ''--no-download'', ''install'']
+      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-s'', ''--no-remove'', ''install'']
         + (mq_selected_debs.stdout | from_json) }}'
     changed_when: false
   - name: Install MQ package set without network downloads
     ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-y'', ''--no-remove'', ''--no-download'', ''install'']
+      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-y'', ''--no-remove'', ''install'']
         + (mq_selected_debs.stdout | from_json) }}'
     environment:
       DEBIAN_FRONTEND: noninteractive
@@ -139,6 +139,14 @@
     - item.split('\t')[2] == mq_version or item.split('\t')[2].startswith(mq_version
       + '-')
   loop: '{{ mq_installed_debs.stdout_lines }}'
+- name: Verify the IBM MQ Java keystore tool before queue manager creation
+  ansible.builtin.command:
+    argv:
+    - '{{ mq_install_path }}/bin/runmqktool'
+    - -help
+  become: true
+  become_user: mqm
+  changed_when: false
 - name: Configure mqm login file descriptor limits
   ansible.builtin.copy:
     dest: /etc/security/limits.d/99-mqm-fourvm.conf

@@ -24,13 +24,15 @@
         'nginx' }} {{ ([mqweb_port] + (mq_queue_managers | map(attribute='replication_port')
         | list) + (mq_queue_managers | map(attribute='listener_port') | list) if inventory_hostname
         in groups.mq_nodes else [80,nginx_https_port]) | join(',') }} {{ '--require-clean'
-        if release_require_clean | default(false) | bool else '' }}
+        if release_require_clean | default(false) | bool else '' }} {{ '--frontend-staged' if release_resume_web | default(false) | bool else '' }}
       executable: /usr/bin/python3
     changed_when: false
     register: clean_result
+    when: not (release_resume_tls | default(false) | bool) or inventory_hostname in groups.nginx_nodes
   - name: Report clean state
     ansible.builtin.debug:
       msg: '{{ clean_result.stdout | trim }}'
+    when: clean_result is not skipped
   - name: Require independent local filesystem and free capacity
     ansible.builtin.command: findmnt -T /var -n -o FSTYPE
     register: fs_type
@@ -75,7 +77,7 @@
     changed_when: false
     failed_when: principal_collision.rc != 2
     when: release_require_clean | default(false) | bool and inventory_hostname in
-      groups.mq_nodes
+      groups.mq_nodes and not (release_resume_tls | default(false) | bool)
   - name: Probe planned private primary groups before any changes
     ansible.builtin.command:
       argv:
@@ -92,4 +94,129 @@
     changed_when: false
     failed_when: group_collision.rc != 2
     when: release_require_clean | default(false) | bool and inventory_hostname in
-      groups.mq_nodes
+      groups.mq_nodes and not (release_resume_tls | default(false) | bool)
+  - name: Verify stopped MQ instances and intact CMS requests at the pre-JKS checkpoint
+    when: release_resume_tls | default(false) | bool and inventory_hostname in groups.mq_nodes
+    vars:
+      web_pki: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+    block:
+    - name: Read registered queue manager status
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", -o, status]
+      become_user: mqm
+      register: resume_qm_status
+      changed_when: false
+    - name: Require only the prepared and stopped queue managers
+      ansible.builtin.assert:
+        that:
+        - resume_qm_status.stdout_lines | length == mq_queue_managers | length
+        - >-
+          resume_qm_status.stdout is search('(?m)^QMNAME\\(' ~ item.name ~
+          '\\)\\s+STATUS\\(Ended[^)]*\\)\\s*$')
+      loop: '{{ mq_queue_managers }}'
+      when: not (release_resume_oam | default(false) | bool)
+    - name: Read the queue manager creation markers
+      ansible.builtin.slurp:
+        src: "{{ mq_data_root }}/qmgrs/{{ item.name }}/.fourvm-created"
+      loop: '{{ mq_queue_managers }}'
+      register: resume_markers
+    - name: Verify ownership and creation parameters
+      ansible.builtin.assert:
+        that:
+        - >-
+          (item.content | b64decode | from_json) == {'name': item.item.name,
+          'instance': inventory_hostname, 'log_file_pages': item.item.log_file_pages,
+          'log_primary': item.item.log_primary, 'log_secondary': item.item.log_secondary}
+      loop: '{{ resume_markers.results }}'
+      loop_control:
+        label: '{{ item.item.name }}'
+    - name: Read installed MQ maintenance level
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmqver", -b, -f, '2']
+      become_user: mqm
+      register: resume_mq_version
+      changed_when: false
+    - name: Verify IBM keystore tool works
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/runmqktool", -help]
+      become_user: mqm
+      changed_when: false
+    - name: Inspect web PKI directory left by the failed task
+      ansible.builtin.find:
+        paths: '{{ web_pki }}'
+        file_type: any
+        hidden: true
+      register: resume_web_files
+    - name: Require expected version and empty JKS staging directory
+      ansible.builtin.assert:
+        that:
+        - resume_mq_version.stdout | trim == mq_version
+        - (release_resume_web | default(false) | bool) or resume_web_files.matched == 0
+        - resume_web_files.skipped_paths | length == 0
+    - name: Inspect unsigned CMS repositories and match their requests to controller evidence
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          cd "$CMS_DIR"
+          test -s keystore.kdb
+          test -s keystore.sth
+          if [ "$RESUME_SIGNED" = yes ]; then
+            test -s ca.crt
+            test -s leaf.crt
+          else
+            test ! -e ca.crt
+            test ! -e leaf.crt
+          fi
+          sha256sum request.csr
+      environment:
+        RESUME_SIGNED: "{{ 'yes' if release_resume_web | default(false) | bool else 'no' }}"
+        CMS_DIR: "{{ mq_data_root }}/qmgrs/{{ endpoint.key.split('-')[1] }}/ssl/{{ 'nativeha' if endpoint.key.startswith('repl-') else 'application' }}"
+      loop: "{{ (lookup('ansible.builtin.file', release_state_dir + '/plan.json') | from_json).endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','CMS/KDB') | list }}"
+      loop_control:
+        loop_var: endpoint
+        label: '{{ endpoint.key }}'
+      register: resume_cms
+      changed_when: false
+      failed_when: >-
+        resume_cms.rc != 0 or resume_cms.stdout.split()[0] !=
+        (lookup('ansible.builtin.file', release_state_dir + '/csr/' + endpoint.key + '.csr',
+        rstrip=false, lstrip=false) | hash('sha256'))
+  - name: Require services have not been configured or reached their listen ports
+    when: release_resume_web | default(false) | bool and inventory_hostname in groups.mq_nodes
+    ansible.builtin.shell:
+      executable: /bin/bash
+      cmd: |
+        set -eu
+        if [ "$RESUME_OAM" = yes ]; then
+          test -f /etc/systemd/system/mqweb.service
+          test -L /etc/systemd/system/mqmonitor@.service
+          if systemctl is-active --quiet mqweb.service; then exit 1; fi
+        else
+          test ! -e /etc/systemd/system/mqweb.service
+          test ! -e /etc/systemd/system/mqmonitor@.service
+        fi
+        for port in {{ ([mqweb_port] + ((mq_queue_managers | map(attribute="replication_port") | list) if not (release_resume_oam | default(false) | bool) else []) + (mq_queue_managers | map(attribute="listener_port") | list)) | join(" ") }}; do
+          test -z "$(ss -H -ltn "sport = :$port")"
+        done
+    environment:
+      RESUME_OAM: "{{ 'yes' if release_resume_oam | default(false) | bool else 'no' }}"
+    changed_when: false
+  - name: Verify the staged NGINX frontend key matches the signed request
+    when: release_resume_web | default(false) | bool and inventory_hostname in groups.nginx_nodes
+    ansible.builtin.shell:
+      executable: /bin/bash
+      cmd: |
+        set -euo pipefail
+        cd /etc/fourvm-nginx-tls
+        test "$(openssl pkey -in frontend.key -pubout)" = "$(openssl req -in request.csr -pubkey -noout)"
+        sha256sum request.csr
+    register: resume_frontend
+    changed_when: false
+    failed_when: >-
+      resume_frontend.rc != 0 or resume_frontend.stdout.split()[0] !=
+      (lookup('ansible.builtin.file', release_state_dir + '/csr/frontend.csr',
+      rstrip=false, lstrip=false) | hash('sha256'))
+  - name: Record successful completion of the deployment preflight
+    ansible.builtin.set_fact:
+      release_clean_audit_passed: true
+    when: release_require_clean | default(false) | bool

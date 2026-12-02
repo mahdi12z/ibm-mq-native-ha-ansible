@@ -18,7 +18,7 @@
       argv:
       - '{{ ansible_playbook_python }}'
       - '{{ playbook_dir }}/bin/prepare.py'
-      - check
+      - '{{ "resume-web" if release_resume_web | default(false) | bool else ("resume-tls" if release_resume_tls | default(false) | bool else "check") }}'
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
     changed_when: false
@@ -71,6 +71,12 @@
   gather_facts: false
   any_errors_fatal: true
   tasks:
+  - name: Require each target to pass the clean-state audit
+    ansible.builtin.assert:
+      that:
+      - hostvars[item].release_clean_audit_passed | default(false) | bool
+      fail_msg: "Clean-state audit did not complete successfully on {{ item }}. Review the audit errors before retrying."
+    loop: '{{ groups.mq_nodes + groups.nginx_nodes }}'
   - name: Generate deployment-specific state and client CSR keys
     ansible.builtin.command:
       argv:
@@ -79,6 +85,7 @@
       - init
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Load endpoint plan
     ansible.builtin.include_vars:
       file: '{{ release_state_dir }}/plan.json'
@@ -95,15 +102,18 @@
   tasks:
   - name: Install offline dependencies
     ansible.builtin.include_tasks: tasks/offline-debs.yml
+    when: not (release_resume_tls | default(false) | bool)
   - name: Install MQ
     ansible.builtin.include_role:
       name: mq_install
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create queue managers without startup or application listener
     ansible.builtin.include_role:
       name: nativeha_prepare
     loop: '{{ mq_queue_managers }}'
     loop_control:
       loop_var: qm
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create unique private primary groups for all approved service identities
     ansible.builtin.group:
       name: '{{ item }}'
@@ -112,6 +122,7 @@
       | map(attribute=''name'') | list) + (hostvars.localhost.security_inputs.web_accounts
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
       list) }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create dedicated remote console service identities on every MQ node
     ansible.builtin.user:
       name: '{{ item }}'
@@ -126,6 +137,7 @@
     - mqrweb1
     - mqrweb2
     - mqrweb3
+    when: not (release_resume_tls | default(false) | bool)
   - name: Verify bridge service principals are not members of administrative groups
     ansible.builtin.command:
       argv:
@@ -152,6 +164,7 @@
       append: false
     loop: '{{ hostvars.localhost.security_inputs.client_identities + (hostvars.localhost.security_inputs.web_accounts
       | selectattr(''role'',''equalto'',''MQWebUser'') | list) }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Verify users are not privileged mqm group members
     ansible.builtin.command:
       argv:
@@ -176,10 +189,12 @@
         if endpoint.key.startswith(''repl-'') else ''application'' }}'
       endpoint_label: '{{ ''qm-replication'' if endpoint.key.startswith(''repl-'')
         else ''qm-application'' }}'
+    when: not (release_resume_tls | default(false) | bool)
   - name: Create JKS and fetch CSR
     ansible.builtin.include_tasks: tasks/web-csr.yml
     vars:
       mqweb_keystore_passwords: '{{ hostvars.localhost.mqweb_keystore_passwords }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Generate dedicated remote-console client CSR per QM and node
     ansible.builtin.include_tasks: tasks/remote-csr.yml
     loop: '{{ hostvars.localhost.pki_plan.endpoints | dict2items | selectattr(''value.host'',''equalto'',inventory_hostname)
@@ -191,6 +206,7 @@
       remote_dir: '{{ mqweb_pki_dir }}/remote/{{ endpoint_qm }}'
       remote_jks_password: '{{ (hostvars.localhost.mqweb_keystore_passwords[inventory_hostname]
         ~ '':remote:'' ~ endpoint_qm) | hash(''sha256'') }}'
+    when: not (release_resume_web | default(false) | bool)
 - name: Prepare NGINX TLS private key and CSR without starting proxy
   hosts: nginx_nodes
   become: true
@@ -204,6 +220,7 @@
       owner: root
       group: root
       mode: '0700'
+    when: not (release_resume_web | default(false) | bool)
   - name: Generate frontend key and CSR on NGINX host
     ansible.builtin.command:
       argv:
@@ -220,15 +237,18 @@
       - /etc/fourvm-nginx-tls/frontend.key
       - -out
       - /etc/fourvm-nginx-tls/request.csr
+    when: not (release_resume_web | default(false) | bool)
   - name: Restrict private key permission
     ansible.builtin.file:
       path: /etc/fourvm-nginx-tls/frontend.key
       mode: '0600'
+    when: not (release_resume_web | default(false) | bool)
   - name: Fetch public frontend CSR
     ansible.builtin.fetch:
       src: /etc/fourvm-nginx-tls/request.csr
       dest: '{{ release_state_dir }}/csr/frontend.csr'
       flat: true
+    when: not (release_resume_web | default(false) | bool)
 - name: Sign complete CSR set with separated lab CAs
   hosts: localhost
   connection: local
@@ -241,6 +261,7 @@
       - '{{ ansible_playbook_python }}'
       - '{{ playbook_dir }}/bin/pki.py'
       - '{{ release_state_dir }}'
+    when: not (release_resume_web | default(false) | bool)
 - name: Install signed MQ certificates and configure TLS before first startup
   hosts: mq_nodes
   become: true
@@ -265,6 +286,7 @@
         if endpoint.key.startswith(''repl-'') else ''application'' }}'
       endpoint_label: '{{ ''qm-replication'' if endpoint.key.startswith(''repl-'')
         else ''qm-application'' }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Add Native HA TLS attributes, without changing peer configuration
     ansible.builtin.script:
       cmd: bin/apply-nativeha-tls.py {{ mq_data_root }}/qmgrs/{{ item.name }}/qm.ini
@@ -272,6 +294,7 @@
       executable: /usr/bin/python3
     become_user: mqm
     loop: '{{ mq_queue_managers }}'
+    when: not (release_resume_web | default(false) | bool)
   - name: Import remote-console JKS and server trust
     ansible.builtin.include_tasks: tasks/remote-receive.yml
     loop: '{{ hostvars.localhost.pki_plan.endpoints | dict2items | selectattr(''value.host'',''equalto'',inventory_hostname)
@@ -279,6 +302,7 @@
     loop_control:
       loop_var: endpoint
     vars: *id001
+    when: not (release_resume_web | default(false) | bool)
   - name: Write unique protected remote connection encryption key
     ansible.builtin.copy:
       dest: '{{ mqweb_pki_dir }}/remote-key'
@@ -290,18 +314,22 @@
 
         '
     no_log: true
+    when: not (release_resume_oam | default(false) | bool)
   - name: Configure JKS, Liberty AES and mqweb unit
     ansible.builtin.include_tasks: tasks/web-receive.yml
+    when: not (release_resume_oam | default(false) | bool)
   - name: Link IBM systemd monitor sample
     ansible.builtin.file:
       src: "{{ mq_install_path }}/samp/mqmonitor@.service"
       dest: /etc/systemd/system/mqmonitor@.service
       state: link
+    when: not (release_resume_oam | default(false) | bool)
   - name: Create monitor limits drop-in directory
     ansible.builtin.file:
       path: /etc/systemd/system/mqmonitor@.service.d
       state: directory
       mode: '0755'
+    when: not (release_resume_oam | default(false) | bool)
   - name: Install monitor limits
     ansible.builtin.copy:
       dest: /etc/systemd/system/mqmonitor@.service.d/limits.conf
@@ -311,6 +339,11 @@
         LimitNOFILE={{ mq_nofile }}
 
         '
+    when: not (release_resume_oam | default(false) | bool)
+  - name: Require this instance passed the continuation preflight
+    ansible.builtin.assert:
+      that: release_clean_audit_passed | default(false) | bool
+    when: release_resume_oam | default(false) | bool
   - name: Record TLS gate after all local certificate imports and configuration
     ansible.builtin.set_fact:
       release_tls_prepared: true
@@ -432,135 +465,4 @@
       loop_var: qm
   vars:
     mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
-- name: Install and configure dedicated domain-only NGINX
-  hosts: nginx_nodes
-  become: true
-  gather_facts: false
-  any_errors_fatal: true
-  vars:
-    ubuntu_deb_source: '{{ ubuntu_nginx_deb_dir }}'
-    nginx_tls_dir: /etc/fourvm-nginx-tls
-    nginx_log_dir: /var/log/nginx
-  tasks:
-  - name: Copy public frontend trust for local acceptance
-    ansible.builtin.copy:
-      src: '{{ release_state_dir }}/bundle/ca/web-frontend.crt'
-      dest: '{{ nginx_tls_dir }}/frontend-ca.crt'
-      mode: '0644'
-  - name: Copy frontend and backend public trust chain
-    ansible.builtin.copy:
-      src: '{{ item.src }}'
-      dest: '{{ nginx_tls_dir }}/{{ item.dest }}'
-      mode: '0644'
-    loop:
-    - src: '{{ release_state_dir }}/bundle/issued/frontend.crt'
-      dest: frontend.crt
-    - src: '{{ release_state_dir }}/bundle/ca/web-backend.crt'
-      dest: backend-ca.crt
-  - name: Verify each backend via TLS before proxy installation
-    ansible.builtin.command:
-      argv:
-      - openssl
-      - s_client
-      - -connect
-      - '{{ hostvars[item].ansible_host }}:{{ mqweb_port }}'
-      - -servername
-      - '{{ mqweb_backend_tls_name }}'
-      - -verify_hostname
-      - '{{ mqweb_backend_tls_name }}'
-      - -CAfile
-      - '{{ nginx_tls_dir }}/backend-ca.crt'
-      - -verify_return_error
-      stdin: ''
-    loop: '{{ groups.mq_nodes }}'
-    changed_when: false
-  - name: Check for existing service-start policy
-    ansible.builtin.stat:
-      path: /usr/sbin/policy-rc.d
-    register: existing_policy
-  - name: Require no pre-existing policy override on clean target
-    ansible.builtin.assert:
-      that: not existing_policy.stat.exists and not existing_policy.stat.islnk | default(false)
-  - name: Prevent package post-install HTTP startup until configuration validated
-    block:
-    - name: Create temporary service-start policy
-      ansible.builtin.copy:
-        dest: /usr/sbin/policy-rc.d
-        mode: '0755'
-        content: '#!/bin/sh
-
-          exit 101
-
-          '
-        force: false
-    - name: Install NGINX from approved offline packages
-      ansible.builtin.include_tasks: tasks/offline-debs.yml
-    - name: Keep nginx disabled until HTTPS configuration passes validation
-      ansible.builtin.systemd_service:
-        name: nginx
-        state: stopped
-        enabled: false
-        daemon_reload: true
-    always:
-    - name: Remove only temporary service-start policy
-      ansible.builtin.file:
-        path: /usr/sbin/policy-rc.d
-        state: absent
-  - name: Ensure package is present
-    ansible.builtin.command: nginx -v
-    changed_when: false
-  - name: Build backend inventory
-    ansible.builtin.set_fact:
-      mqweb_backend_nodes: '{{ mqweb_backend_nodes | default([]) + [{''address'':hostvars[item].ansible_host}]
-        }}'
-    loop: '{{ groups.mq_nodes }}'
-  - name: Remove distribution default site on a verified fresh NGINX host only
-    ansible.builtin.file:
-      path: /etc/nginx/sites-enabled/default
-      state: absent
-  - name: Render NGINX dedicated virtual host
-    ansible.builtin.template:
-      src: ibmmq-web.conf.j2
-      dest: /etc/nginx/conf.d/fourvm-mqweb.conf
-      mode: '0644'
-  - name: Check NGINX configuration
-    ansible.builtin.command: nginx -t
-    changed_when: false
-  - name: Enable NGINX and reload validated configuration
-    ansible.builtin.systemd_service:
-      name: nginx
-      state: restarted
-      enabled: true
-- name: Generate client handover and verify web domain from controller
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  any_errors_fatal: true
-  tasks:
-  - name: Check frontend HTTPS with verified hostname and CA
-    ansible.builtin.command:
-      argv:
-      - curl
-      - --noproxy
-      - '*'
-      - --fail
-      - --silent
-      - --show-error
-      - --connect-timeout
-      - '10'
-      - --max-time
-      - '30'
-      - --cacert
-      - '{{ release_state_dir }}/bundle/ca/web-frontend.crt'
-      - --resolve
-      - '{{ hostvars[groups.nginx_nodes[0]].nginx_public_fqdn }}:{{ hostvars[groups.nginx_nodes[0]].nginx_https_port
-        }}:{{ hostvars[groups.nginx_nodes[0]].ansible_host }}'
-      - --output
-      - /dev/null
-      - https://{{ hostvars[groups.nginx_nodes[0]].nginx_public_fqdn }}:{{ hostvars[groups.nginx_nodes[0]].nginx_https_port
-        }}/ibmmq/console/
-    changed_when: false
-  - name: Report candidate runtime result without certification claim
-    ansible.builtin.debug:
-      msg: Core candidate reached final HTTPS probe. Remote-console authorization,
-        client mTLS, failover and restart acceptance still required.
+- ansible.builtin.import_playbook: nginx.yml
