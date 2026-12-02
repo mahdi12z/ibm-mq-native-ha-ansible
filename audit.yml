@@ -114,6 +114,7 @@
           resume_qm_status.stdout is search('(?m)^QMNAME\\(' ~ item.name ~
           '\\)\\s+STATUS\\(Ended[^)]*\\)\\s*$')
       loop: '{{ mq_queue_managers }}'
+      when: not (release_resume_oam | default(false) | bool)
     - name: Read the queue manager creation markers
       ansible.builtin.slurp:
         src: "{{ mq_data_root }}/qmgrs/{{ item.name }}/.fourvm-created"
@@ -186,12 +187,19 @@
       executable: /bin/bash
       cmd: |
         set -eu
-        test ! -e /etc/systemd/system/mqweb.service
-        test ! -e /etc/systemd/system/mqmonitor@.service
-        for port in {{ ([mqweb_port] + (mq_queue_managers | map(attribute="replication_port") | list) + (mq_queue_managers | map(attribute="listener_port") | list)) | join(" ") }}; do
+        if [ "$RESUME_OAM" = yes ]; then
+          test -f /etc/systemd/system/mqweb.service
+          test -L /etc/systemd/system/mqmonitor@.service
+          if systemctl is-active --quiet mqweb.service; then exit 1; fi
+        else
+          test ! -e /etc/systemd/system/mqweb.service
+          test ! -e /etc/systemd/system/mqmonitor@.service
+        fi
+        for port in {{ ([mqweb_port] + ((mq_queue_managers | map(attribute="replication_port") | list) if not (release_resume_oam | default(false) | bool) else []) + (mq_queue_managers | map(attribute="listener_port") | list)) | join(" ") }}; do
           test -z "$(ss -H -ltn "sport = :$port")"
         done
-      # Ports are validated by check_contract.py before any play starts.
+    environment:
+      RESUME_OAM: "{{ 'yes' if release_resume_oam | default(false) | bool else 'no' }}"
     changed_when: false
   - name: Verify the staged NGINX frontend key matches the signed request
     when: release_resume_web | default(false) | bool and inventory_hostname in groups.nginx_nodes
