@@ -24,7 +24,7 @@
         'nginx' }} {{ ([mqweb_port] + (mq_queue_managers | map(attribute='replication_port')
         | list) + (mq_queue_managers | map(attribute='listener_port') | list) if inventory_hostname
         in groups.mq_nodes else [80,nginx_https_port]) | join(',') }} {{ '--require-clean'
-        if release_require_clean | default(false) | bool else '' }}
+        if release_require_clean | default(false) | bool else '' }} {{ '--frontend-staged' if release_resume_web | default(false) | bool else '' }}
       executable: /usr/bin/python3
     changed_when: false
     register: clean_result
@@ -150,7 +150,7 @@
       ansible.builtin.assert:
         that:
         - resume_mq_version.stdout | trim == mq_version
-        - resume_web_files.matched == 0
+        - (release_resume_web | default(false) | bool) or resume_web_files.matched == 0
         - resume_web_files.skipped_paths | length == 0
     - name: Inspect unsigned CMS repositories and match their requests to controller evidence
       ansible.builtin.shell:
@@ -159,10 +159,16 @@
           cd "$CMS_DIR"
           test -s keystore.kdb
           test -s keystore.sth
-          test ! -e ca.crt
-          test ! -e leaf.crt
+          if [ "$RESUME_SIGNED" = yes ]; then
+            test -s ca.crt
+            test -s leaf.crt
+          else
+            test ! -e ca.crt
+            test ! -e leaf.crt
+          fi
           sha256sum request.csr
       environment:
+        RESUME_SIGNED: "{{ 'yes' if release_resume_web | default(false) | bool else 'no' }}"
         CMS_DIR: "{{ mq_data_root }}/qmgrs/{{ endpoint.key.split('-')[1] }}/ssl/{{ 'nativeha' if endpoint.key.startswith('repl-') else 'application' }}"
       loop: "{{ (lookup('ansible.builtin.file', release_state_dir + '/plan.json') | from_json).endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','CMS/KDB') | list }}"
       loop_control:
@@ -174,6 +180,34 @@
         resume_cms.rc != 0 or resume_cms.stdout.split()[0] !=
         (lookup('ansible.builtin.file', release_state_dir + '/csr/' + endpoint.key + '.csr',
         rstrip=false, lstrip=false) | hash('sha256'))
+  - name: Require services have not been configured or reached their listen ports
+    when: release_resume_web | default(false) | bool and inventory_hostname in groups.mq_nodes
+    ansible.builtin.shell:
+      executable: /bin/bash
+      cmd: |
+        set -eu
+        test ! -e /etc/systemd/system/mqweb.service
+        test ! -e /etc/systemd/system/mqmonitor@.service
+        for port in {{ ([mqweb_port] + (mq_queue_managers | map(attribute="replication_port") | list) + (mq_queue_managers | map(attribute="listener_port") | list)) | join(" ") }}; do
+          test -z "$(ss -H -ltn "sport = :$port")"
+        done
+      # Ports are validated by check_contract.py before any play starts.
+    changed_when: false
+  - name: Verify the staged NGINX frontend key matches the signed request
+    when: release_resume_web | default(false) | bool and inventory_hostname in groups.nginx_nodes
+    ansible.builtin.shell:
+      executable: /bin/bash
+      cmd: |
+        set -euo pipefail
+        cd /etc/fourvm-nginx-tls
+        test "$(openssl pkey -in frontend.key -pubout)" = "$(openssl req -in request.csr -pubkey -noout)"
+        sha256sum request.csr
+    register: resume_frontend
+    changed_when: false
+    failed_when: >-
+      resume_frontend.rc != 0 or resume_frontend.stdout.split()[0] !=
+      (lookup('ansible.builtin.file', release_state_dir + '/csr/frontend.csr',
+      rstrip=false, lstrip=false) | hash('sha256'))
   - name: Record successful completion of the deployment preflight
     ansible.builtin.set_fact:
       release_clean_audit_passed: true
