@@ -1,3 +1,4 @@
+---
 - name: Non-destructive audit of current or clean targets
   hosts: all
   gather_facts: true
@@ -171,7 +172,7 @@
       environment:
         RESUME_SIGNED: "{{ 'yes' if release_resume_web | default(false) | bool else 'no' }}"
         CMS_DIR: "{{ mq_data_root }}/qmgrs/{{ endpoint.key.split('-')[1] }}/ssl/{{ 'nativeha' if endpoint.key.startswith('repl-') else 'application' }}"
-      loop: "{{ (lookup('ansible.builtin.file', release_state_dir + '/plan.json') | from_json).endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','CMS/KDB') | list }}"
+      loop: "{{ (((lookup('ansible.builtin.file', release_state_dir + '/plan.json') | from_json).endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','CMS/KDB') | list) if (release_resume_tls | default(false) | bool) else []) }}"
       loop_control:
         loop_var: endpoint
         label: '{{ endpoint.key }}'
