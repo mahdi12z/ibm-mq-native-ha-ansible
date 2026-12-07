@@ -1,0 +1,25 @@
+- name: Collect public CCDT schema from the exact installed MQ release
+  hosts: mq_nodes
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+  - name: Fetch vendor schema (public non-credential metadata)
+    ansible.builtin.fetch:
+      src: '{{ mq_install_path }}/lib/ccdt_schema.json'
+      dest: '{{ release_state_dir }}/ccdt-schema-{{ inventory_hostname }}.json'
+      flat: true
+- name: Generate separate Application and Remote Console CCDT on controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+  - name: Generate CCDT files
+    ansible.builtin.command:
+      argv:
+      - '{{ ansible_playbook_python }}'
+      - '{{ playbook_dir }}/bin/ccdt.py'
+      - '{{ release_inventory_dir }}'
+      - '{{ release_state_dir }}'
+      - --validate-installed-schema

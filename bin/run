@@ -39,8 +39,28 @@ validate)
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)
-  python bin/prepare.py check "$inv" "$cfg"
-  runplay site.yml -e "@$cfg" -e '{"release_require_clean":true}' --ask-vault-pass "$@";;
+  exec 9>"$cfg.deploy.lock"
+  flock -n 9 || { echo 'STOP: another deployment is using this configuration'; exit 2; }
+  checkpoint=$(python bin/prepare.py recover-mode "$inv" "$cfg")
+  echo "CONTROLLER CHECKPOINT: $checkpoint"
+  case "$checkpoint" in
+    fresh) runplay site.yml -e "@$cfg" -e '{"release_require_clean":true}' --ask-vault-pass "$@";;
+    initial) runplay site.yml -e "@$cfg" -e '{"release_require_clean":true,"release_resume_initial":true}' --ask-vault-pass "$@";;
+    pre-jks) runplay site.yml -e "@$cfg" -e '{"release_require_clean":true,"release_resume_tls":true}' --ask-vault-pass "$@";;
+    signed)
+      web_flags='{"release_require_clean":true,"release_resume_tls":true,"release_resume_web":true}'
+      oam_flags='{"release_require_clean":true,"release_resume_tls":true,"release_resume_web":true,"release_resume_oam":true}'
+      if runplay recovery-probe.yml -e "@$cfg" -e "$web_flags" --ask-vault-pass "$@"; then
+        runplay site.yml -e "@$cfg" -e "$web_flags" --ask-vault-pass "$@"
+      elif runplay recovery-probe.yml -e "@$cfg" -e "$oam_flags" --ask-vault-pass "$@"; then
+        runplay site.yml -e "@$cfg" -e "$oam_flags" --ask-vault-pass "$@"
+      else
+        echo 'STOP: signed state does not match a supported remote checkpoint; preserve state and inspect logs'
+        exit 1
+      fi;;
+    late) echo 'STOP: use verified late recovery checkpoint; preserve State'; exit 2;;
+    *) echo 'STOP: unsupported checkpoint'; exit 2;;
+  esac;;
 resume-tls)
   runplay site.yml -e "@$cfg" -e '{"release_require_clean":true,"release_resume_tls":true}' --ask-vault-pass "$@";;
 resume-web)
