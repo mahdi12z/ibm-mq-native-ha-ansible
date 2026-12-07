@@ -23,3 +23,6 @@
   - ansible.builtin.import_tasks: tasks/web-csr.yml
   - ansible.builtin.import_tasks: tasks/web-receive.yml
   - ansible.builtin.import_tasks: tasks/remote-readback.yml
+  - ansible.builtin.import_tasks: tasks/remote-probe.yml
+  - ansible.builtin.import_tasks: tasks/verify-late-jks.yml
+  - ansible.builtin.import_tasks: tasks/verify-late-cms.yml

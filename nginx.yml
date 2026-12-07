@@ -23,9 +23,9 @@
         - recovery_facts.ansible_facts.ansible_architecture == 'x86_64'
         - recovery_facts.ansible_facts.ansible_hostname == inventory_hostname
         - ansible_host in recovery_facts.ansible_facts.ansible_all_ipv4_addresses
-    - name: Require no installed proxy or conflicting listener
+    - name: Require dedicated package-only or role-owned proxy without conflicting listeners
       ansible.builtin.script:
-        cmd: bin/check-clean.py nginx 80,{{ nginx_https_port }} --require-clean --frontend-staged
+        cmd: bin/check-nginx-recovery.py {{ nginx_https_port }}
         executable: /usr/bin/python3
       changed_when: false
     - name: Verify the staged frontend key and its original request
@@ -44,11 +44,25 @@
         nginx_resume_csr.rc != 0 or nginx_resume_csr.stdout.split()[0] !=
         (lookup('ansible.builtin.file', release_state_dir + '/csr/frontend.csr',
         rstrip=false, lstrip=false) | hash('sha256'))
+  - name: Inspect NGINX package binary
+    ansible.builtin.stat:
+      path: /usr/sbin/nginx
+    register: nginx_existing_binary
+  - name: Read NGINX active state without starting it
+    ansible.builtin.command: systemctl is-active nginx
+    register: nginx_previous_status
+    changed_when: false
+    failed_when: nginx_previous_status.rc not in [0, 3, 4]
+  - name: Check for pending proxy reload from interrupted deployment
+    ansible.builtin.stat:
+      path: '{{ nginx_tls_dir }}/.reload-pending'
+    register: nginx_previous_pending
   - name: Copy public frontend trust for local acceptance
     ansible.builtin.copy:
       src: '{{ release_state_dir }}/bundle/ca/web-frontend.crt'
       dest: '{{ nginx_tls_dir }}/frontend-ca.crt'
       mode: '0644'
+    register: nginx_frontend_ca
   - name: Copy frontend and backend public trust chain
     ansible.builtin.copy:
       src: '{{ item.src }}'
@@ -59,6 +73,7 @@
       dest: frontend.crt
     - src: '{{ release_state_dir }}/bundle/ca/web-backend.crt'
       dest: backend-ca.crt
+    register: nginx_tls_files
   - name: Verify each backend via TLS before proxy installation
     ansible.builtin.command:
       argv:
@@ -84,6 +99,7 @@
     ansible.builtin.assert:
       that: not existing_policy.stat.exists and not existing_policy.stat.islnk | default(false)
   - name: Prevent package post-install HTTP startup until configuration validated
+    when: not nginx_existing_binary.stat.exists
     block:
     - name: Create temporary service-start policy
       ansible.builtin.copy:
@@ -122,19 +138,38 @@
     ansible.builtin.file:
       path: /etc/nginx/sites-enabled/default
       state: absent
+    register: nginx_default_removed
   - name: Render NGINX dedicated virtual host
     ansible.builtin.template:
       src: ibmmq-web.conf.j2
       dest: /etc/nginx/conf.d/fourvm-mqweb.conf
       mode: '0644'
+    register: nginx_vhost
+  - name: Record pending configuration reload before validation
+    ansible.builtin.copy:
+      dest: '{{ nginx_tls_dir }}/.reload-pending'
+      content: 'reload pending'
+      mode: '0600'
+    when: nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed
   - name: Check NGINX configuration
     ansible.builtin.command: nginx -t
     changed_when: false
-  - name: Enable NGINX and reload validated configuration
+  - name: Enable NGINX without restarting an unchanged running service
     ansible.builtin.systemd_service:
       name: nginx
-      state: restarted
+      state: started
       enabled: true
+  - name: Reload only a previously running proxy with changed validated files
+    ansible.builtin.systemd_service:
+      name: nginx
+      state: reloaded
+    when:
+    - nginx_previous_status.rc == 0
+    - nginx_previous_pending.stat.exists or nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed
+  - name: Clear reload marker after successful activation
+    ansible.builtin.file:
+      path: '{{ nginx_tls_dir }}/.reload-pending'
+      state: absent
 - name: Generate client handover and verify web domain from controller
   hosts: localhost
   connection: local
@@ -164,6 +199,20 @@
       - https://{{ hostvars[groups.nginx_nodes[0]].nginx_public_fqdn }}:{{ hostvars[groups.nginx_nodes[0]].nginx_https_port
         }}/ibmmq/console/
     changed_when: false
+  - name: Diagnose real DNS and HTTPS separately from forced-address probe
+    ansible.builtin.command:
+      argv:
+      - '{{ ansible_playbook_python }}'
+      - '{{ playbook_dir }}/acceptance/web_probe.py'
+      - '{{ release_inventory_dir }}'
+      - '{{ release_state_dir }}'
+      - --require-dns
+    register: frontend_dns_check
+    changed_when: false
+    failed_when: false
+  - name: Report frontend DNS and HTTPS acceptance (external DNS is not managed)
+    ansible.builtin.debug:
+      msg: "{{ frontend_dns_check.stdout_lines + ['Run bin/run web for strict acceptance; DNS failure does not invalidate MQ installation.'] }}"
   - name: Report candidate runtime result without certification claim
     ansible.builtin.debug:
       msg: Core candidate reached final HTTPS probe. Remote-console authorization,

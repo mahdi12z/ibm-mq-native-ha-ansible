@@ -20,6 +20,9 @@ def main():
         results.append(ok);print(f'{label}: {"PASS" if ok else "FAIL"}',flush=True)
     if not ca.is_file(): raise SystemExit('STOP: frontend public root missing')
     r=probe(name,ip,port,ca);report('FRONTEND_VERIFIED_HTTPS',r.returncode==0 and r.stdout in GOOD)
+    if r.returncode or r.stdout not in GOOD:
+        print('FRONTEND_DIAGNOSTIC: curl_rc='+str(r.returncode)+' HTTP='+r.stdout.strip())
+        if r.stderr: print(r.stderr.strip())
     if a.frontend_only:return 0 if all(results) else 1
     r=probe(name,ip,port,ca,['-H','Host: invalid.example.invalid']);report('WRONG_HOST_REJECTED',r.returncode==0 and r.stdout=='421')
     # Negative only: no CA verification to isolate handshake/Host enforcement.
@@ -28,8 +31,12 @@ def main():
     try: ips={x[4][0] for x in socket.getaddrinfo(name,port,socket.AF_INET)}
     except socket.gaierror: ips=set()
     print('DNS_IPV4:', 'PASS' if ips=={ip} else 'FAIL')
+    if ips!={ip}: print('DNS_EXPECTED='+ip+' DNS_OBSERVED='+(','.join(sorted(ips)) or 'unresolved'))
     if a.require_dns:
         report('DNS_MATCH',ips=={ip});r=probe(name,ip,port,ca,direct=True);report('DNS_HTTPS',r.returncode==0 and r.stdout in GOOD)
+        if r.returncode or r.stdout not in GOOD:
+            print('DNS_HTTPS_DIAGNOSTIC: curl_rc='+str(r.returncode)+' HTTP='+r.stdout.strip())
+            if r.stderr: print(r.stderr.strip())
     print('Backend checks run from NGINX via acceptance/web.yml (not controller network).')
     return 0 if all(results) else 1
 if __name__=='__main__':raise SystemExit(main())
