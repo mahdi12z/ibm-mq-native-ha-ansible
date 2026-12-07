@@ -97,6 +97,8 @@
         force: false
     - name: Install NGINX from approved offline packages
       ansible.builtin.include_tasks: tasks/offline-debs.yml
+      vars:
+        ubuntu_deb_packages: ['nginx', 'acl', 'openssl', 'ca-certificates', 'curl', 'libcurl4t64', 'python3', 'python3-apt']
     - name: Keep nginx disabled until HTTPS configuration passes validation
       ansible.builtin.systemd_service:
         name: nginx

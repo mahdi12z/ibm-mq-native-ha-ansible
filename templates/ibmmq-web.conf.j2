@@ -37,6 +37,7 @@ server {
     if ($fourvm_host_ok = 0) { return 421; }
     if ($fourvm_sni_ok = 0) { return 421; }
     location = / { return 302 https://{{ nginx_public_fqdn }}{% if nginx_https_port != 443 %}:{{ nginx_https_port }}{% endif %}/ibmmq/console/; }
+    location = /ibmmq/console { return 308 /ibmmq/console/; }
     location /ibmmq/ {
         proxy_pass https://fourvm_mqweb;
         proxy_http_version 1.1;

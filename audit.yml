@@ -19,6 +19,32 @@
       - ansible_facts.hostname == inventory_hostname
       - groups.mq_nodes | length == 3
       - groups.nginx_nodes | length == 1
+  - name: Detect installed MQ binary before initial deployment
+    ansible.builtin.stat:
+      path: '{{ mq_install_path }}/bin/dspmqver'
+    register: candidate_mq_binary
+    when:
+    - inventory_hostname in groups.mq_nodes
+    - release_require_clean | default(false) | bool
+    - not (release_resume_tls | default(false) | bool)
+  - name: Verify package-only MQ adoption before any target change
+    ansible.builtin.script:
+      cmd: >-
+        bin/check-preinstalled-mq.py {{ mq_version }}
+        {{ ([mqweb_port] + (mq_queue_managers | map(attribute='replication_port') | list)
+        + (mq_queue_managers | map(attribute='listener_port') | list)) | join(',') }}
+      executable: /usr/bin/python3
+    register: preinstalled_mq_check
+    changed_when: false
+    when:
+    - inventory_hostname in groups.mq_nodes
+    - release_require_clean | default(false) | bool
+    - not (release_resume_tls | default(false) | bool)
+    - candidate_mq_binary.stat.exists | default(false)
+  - name: Record verified package-only MQ adoption
+    ansible.builtin.set_fact:
+      mq_preinstalled_adopted: true
+    when: preinstalled_mq_check is not skipped
   - name: Probe clean state without changes
     ansible.builtin.script:
       cmd: bin/check-clean.py {{ 'mq' if inventory_hostname in groups.mq_nodes else
@@ -29,7 +55,9 @@
       executable: /usr/bin/python3
     changed_when: false
     register: clean_result
-    when: not (release_resume_tls | default(false) | bool) or inventory_hostname in groups.nginx_nodes
+    when: >-
+      (not (release_resume_tls | default(false) | bool) or inventory_hostname in groups.nginx_nodes)
+      and not (mq_preinstalled_adopted | default(false) | bool)
   - name: Report clean state
     ansible.builtin.debug:
       msg: '{{ clean_result.stdout | trim }}'
@@ -68,7 +96,7 @@
       - getent
       - passwd
       - '{{ item }}'
-    loop: '{{ ([''mqm'',''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
@@ -85,7 +113,7 @@
       - getent
       - group
       - '{{ item }}'
-    loop: '{{ ([''mqm'',''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |

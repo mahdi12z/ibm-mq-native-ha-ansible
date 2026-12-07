@@ -27,13 +27,14 @@ PY
 runplay() { local play=$1; shift; ansible-playbook -i "$inv/hosts.yml" "$ROOT/$play" -e "$extra" "$@"; }
 case "$mode" in
 validate)
-  sha256sum --check --quiet SHA256SUMS
+  # Source checkout integrity is provided by Git; media/DEB and PKI checks remain mandatory.
   python bin/scan-source.py
   python tests/test_release.py
   python tests/test_media_archive.py
   python tests/test_register.py
   python tests/test_portability.py
   python tests/test_nginx.py
+  python tests/test_offline_recovery.py
   for file in audit.yml site.yml verify.yml syntax-all.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;

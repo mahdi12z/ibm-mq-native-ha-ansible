@@ -102,6 +102,8 @@
   tasks:
   - name: Install offline dependencies
     ansible.builtin.include_tasks: tasks/offline-debs.yml
+    vars:
+      ubuntu_deb_packages: ['acl', 'openssl', 'python3', 'python3-apt', 'ca-certificates']
     when: not (release_resume_tls | default(false) | bool)
   - name: Install MQ
     ansible.builtin.include_role:
