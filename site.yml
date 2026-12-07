@@ -1,68 +1,4 @@
-- name: Verify deployment approval and exact inventory before any target change
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  any_errors_fatal: true
-  tasks:
-  - name: Require explicit clean deployment approval
-    ansible.builtin.assert:
-      that:
-      - release_authorize_clean_install | default(false) | bool
-      - release_require_clean | default(false) | bool
-      - groups.mq_nodes | length == 3
-      - groups.nginx_nodes | length == 1
-      - ansible_play_hosts_all == ['localhost']
-      - ansible_limit is not defined or not ansible_limit
-  - name: Validate controller inputs and artifacts
-    ansible.builtin.command:
-      argv:
-      - '{{ ansible_playbook_python }}'
-      - '{{ playbook_dir }}/bin/prepare.py'
-      - '{{ "resume-web" if release_resume_web | default(false) | bool else ("resume-tls" if release_resume_tls | default(false) | bool else "check") }}'
-      - '{{ release_inventory_dir }}'
-      - '{{ release_config_path }}'
-    changed_when: false
-  - name: Validate actual inventory against approved file
-    ansible.builtin.assert:
-      that:
-      - hostvars[item].ansible_host == (lookup('ansible.builtin.file', release_inventory_dir
-        + '/hosts.yml') | from_yaml).all.children[('mq_nodes' if item in groups.mq_nodes
-        else 'nginx_nodes')].hosts[item].ansible_host
-    loop: '{{ groups.mq_nodes + groups.nginx_nodes }}'
-  - name: Load public security identities and encrypted credentials
-    ansible.builtin.include_vars:
-      file: '{{ release_security_inputs }}'
-      name: security_inputs
-  - name: Load existing encrypted Vault (never generate or replace)
-    ansible.builtin.include_vars:
-      file: '{{ release_vault_file }}'
-      name: release_vault
-    no_log: true
-  - name: Require only expected credential mappings in encrypted Vault
-    ansible.builtin.assert:
-      that:
-      - release_vault.keys() | list | sort == ['mqweb_account_passwords','mqweb_aes_keys','mqweb_keystore_passwords']
-    no_log: true
-  - name: Load only credential maps
-    ansible.builtin.set_fact:
-      mqweb_account_passwords: '{{ release_vault.mqweb_account_passwords }}'
-      mqweb_keystore_passwords: '{{ release_vault.mqweb_keystore_passwords }}'
-      mqweb_aes_keys: '{{ release_vault.mqweb_aes_keys }}'
-    no_log: true
-  - name: Verify Vault identities match this inventory
-    ansible.builtin.assert:
-      that:
-      - mqweb_account_passwords.keys() | list | sort == security_inputs.web_accounts
-        | map(attribute='name') | list | sort
-      - mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
-      - mqweb_aes_keys.keys() | list | sort == groups.mq_nodes | sort
-      - mqweb_account_passwords.values() | select('match', '^[A-Za-z0-9_-]{20,}$') | list | length == mqweb_account_passwords | length
-      - mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == mqweb_keystore_passwords | length
-      - mqweb_aes_keys.values() | select('match', '^[A-Za-z0-9_-]{32,}$') | list | length == mqweb_aes_keys | length
-    no_log: true
-  - name: Mark controller approval after all gate checks
-    ansible.builtin.set_fact:
-      release_controller_approved: true
+- ansible.builtin.import_playbook: controller-gate.yml
 - name: All-node clean-state gate (before any remote changes)
   ansible.builtin.import_playbook: audit.yml
 - name: Initialize new controller PKI state after all-node gate
@@ -85,7 +21,9 @@
       - init
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
-    when: not (release_resume_tls | default(false) | bool)
+    when:
+    - not (release_resume_tls | default(false) | bool)
+    - not (release_resume_initial | default(false) | bool)
   - name: Load endpoint plan
     ansible.builtin.include_vars:
       file: '{{ release_state_dir }}/plan.json'
@@ -102,6 +40,8 @@
   tasks:
   - name: Install offline dependencies
     ansible.builtin.include_tasks: tasks/offline-debs.yml
+    vars:
+      ubuntu_deb_packages: ['acl', 'openssl', 'python3', 'python3-apt', 'ca-certificates']
     when: not (release_resume_tls | default(false) | bool)
   - name: Install MQ
     ansible.builtin.include_role:
@@ -380,89 +320,6 @@
       name: mqmonitor@{{ item.name }}.service
       enabled: true
     loop: '{{ mq_queue_managers }}'
-- name: Collect public CCDT schema from the exact installed MQ release
-  hosts: mq_nodes
-  gather_facts: false
-  become: true
-  any_errors_fatal: true
-  tasks:
-  - name: Fetch vendor schema (public non-credential metadata)
-    ansible.builtin.fetch:
-      src: '{{ mq_install_path }}/lib/ccdt_schema.json'
-      dest: '{{ release_state_dir }}/ccdt-schema-{{ inventory_hostname }}.json'
-      flat: true
-- name: Generate separate Application and Remote Console CCDT on controller
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  any_errors_fatal: true
-  tasks:
-  - name: Generate CCDT files
-    ansible.builtin.command:
-      argv:
-      - '{{ ansible_playbook_python }}'
-      - '{{ playbook_dir }}/bin/ccdt.py'
-      - '{{ release_inventory_dir }}'
-      - '{{ release_state_dir }}'
-      - --validate-installed-schema
-- name: Start TLS-only web console independently
-  hosts: mq_nodes
-  become: true
-  gather_facts: false
-  any_errors_fatal: true
-  serial: 1
-  tasks:
-  - name: Start mqweb
-    ansible.builtin.systemd_service:
-      name: mqweb.service
-      state: started
-      enabled: true
-      daemon_reload: true
-  - name: Wait for local HTTPS
-    ansible.builtin.wait_for:
-      host: '{{ ansible_host }}'
-      port: '{{ mqweb_port }}'
-      timeout: 300
-  - name: Wait for actual IBM web status
-    ansible.builtin.command:
-      argv: ["{{ mq_install_path }}/bin/dspmqweb", status]
-    become_user: mqm
-    register: actual_web
-    changed_when: false
-    until: actual_web.rc == 0 and 'MQWB1124I' in actual_web.stdout
-    retries: 30
-    delay: 5
-  - name: Set matching remoteKeyfile property before registration
-    ansible.builtin.command:
-      argv: ["{{ mq_install_path }}/bin/setmqweb", properties, -k, remoteKeyfile, -v, "{{ mqweb_pki_dir }}/remote-key"]
-    become_user: mqm
-  - name: Register remote queue manager via dedicated JKS and CCDT on verified running mqweb
-    ansible.builtin.include_tasks: tasks/remote-register.yml
-    loop: '{{ mq_queue_managers }}'
-    loop_control:
-      loop_var: qm
-    vars:
-      remote_dir: '{{ mqweb_pki_dir }}/remote/{{ qm.name }}'
-      remote_jks_password: '{{ (hostvars.localhost.mqweb_keystore_passwords[inventory_hostname]
-        ~ '':remote:'' ~ qm.name) | hash(''sha256'') }}'
-  - name: Restart only mqweb after successful remote registration
-    ansible.builtin.systemd_service:
-      name: mqweb.service
-      state: restarted
-  - name: Wait for actual IBM web status after restart
-    ansible.builtin.command:
-      argv: ["{{ mq_install_path }}/bin/dspmqweb", status]
-    become_user: mqm
-    register: actual_web
-    changed_when: false
-    until: actual_web.rc == 0 and 'MQWB1124I' in actual_web.stdout
-    retries: 30
-    delay: 5
-  - name: Verify remote definitions after service startup
-    ansible.builtin.include_tasks: tasks/remote-readback.yml
-    loop: '{{ mq_queue_managers }}'
-    loop_control:
-      loop_var: qm
-  vars:
-    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+- ansible.builtin.import_playbook: ccdt.yml
+- ansible.builtin.import_playbook: mqweb.yml
 - ansible.builtin.import_playbook: nginx.yml

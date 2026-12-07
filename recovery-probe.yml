@@ -1,0 +1,4 @@
+---
+# Read-only checkpoint selection; never run target mutation plays here.
+- ansible.builtin.import_playbook: controller-gate.yml
+- ansible.builtin.import_playbook: audit.yml

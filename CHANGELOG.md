@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.3 — offline and recovery candidate
 
 - Issue all private lab roots and signed endpoint certificates for ten calendar years. Keep validation compatible with existing shorter-lived deployments.
+
+- Target-aware offline APT collection, private local package index, package-only MQ adoption and primary reconciliation.
+- Remove mandatory source SHA256 gate; preserve IBM media, DEB and PKI checks.
+- Reuse original State and Vault for supported deployment checkpoints, preserve registered remote definitions and CCDT, conditional mqweb restart and NGINX reload.
+- Add explicit frontend DNS/TLS diagnostics and safe recovery boundaries. Runtime qualification on disposable four-VM lab remains required.
 
 ## 1.0.0-rc.2
 

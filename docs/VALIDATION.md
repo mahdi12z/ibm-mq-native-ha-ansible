@@ -1,6 +1,6 @@
 # Validation status
 
-RC2 is an implementation candidate. Source archive CRC and all 61 original SHA256 entries checked before editing. Previous manual lab evidence is not proof of this clean installer. No targets contacted by packaging work; old CA fix excluded. Exact new runtime qualification remains mandatory.
+RC3 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC3 installer. New four-VM runtime qualification remains mandatory.
 
 | Gate | Required result |
 |---|---|
@@ -15,7 +15,7 @@ RC2 is an implementation candidate. Source archive CRC and all 61 original SHA25
 | Web outage | verify service remains accessible and log-correlated backend switch |
 | Reboot | single node returns with unchanged keys and data, all services active/enabled, full sync |
 | Multi-QM | repeat with >1 QM; independent role changes, different ports and client identity |
-| Repeatability | verify/audit repeatedly; deploy deliberately refuses existing/partial state (not convergent update) |
+| Repeatability | verify/audit repeatedly; test fresh install and supported checkpoint recovery; unknown partial state must fail closed |
 | GitHub | independent secret scan, private repo, CI pass, no media or runtime material |
 
-No commercial license approval, live failover/reboot, installed MQ schema, actual MQ command/JKS/CMS/Liberty behavior, client auth or UI login was verified by this packaging run. Do not tag stable or claim production readiness until independently reviewed evidence passes. See `VALIDATION-LOCAL.txt` for exact local test record.
+No commercial license approval, live failover/reboot, installed MQ schema, actual MQ command/JKS/CMS/Liberty behavior, client auth or UI login was verified by this packaging run. Do not tag stable or claim production readiness until independently reviewed evidence passes. The older `VALIDATION-LOCAL.txt` is historical evidence only. See current GitHub Actions for source validation and record new lab acceptance privately.

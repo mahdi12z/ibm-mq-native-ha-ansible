@@ -88,17 +88,11 @@
       - '{{ mq_stage.path }}/unpacked/MQServer/mqlicense.sh'
       - -accept
     register: mq_license_result
-  - name: Simulate package installation without removal
-    ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-s'', ''--no-remove'', ''install'']
-        + (mq_selected_debs.stdout | from_json) }}'
-    changed_when: false
-  - name: Install MQ package set without network downloads
-    ansible.builtin.command:
-      argv: '{{ [''apt-get'', ''-o'', ''Dir::Etc::sourcelist=/dev/null'', ''-o'', ''Dir::Etc::sourceparts=-'', ''-y'', ''--no-remove'', ''install'']
-        + (mq_selected_debs.stdout | from_json) }}'
-    environment:
-      DEBIAN_FRONTEND: noninteractive
+  - name: Resolve MQ media and missing OS dependencies in one offline transaction
+    ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/offline-debs.yml"
+    vars:
+      ubuntu_deb_source: "{{ ubuntu_mq_deb_dir }}"
+      ubuntu_deb_packages: "{{ mq_selected_debs.stdout | from_json }}"
   - name: Set primary MQ installation on fresh install
     ansible.builtin.command:
       argv:
@@ -139,6 +133,29 @@
     - item.split('\t')[2] == mq_version or item.split('\t')[2].startswith(mq_version
       + '-')
   loop: '{{ mq_installed_debs.stdout_lines }}'
+- name: Inspect primary status for verified installation
+  ansible.builtin.command:
+    argv: ['{{ mq_install_path }}/bin/dspmqver']
+  register: mq_primary_status
+  changed_when: false
+- name: Validate primary status before changing verified installation
+  ansible.builtin.assert:
+    that: >-
+      mq_primary_status.stdout is search('(?m)^Primary:[ \t]+(Yes|No)[ \t]*$')
+- name: Make the verified installation primary if needed
+  ansible.builtin.command:
+    argv: ['{{ mq_install_path }}/bin/setmqinst', '-i', '-p', '{{ mq_install_path }}']
+  when: >-
+    mq_primary_status.stdout is search('(?m)^Primary:[ \t]+No[ \t]*$')
+- name: Read back verified primary installation
+  ansible.builtin.command:
+    argv: ['{{ mq_install_path }}/bin/dspmqver']
+  register: mq_primary_verify
+  changed_when: false
+- name: Require primary installation before queue manager creation
+  ansible.builtin.assert:
+    that: >-
+      mq_primary_verify.stdout is search('(?m)^Primary:[ \t]+Yes[ \t]*$')
 - name: Verify the IBM MQ Java keystore tool before queue manager creation
   ansible.builtin.command:
     argv:

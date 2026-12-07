@@ -1,0 +1,87 @@
+- name: Start TLS-only web console independently
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  tasks:
+  - name: Start mqweb
+    ansible.builtin.systemd_service:
+      name: mqweb.service
+      state: started
+      enabled: true
+      daemon_reload: true
+  - name: Wait for local HTTPS
+    ansible.builtin.wait_for:
+      host: '{{ ansible_host }}'
+      port: '{{ mqweb_port }}'
+      timeout: 300
+  - name: Wait for actual IBM web status
+    ansible.builtin.command:
+      argv: ["{{ mq_install_path }}/bin/dspmqweb", status]
+    become_user: mqm
+    register: actual_web
+    changed_when: false
+    until: actual_web.rc == 0 and 'MQWB1124I' in actual_web.stdout
+    retries: 30
+    delay: 5
+  - name: Initialize per-node remote registration status
+    ansible.builtin.set_fact:
+      mqweb_registration_needed: false
+  - name: Check existing definitions before making registration changes
+    ansible.builtin.include_tasks: tasks/remote-probe.yml
+    loop: '{{ mq_queue_managers }}'
+    loop_control:
+      loop_var: qm
+  - name: Persist pending mqweb restart before registration changes
+    ansible.builtin.copy:
+      dest: '{{ mqweb_pki_dir }}/.registration-restart-pending'
+      content: 'registration pending'
+      owner: mqm
+      group: mqm
+      mode: '0600'
+    when: mqweb_registration_needed | bool
+  - name: Set matching remoteKeyfile property before registration
+    ansible.builtin.command:
+      argv: ["{{ mq_install_path }}/bin/setmqweb", properties, -k, remoteKeyfile, -v, "{{ mqweb_pki_dir }}/remote-key"]
+    become_user: mqm
+    when: mqweb_registration_needed | bool
+  - name: Register remote queue manager via dedicated JKS and CCDT on verified running mqweb
+    ansible.builtin.include_tasks: tasks/remote-register.yml
+    loop: '{{ mq_queue_managers }}'
+    loop_control:
+      loop_var: qm
+    vars:
+      remote_dir: '{{ mqweb_pki_dir }}/remote/{{ qm.name }}'
+      remote_jks_password: '{{ (hostvars.localhost.mqweb_keystore_passwords[inventory_hostname]
+        ~ '':remote:'' ~ qm.name) | hash(''sha256'') }}'
+  - name: Check for pending restart from current or interrupted registration
+    ansible.builtin.stat:
+      path: '{{ mqweb_pki_dir }}/.registration-restart-pending'
+    register: mqweb_restart_pending
+  - name: Restart only mqweb after successful changed remote registration
+    ansible.builtin.systemd_service:
+      name: mqweb.service
+      state: restarted
+    when: mqweb_restart_pending.stat.exists
+  - name: Wait for actual IBM web status after restart
+    ansible.builtin.command:
+      argv: ["{{ mq_install_path }}/bin/dspmqweb", status]
+    become_user: mqm
+    register: actual_web
+    changed_when: false
+    until: actual_web.rc == 0 and 'MQWB1124I' in actual_web.stdout
+    retries: 30
+    delay: 5
+  - name: Verify remote definitions after service startup
+    ansible.builtin.include_tasks: tasks/remote-readback.yml
+    loop: '{{ mq_queue_managers }}'
+    loop_control:
+      loop_var: qm
+  - name: Clear pending restart only after successful readback
+    ansible.builtin.file:
+      path: '{{ mqweb_pki_dir }}/.registration-restart-pending'
+      state: absent
+    when: mqweb_restart_pending.stat.exists
+  vars:
+    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"

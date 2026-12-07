@@ -4,8 +4,7 @@
     state: directory
     prefix: fourvm-ubuntu-debs-
   register: ubuntu_deb_stage
-
-- name: Install only the verified offline archive set
+- name: Resolve only the requested package roots from the verified offline archive set
   block:
   - name: Copy locally approved Ubuntu packages
     ansible.builtin.copy:
@@ -21,23 +20,15 @@
     args:
       chdir: "{{ ubuntu_deb_stage.path }}"
     changed_when: false
-  - name: Locate offline Ubuntu DEBs
-    ansible.builtin.find:
-      paths: "{{ ubuntu_deb_stage.path }}"
-      patterns: '*.deb'
-    register: ubuntu_debs
-  - name: Require offline packages
-    ansible.builtin.assert:
-      that: ubuntu_debs.matched > 0
-  - name: Simulate offline package install
-    ansible.builtin.command:
-      argv: "{{ ['apt-get','-o','Dir::Etc::sourcelist=/dev/null','-o','Dir::Etc::sourceparts=-','-s','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
-    changed_when: false
-  - name: Install dependencies only from approved offline bundle
-    ansible.builtin.command:
-      argv: "{{ ['apt-get','-o','Dir::Etc::sourcelist=/dev/null','-o','Dir::Etc::sourceparts=-','-y','--no-remove','--no-install-recommends','install'] + (ubuntu_debs.files | map(attribute='path') | list) }}"
-    environment:
-      DEBIAN_FRONTEND: noninteractive
+  - name: Simulate and install only missing requested packages and dependencies
+    ansible.builtin.script:
+      cmd: >-
+        {{ playbook_dir }}/bin/install-offline-debs.py
+        {{ ubuntu_deb_stage.path }}
+        {{ ubuntu_deb_packages | map('quote') | join(' ') }}
+      executable: /usr/bin/python3
+    register: offline_install
+    changed_when: "'OFFLINE_APT_CHANGED' in offline_install.stdout"
   always:
   - name: Remove this invocation's package staging directory
     ansible.builtin.file:

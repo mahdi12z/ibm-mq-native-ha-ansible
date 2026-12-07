@@ -1,0 +1,56 @@
+---
+- name: Inspect installed cluster without changing it
+  hosts: mq_nodes
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require complete MQ target set
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | length == 3
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - groups.nginx_nodes | length == 1
+    - name: Read current role and quorum for each QM
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", '-m', "{{ item.name }}", '-o', nativeha, '-x']
+      become_user: mqm
+      loop: "{{ mq_queue_managers }}"
+      register: roles_result
+      changed_when: false
+    - name: Assert locally synchronized quorum
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in item.stdout_lines[0]"
+          - "'INSYNC(yes)' in item.stdout_lines[0]"
+          - item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
+          - item.stdout | regex_findall('INSYNC\\(yes\\)') | length == 4
+          - item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
+          - "'ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]"
+      loop: "{{ roles_result.results }}"
+    - name: Record actual local roles
+      ansible.builtin.set_fact:
+        observed_roles: "{{ observed_roles | default({}) | combine({item.item.name: ('Active' if 'ROLE(Active)' in item.stdout_lines[0] else 'Replica')}) }}"
+      loop: "{{ roles_result.results }}"
+    - name: Check monitor active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, "mqmonitor@{{ item.name }}.service"]
+      loop: "{{ mq_queue_managers }}"
+      changed_when: false
+    - name: Check monitor enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, "mqmonitor@{{ item.name }}.service"]
+      loop: "{{ mq_queue_managers }}"
+      changed_when: false
+- name: Verify cluster-wide role cardinality
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require exactly one active and two replicas per QM
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract',hostvars,'observed_roles') | map(attribute=item.name) | select('equalto','Active') | list | length == 1
+          - groups.mq_nodes | map('extract',hostvars,'observed_roles') | map(attribute=item.name) | select('equalto','Replica') | list | length == 2
+      loop: "{{ hostvars[groups.mq_nodes[0]].mq_queue_managers }}"

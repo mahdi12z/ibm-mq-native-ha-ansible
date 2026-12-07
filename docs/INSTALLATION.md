@@ -1,6 +1,6 @@
 # Clean installation runbook
 
-Status: RC2; never run against existing MQ or NGINX hosts. The previous lab's manual CA recovery is excluded. No old certificate, password, queue or state is required or reused.
+Status: RC3 candidate; do not run against unrelated MQ or NGINX hosts. The previous lab's manual CA recovery is excluded. No old certificate, password, queue or state is required or reused.
 
 ## 1. Prerequisites
 
@@ -53,7 +53,7 @@ Expected `clean: true` on all four hosts; audit reports dirty state without muta
 
 `release_authorize_clean_install`, `mq_license_accept`, `release_lab_ca`, `release_app_oam_approved`, `release_remote_console_oam_approved`.
 
-## 4. Deploy once
+## 4. Deploy or continue
 
 ```bash
 bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass
@@ -69,7 +69,7 @@ bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass
 bin/run security "$INV" "$CFG" --ask-pass --ask-become-pass
 ```
 
-Review every result. Follow CLIENT-CONNECTION for positive/negative client tests, WEB-CONSOLE for login/authorization, FAILOVER for disruptive tests, and VALIDATION for release gates. Save sanitized results outside Git. Fail if DNS, trust, permissions or runtime checks fail. For a failed install, stop; preserve private state and audit evidence; inspect TROUBLESHOOTING. Never rerun clean deployment against partially configured hosts. Restore clean snapshots externally only with separate authorization or allocate fresh VMs, fresh state and Vault. Existing lab remains unchanged.
+Review every result. Follow CLIENT-CONNECTION for positive/negative client tests, WEB-CONSOLE for login/authorization, FAILOVER for disruptive tests, and VALIDATION for release gates. Save sanitized results outside Git. Fail if DNS, trust, permissions or runtime checks fail. For a failed install, stop; preserve private state and audit evidence; inspect TROUBLESHOOTING. Rerun the same deploy command only with the original State and Vault; unsupported checkpoints fail closed. See RECOVERY.md. Restore clean snapshots externally only with separate authorization or allocate fresh VMs, fresh state and Vault. Existing lab remains unchanged.
 
 ## Resume after the first mqweb JKS creation failed
 
@@ -82,3 +82,5 @@ Use `bin/run resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass` when all MQ 
 - `resume-nginx`: the MQ side and remote console registration are complete and NGINX was not installed. Preserves the staged frontend key and the signed controller state. Validates backend TLS before installing the proxy. The controller uses the same inventory and deployment YAML. For older retries, move the legacy `/var/tmp/fourvm-ubuntu-debs` directory out of the way if the clean-state audit reports it, keeping it outside the active staging path.
 
 Use `bin/run MODE "$INV" "$CFG" --ask-pass --ask-become-pass` at the matching checkpoint. Set `MODE` to the appropriate command above. Keep the original state and Vault. If the checkpoint check fails, inspect the current deployment stage before continuing.
+
+See [Recovery](RECOVERY.md) for automatic checkpoint selection and known limits.

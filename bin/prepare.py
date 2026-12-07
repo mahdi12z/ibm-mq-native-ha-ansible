@@ -137,9 +137,61 @@ def verify_controller_keys(state, plan):
                     'Private key does not match certificate: ' + label)
 
 
+def verify_initial_checkpoint(state, expected_plan):
+    require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
+            'Private existing deployment state required')
+    require({x.name for x in state.iterdir()} == {'plan.json','csr','client-private'},
+            'Unexpected unsigned checkpoint artifacts')
+    require(json.loads((state/'plan.json').read_text()) == expected_plan,
+            'Existing certificate plan differs from current inputs')
+    endpoints = {k:v for k,v in expected_plan['endpoints'].items() if v['host']=='controller'}
+    for d, suffix in (('csr','.csr'),('client-private','.key')):
+        folder=state/d
+        require(folder.is_dir() and not folder.is_symlink() and folder.stat().st_mode & 0o077 == 0,
+                'Invalid checkpoint directory: '+d)
+        require({x.name for x in folder.iterdir()} == {k+suffix for k in endpoints},
+                'Unexpected initial checkpoint files: '+d)
+    fingerprints=set()
+    for k, policy in endpoints.items():
+        csrpath=state/'csr'/(k+'.csr')
+        keypath=state/'client-private'/(k+'.key')
+        require(all(p.is_file() and not p.is_symlink() and p.stat().st_mode & 0o077 == 0
+                    for p in (csrpath,keypath)), 'Missing or unprotected client identity')
+        csr=x509.load_pem_x509_csr(csrpath.read_bytes())
+        fingerprint=check_csr(csr,policy)
+        require(fingerprint not in fingerprints,'Duplicate client public key')
+        fingerprints.add(fingerprint)
+        key=s.load_pem_private_key(keypath.read_bytes(),password=None)
+        require(isinstance(key,rsa.RSAPrivateKey) and key.public_key().public_numbers()==csr.public_key().public_numbers(),
+                'Client private key disagrees with CSR')
+
+def recover_mode(state, expected_plan):
+    if not state.exists() and not state.is_symlink():
+        return 'fresh'
+    require(state.is_dir() and not state.is_symlink() and state.stat().st_mode & 0o077 == 0,
+            'Private existing deployment state required; do not remove it')
+    if (state/'ca-pins.json').is_file():
+        verify_signed_state(state,expected_plan)
+        verify_controller_keys(state,expected_plan)
+        # Schema fetch follows all-node HA, OAM and monitor-enable gates.
+        if any(state.glob('ccdt-schema-*.json')):
+            return 'late'
+        verify_signed_state(state,expected_plan,before_mqweb=True)
+        return 'signed'
+    try:
+        verify_initial_checkpoint(state,expected_plan)
+        return 'initial'
+    except ValueError:
+        verify_pre_jks_checkpoint(state,expected_plan)
+        return 'pre-jks'
+
 if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-tls','resume-web','resume-nginx','controller-check']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
-    if x.mode == 'resume-tls':
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-initial','recover-mode','resume-tls','resume-web','resume-nginx','controller-check']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    if x.mode == 'recover-mode':
+        print(recover_mode(state,p)); raise SystemExit(0)
+    if x.mode == 'resume-initial':
+        verify_initial_checkpoint(state,p)
+    elif x.mode == 'resume-tls':
         verify_pre_jks_checkpoint(state, p)
     elif x.mode in ('resume-web', 'resume-nginx', 'controller-check'):
         verify_signed_state(state, p, before_mqweb=x.mode == 'resume-web')

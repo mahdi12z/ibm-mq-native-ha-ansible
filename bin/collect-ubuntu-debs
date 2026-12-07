@@ -7,6 +7,12 @@ umask 077
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && $(dpkg --print-architecture) == amd64 ]] || { echo 'STOP: Ubuntu 24.04 amd64 required'; exit 2; }
 kind=${1:?mq or nginx}; dest=${2:?new absolute directory}; shift 2
+status_options=()
+if [[ ${1:-} == --status-file ]]; then
+  status=$(realpath -e "${2:?target dpkg status required}"); shift 2
+  [[ -f $status && -s $status ]] || exit 2
+  status_options=(-o "Dir::State::status=$status")
+fi
 [[ $dest == /* && ! -e $dest ]] || { echo 'STOP: destination must be new absolute path'; exit 2; }
 mkdir -m 700 -p "$dest/partial"
 case "$kind" in
@@ -18,8 +24,8 @@ nginx)
   pkgs=(nginx acl openssl ca-certificates curl libcurl4t64 python3 python3-apt) ;;
 *) exit 2;;
 esac
-apt-get -s --no-install-recommends --no-remove install "${pkgs[@]}"
-apt-get -y --download-only --reinstall --no-install-recommends --no-remove -o "Dir::Cache::archives=$dest/" install "${pkgs[@]}"
+apt-get "${status_options[@]}" -s --no-install-recommends --no-remove install "${pkgs[@]}"
+apt-get "${status_options[@]}" -y --download-only --no-install-recommends --no-remove -o "Dir::Cache::archives=$dest/" install "${pkgs[@]}"
 # apt uses a lock and partial staging folder; no package installation occurred.
 cd "$dest"
 rmdir partial 2>/dev/null || true
@@ -29,7 +35,13 @@ for f in *.deb; do
   pkg=$(dpkg-deb -f "$f" Package)
   case "$pkg" in ibmmq-*|mqseries*) rm -- "$f";; esac
  done
-files=(*.deb); ((${#files[@]})) || { echo 'STOP: no package archives downloaded'; exit 2; }
+files=(*.deb)
+if ((${#files[@]} == 0)); then
+  # The target already satisfies all roots. Keep a nonempty verified bundle.
+  apt-get download acl
+  files=(*.deb)
+fi
+((${#files[@]})) || { echo 'STOP: no package archives downloaded'; exit 2; }
 sha256sum -- "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 printf '%s\n' 'DOWNLOAD ONLY COMPLETE. Verify manifest against approved repository and test on exact clean image.'

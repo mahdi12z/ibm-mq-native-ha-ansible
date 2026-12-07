@@ -1,0 +1,78 @@
+- name: Verify deployment approval and exact inventory before any target change
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+  - name: Require explicit clean deployment approval
+    ansible.builtin.assert:
+      that:
+      - release_authorize_clean_install | default(false) | bool
+      - release_require_clean | default(false) | bool
+      - groups.mq_nodes | length == 3
+      - groups.nginx_nodes | length == 1
+      - ansible_play_hosts_all == ['localhost']
+      - ansible_limit is not defined or not ansible_limit
+  - name: Validate controller inputs and artifacts
+    ansible.builtin.command:
+      argv:
+      - '{{ ansible_playbook_python }}'
+      - '{{ playbook_dir }}/bin/prepare.py'
+      - >-
+        {{ "controller-check" if release_resume_late | default(false) | bool
+        else ("resume-web" if release_resume_web | default(false) | bool
+        else ("resume-tls" if release_resume_tls | default(false) | bool
+        else ("resume-initial" if release_resume_initial | default(false) | bool else "check"))) }}
+      - '{{ release_inventory_dir }}'
+      - '{{ release_config_path }}'
+    changed_when: false
+  - name: Validate actual inventory against approved file
+    ansible.builtin.assert:
+      that:
+      - hostvars[item].ansible_host == (lookup('ansible.builtin.file', release_inventory_dir
+        + '/hosts.yml') | from_yaml).all.children[('mq_nodes' if item in groups.mq_nodes
+        else 'nginx_nodes')].hosts[item].ansible_host
+    loop: '{{ groups.mq_nodes + groups.nginx_nodes }}'
+  - name: Load public security identities and encrypted credentials
+    ansible.builtin.include_vars:
+      file: '{{ release_security_inputs }}'
+      name: security_inputs
+  - name: Load existing encrypted Vault (never generate or replace)
+    block:
+    - name: Decrypt approved Vault without logging credentials
+      ansible.builtin.include_vars:
+        file: '{{ release_vault_file }}'
+        name: release_vault
+      no_log: true
+    rescue:
+    - name: Explain Vault failure safely
+      ansible.builtin.fail:
+        msg: >-
+          VAULT_LOAD_FAILED. Verify the original Vault passphrase, file ownership,
+          encrypted YAML format and controller path. Run ansible-vault view
+          on the approved file redirected to /dev/null. Do not regenerate or print the Vault.
+  - name: Require only expected credential mappings in encrypted Vault
+    ansible.builtin.assert:
+      that:
+      - release_vault.keys() | list | sort == ['mqweb_account_passwords','mqweb_aes_keys','mqweb_keystore_passwords']
+    no_log: true
+  - name: Load only credential maps
+    ansible.builtin.set_fact:
+      mqweb_account_passwords: '{{ release_vault.mqweb_account_passwords }}'
+      mqweb_keystore_passwords: '{{ release_vault.mqweb_keystore_passwords }}'
+      mqweb_aes_keys: '{{ release_vault.mqweb_aes_keys }}'
+    no_log: true
+  - name: Verify Vault identities match this inventory
+    ansible.builtin.assert:
+      that:
+      - mqweb_account_passwords.keys() | list | sort == security_inputs.web_accounts
+        | map(attribute='name') | list | sort
+      - mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+      - mqweb_aes_keys.keys() | list | sort == groups.mq_nodes | sort
+      - mqweb_account_passwords.values() | select('match', '^[A-Za-z0-9_-]{20,}$') | list | length == mqweb_account_passwords | length
+      - mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == mqweb_keystore_passwords | length
+      - mqweb_aes_keys.values() | select('match', '^[A-Za-z0-9_-]{32,}$') | list | length == mqweb_aes_keys | length
+    no_log: true
+  - name: Mark controller approval after all gate checks
+    ansible.builtin.set_fact:
+      release_controller_approved: true

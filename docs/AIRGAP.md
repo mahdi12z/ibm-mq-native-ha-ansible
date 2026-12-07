@@ -47,3 +47,7 @@ bin/collect-ubuntu-debs nginx "$NGINX_DEBS"
 ```
 
 Helper downloads only, removes copied IBM DEBs from the OS bundle, creates SHA256SUMS. APT resolution on a dirty or already-installed reference may omit needed dependencies. Simulate exact local install on clean offline clone of each target image and record complete dependency closure. Do not add a network fallback. Configure media/digest and bundle paths in deployment config. A mismatch stops the workflow; do not bypass archive, digest or package-version checks.
+
+## Target-aware resolution (RC3)
+
+Fetch each approved target's /var/lib/dpkg/status using Ansible fetch before building its bundle. Resolve on Ubuntu 24.04 amd64 with the approved Noble indices, even if the physical download machine is 22.04 (use a Noble VM/container). Pass `--status-file /absolute/path/to/status` after the destination and before the selected IBM package paths. Build per-target bundles, merge DEBs by filename only when identical, regenerate SHA256SUMS and test on exact target images. The target uses a private, digest-verified file-only APT index, installs missing roots instead of forcing all archives, rejects removal/downgrade, and never enables a network repository. The approved IBM media is installed using that same dependency resolver. Source manifests are not a validation gate; media and DEB checksums remain required.
