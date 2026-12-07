@@ -1,6 +1,6 @@
 # IBM MQ Native HA Ansible
 
-**Version 1.0.0-rc.2 — integrated clean-install release candidate, not runtime-certified.**
+**Version 1.0.0-rc.3 — offline/recovery release candidate, not runtime-certified.**
 
 Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ nodes and one dedicated NGINX HTTPS reverse proxy. Application connections go directly to MQ through CCDT and mTLS; NGINX serves only the web console. No Kubernetes, shared storage, CRR, RDQM, Keepalived, managed firewall, external DNS changes, or runtime Internet downloads. IBM MQ binaries are not included.
 
@@ -21,7 +21,7 @@ The example uses documentation-only IPs and names under `.invalid`; do not deplo
 |---|---|
 | `bin/run validate "$INV"` | local fixtures, source scan, Ansible syntax only |
 | `bin/run audit "$INV" --ask-pass --ask-become-pass` | read-only target preflight |
-| `bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass` | one-shot new clean environment; prompts for Vault |
+| `bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass` | fresh or verified checkpoint continuation; prompts for Vault |
 | `bin/run controller-check "$INV" "$CFG"` | verify restored controller inputs and signed PKI state locally |
 | `bin/run verify "$INV" --ask-pass --ask-become-pass` | read-only Native HA, systemd, remote definitions and NGINX |
 | `bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass` | backend TLS, frontend DNS/HTTPS, wrong Host/SNI/IP |
@@ -30,7 +30,7 @@ The example uses documentation-only IPs and names under `.invalid`; do not deplo
 | `bin/run reboot "$INV" "$TARGET" --ask-pass --ask-become-pass` | approved single lab VM reboot |
 | `bin/run native-failover "$INV" "$QM" --ask-pass --ask-become-pass` | approved single active QM monitor outage |
 
-Omit password flags only when SSH keys and sudo are already configured and verified. Do not pass passwords on command lines. Do not invoke internal tasks with tags/limits or execute `syntax-all.yml` normally. Do not deploy on existing or partial MQ/NGINX systems. The clean installer refuses pre-existing state. Use the documented recovery commands at their supported checkpoints. The backup runbook covers controller replacement.
+Omit password flags only when SSH keys and sudo are already configured and verified. Do not pass passwords on command lines. Do not invoke internal tasks with tags/limits or execute `syntax-all.yml` normally. Do not adopt unrelated MQ/NGINX systems. Deploy classifies private state and verifies supported checkpoints. Preserve original State and Vault; unknown partial states stop. See [Recovery](docs/RECOVERY.md). The backup runbook covers controller replacement.
 
 ## Documentation
 
@@ -42,6 +42,6 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 
 ## Boundaries
 
-Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `/opt/mqm`, data `/var/mqm`, `Installation1`, exactly three MQ hosts plus one proxy, IPv4. Historical manual lab used 10.0.0.5. Other fix packs and multiple QMs need runtime qualification; commercial licensing/CA, convergent redeploy, certificate rotation and full disaster recovery are not implemented. Independent local storage is mandatory. Dedicated NGINX is a web SPOF. Developer licensing is not production licensing.
+Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `/opt/mqm`, data `/var/mqm`, `Installation1`, exactly three MQ hosts plus one proxy, IPv4. Historical manual lab used 10.0.0.5. Other fix packs and multiple QMs need runtime qualification; commercial licensing/CA, arbitrary drift repair, certificate rotation and full disaster recovery are not implemented. Independent local storage is mandatory. Dedicated NGINX is a web SPOF. Developer licensing is not production licensing.
 
 Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit `6a73329bf4341ca347e93ad6bbd650213033b1fa`. Original MIT attribution is retained in `UPSTREAM-LICENSE.txt` and `LICENSE`; IBM binaries/trademarks remain subject to IBM terms. See [Validation](docs/VALIDATION.md) for what was actually tested.

@@ -9,7 +9,7 @@ mq_media_sha256: REPLACE_WITH_APPROVED_SHA256
 # Directories must contain SHA256SUMS + all required .deb files.
 ubuntu_mq_deb_dir: /absolute/path/to/mq-ubuntu-debs
 ubuntu_nginx_deb_dir: /absolute/path/to/nginx-ubuntu-debs
-# Unique new directory, outside Git, must not exist before deployment.
+# Unique directory outside Git; absent for first deploy, retained for verified recovery.
 release_state_dir: /absolute/path/to/environment/clean-run-001
 release_security_inputs: /absolute/path/to/environment/security/security-inputs.yml
 release_vault_file: /absolute/path/to/environment/security/mqweb.vault.yml

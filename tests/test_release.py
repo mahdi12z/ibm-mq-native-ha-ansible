@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 ROOT=pathlib.Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'bin'))
-from prepare import plan, verify_controller_keys, verify_signed_state
+from prepare import plan, verify_controller_keys, verify_signed_state, recover_mode
 from pki import sign, name
 from pki_policy import valid_dates, validate_bundle, validity_deadline
 from types import SimpleNamespace
@@ -29,6 +29,14 @@ class Release(unittest.TestCase):
         self.assertLess(site.index('import_playbook: audit.yml'),site.index('Initialize new controller PKI state'))
         self.assertLess(site.index('Record TLS gate'),site.index('Start all Native HA instances'))
         self.assertNotRegex(site,r'\b(iptables|nftables|ufw|firewalld|dltmqm)\b')
+    def test_recovery_fresh_and_ambiguous(self):
+        inv,site,sec=fixture(); p=plan(inv,site,sec)
+        with tempfile.TemporaryDirectory() as td:
+            state=pathlib.Path(td)/'state'
+            self.assertEqual(recover_mode(state,p),'fresh')
+            state.mkdir(mode=0o700)
+            (state/'unexpected').touch()
+            with self.assertRaises(ValueError): recover_mode(state,p)
     def test_contract(self):
         inv,site,sec=fixture(); p=plan(inv,site,sec); self.assertEqual(len(p['endpoints']),14)
         self.assertEqual(len(set(x['trust_domain'] for x in p['endpoints'].values())),6)
@@ -61,6 +69,10 @@ class Release(unittest.TestCase):
                         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                         serialization.NoEncryption()))
             sign(d); self.assertEqual(len(validate_bundle(p,d/'bundle')),14)
+            self.assertEqual(recover_mode(d,p),'signed')
+            schema=d/'ccdt-schema-fixture.json'; schema.write_text('{}')
+            self.assertEqual(recover_mode(d,p),'late')
+            schema.unlink()
             roots = {path.stem: x509.load_pem_x509_certificate(path.read_bytes())
                      for path in (d/'bundle/ca').glob('*.crt')}
             self.assertEqual(len(roots), 6)
