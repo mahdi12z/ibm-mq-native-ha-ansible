@@ -1,8 +1,9 @@
 # IBM MQ Native HA with Ansible
 ## Clean Installation, Configuration, Deployment, and Verification Runbook
 
-**Reference environment:** FourVM Lab  
-**Last successful deployment:** 5 December 2026  
+> Sanitized RC2 reference. All addresses are RFC 5737 documentation examples, names under `.invalid` are placeholders, and account names, paths, digests and port allocations must be reviewed and supplied privately. No example represents a live environment. Do not copy the example hosts or proxy entries unchanged.
+
+**Example topology:** FourVM Lab  
 **Repository:** `mahdi12z/ibm-mq-native-ha-ansible`  
 **Project release:** `1.0.0-rc.2`  
 **IBM MQ level:** `10.0.0.5`
@@ -11,22 +12,22 @@
 
 ---
 
-## 1. Reference topology, addresses, and DNS names
+## 1. Example topology, addresses, and DNS names
 
 | Role | Hostname / inventory alias | IPv4 address | Purpose |
 |---|---|---:|---|
-| Ansible Controller | `ansible-test-ibm` | `192.168.52.17` | Runs Ansible and retains private deployment state and PKI material |
-| MQ Node 1 | `ibm-mq-node-1` | `192.168.52.19` | Native HA member |
-| MQ Node 2 | `ibm-mq-node-2` | `192.168.52.20` | Native HA member |
-| MQ Node 3 | `ibm-mq-node-3` | `192.168.52.21` | Native HA member |
-| NGINX | `ibm-mq-nginx` | `192.168.52.22` | HTTPS frontend and reverse proxy |
+| Ansible Controller | `controller-example` | `192.0.2.10` | Runs Ansible and retains private deployment state and PKI material |
+| MQ Node 1 | `mq-example-1` | `192.0.2.1` | Native HA member |
+| MQ Node 2 | `mq-example-2` | `192.0.2.2` | Native HA member |
+| MQ Node 3 | `mq-example-3` | `192.0.2.3` | Native HA member |
+| NGINX | `proxy-example` | `192.0.2.4` | HTTPS frontend and reverse proxy |
 
 ### DNS and TLS names
 
 | Variable | Reference value | Purpose |
 |---|---|---|
-| `nginx_public_fqdn` | `mq.ibm.piu.local` | Public frontend name and NGINX frontend certificate SAN |
-| `mqweb_backend_tls_name` | `mqweb.ibm.piu.local` | Shared backend certificate SAN and upstream TLS SNI |
+| `nginx_public_fqdn` | `mq.example.invalid` | Public frontend name and NGINX frontend certificate SAN |
+| `mqweb_backend_tls_name` | `mq-backend.example.invalid` | Shared backend certificate SAN and upstream TLS SNI |
 | `nginx_https_port` | `443` | Frontend HTTPS port |
 | `mqweb_port` | `9443` | MQ Web HTTPS port on each MQ node |
 | `listener_port` | `14101` | Application listener port for the configured queue manager |
@@ -34,15 +35,15 @@
 
 The frontend name resolves to the NGINX VM. NGINX connects to the three MQ nodes using their inventory addresses. The common backend name is used for TLS SNI and certificate validation.
 
-### Current `/etc/hosts` entries
+### Example `/etc/hosts` entries
 
-These entries were configured on all five VMs in the reference environment:
+Illustrative entries only; replace the reserved addresses and example names with privately configured values:
 
 ```text
-192.168.52.22 mq.ibm.piu.local mq
-192.168.52.19 mqweb.ibm.piu.local
-192.168.52.20 mqweb.ibm.piu.local
-192.168.52.21 mqweb.ibm.piu.local
+192.0.2.4 mq.example.invalid mq
+192.0.2.1 mq-backend.example.invalid
+192.0.2.2 mq-backend.example.invalid
+192.0.2.3 mq-backend.example.invalid
 ```
 
 **Important:** The current project documentation treats DNS/name resolution as an external prerequisite. Do not assume that the current playbooks manage `/etc/hosts`. Defining FQDN variables in `site.yml` does not modify host name-resolution files. To automate this too, add and test a separate variable-driven hosts-management task or role.
@@ -54,15 +55,15 @@ These entries were configured on all five VMs in the reference environment:
 Reference paths on the Controller:
 
 ```text
-/home/dev/ibm-mq-native-ha-ansible       # Git repository
-/home/dev/.venvs/ibm-mq-ansible          # Python and Ansible virtual environment
-/home/dev/ibm-mq-private                 # Private environment; outside Git
+/home/operator/ibm-mq-native-ha-ansible       # Git repository
+/home/operator/.venvs/ibm-mq-ansible          # Python and Ansible virtual environment
+/home/operator/ibm-mq-private                 # Private environment; outside Git
 ```
 
 Reference private layout:
 
 ```text
-/home/dev/ibm-mq-private/
+/home/operator/ibm-mq-private/
 ├── inventory/
 │   ├── hosts.yml
 │   └── group_vars/all/site.yml
@@ -82,7 +83,7 @@ Reference private layout:
 
 Keep private inputs and generated secrets outside the Git repository. Never commit the private deployment YAML, private inventory, Vault, CA private keys, client private keys, keystores, stash files, CSRs, issued private material, or deployment state.
 
-Run Python and Ansible as the `dev` account on the Controller. The Ansible virtual environment exists on the Controller only; do not try to use its path on an MQ target. When operating from a root shell, use `runuser -u dev -- env PATH=...` as shown later.
+Run Python and Ansible as the `operator` account on the Controller. The Ansible virtual environment exists on the Controller only; do not try to use its path on an MQ target. When operating from a root shell, use `runuser -u operator -- env PATH=...` as shown later.
 
 ---
 
@@ -107,26 +108,26 @@ Reference inventory:
 ```yaml
 all:
   vars:
-    ansible_user: dev
+    ansible_user: operator
     ansible_port: 22
 
   children:
     mq_nodes:
       hosts:
-        ibm-mq-node-1:
-          ansible_host: 192.168.52.19
-          replication_address: 192.168.52.19
-        ibm-mq-node-2:
-          ansible_host: 192.168.52.20
-          replication_address: 192.168.52.20
-        ibm-mq-node-3:
-          ansible_host: 192.168.52.21
-          replication_address: 192.168.52.21
+        mq-example-1:
+          ansible_host: 192.0.2.1
+          replication_address: 192.0.2.1
+        mq-example-2:
+          ansible_host: 192.0.2.2
+          replication_address: 192.0.2.2
+        mq-example-3:
+          ansible_host: 192.0.2.3
+          replication_address: 192.0.2.3
 
     nginx_nodes:
       hosts:
-        ibm-mq-nginx:
-          ansible_host: 192.168.52.22
+        proxy-example:
+          ansible_host: 192.0.2.4
 ```
 
 Inventory requirements:
@@ -134,7 +135,7 @@ Inventory requirements:
 - Exactly three hosts must belong to `mq_nodes` and exactly one host to `nginx_nodes`.
 - Each inventory alias must match the target VM's actual OS hostname.
 - `ansible_host` is the management and service address for that node.
-- `replication_address` is the address of the Native HA interface. It may equal that node's management IP, as it does in the reference environment, or use a separate interface on the same node. Never use another node's IP.
+- `replication_address` is the address of the Native HA interface. It may equal that node's management IP, as it does in the example environment, or use a separate interface on the same node. Never use another node's IP.
 - IPv4 addresses must be unique.
 - Define SSH user and port under `all.vars`. Do not place passwords or private SSH keys in Inventory.
 
@@ -142,7 +143,7 @@ Inventory requirements:
 
 Private file: `inventory/group_vars/all/site.yml`.
 
-The following keys are part of the project's configuration contract. Reference values are shown where known from the successfully deployed environment:
+The following keys are part of the project's configuration contract. Reference values are shown where known from the example environment:
 
 | Variable | Reference value / policy |
 |---|---|
@@ -157,8 +158,8 @@ The following keys are part of the project's configuration contract. Reference v
 | `site_deployment_ready` | `false` |
 | `mq_storage_mode` | `independent_local` |
 | `mq_client_route` | `direct_ccdt` |
-| `mqweb_backend_tls_name` | `mqweb.ibm.piu.local` |
-| `nginx_public_fqdn` | `mq.ibm.piu.local` |
+| `mqweb_backend_tls_name` | `mq-backend.example.invalid` |
+| `nginx_public_fqdn` | `mq.example.invalid` |
 | `mqweb_port` | `9443` |
 | `nginx_https_port` | `443` |
 | `mq_install_path` | `/opt/mqm` |
@@ -186,7 +187,7 @@ The required Boolean and fixed-policy values above are safety constraints, not c
 
 ### 3.3 Deployment configuration
 
-Private file: `/home/dev/ibm-mq-private/deployment.yml`.
+Private file: `/home/operator/ibm-mq-private/deployment.yml`.
 
 The repository's `deployment.example.yml` defines these keys:
 
@@ -194,7 +195,7 @@ The repository's `deployment.example.yml` defines these keys:
 |---|---|
 | `release_authorize_clean_install` | Explicit authorization for a clean install on fresh targets |
 | `mq_license_accept` | IBM MQ license acceptance |
-| `mq_environment` | Environment label; `lab` in the reference environment |
+| `mq_environment` | Environment label; `lab` in the example environment |
 | `mq_media_path` | IBM MQ installation archive on the Controller |
 | `mq_media_sha256` | SHA-256 digest of the approved local archive |
 | `ubuntu_mq_deb_dir` | Offline MQ dependency bundle directory |
@@ -203,7 +204,7 @@ The repository's `deployment.example.yml` defines these keys:
 | `release_security_inputs` | Path to `security-inputs.yml` |
 | `release_vault_file` | Path to the encrypted Vault file |
 | `release_lab_ca` | Explicit approval to use the lab CA |
-| `release_lab_queue` | Test queue name; `LAB.TEST` in the reference environment |
+| `release_lab_queue` | Test queue name; `LAB.TEST` in the example environment |
 | `release_app_oam_approved` | Approval of the application OAM policy |
 | `release_remote_console_oam_approved` | Approval of the documented remote-console OAM policy |
 
@@ -213,13 +214,13 @@ Reference values and paths:
 release_authorize_clean_install: true
 mq_license_accept: true
 mq_environment: lab
-mq_media_path: /home/dev/ibm-mq-private/media/10.0.0.5-IBM-MQ-Advanced-for-Developers-UbuntuLinuxX64.tar.gz
-mq_media_sha256: 0ea5d9ef9fc8eb39a7ee48e3ca4ba012064779c4d7d40c0f63ca4e1a276ee4f6
-ubuntu_mq_deb_dir: /home/dev/ibm-mq-private/media/mq-ubuntu-debs
-ubuntu_nginx_deb_dir: /home/dev/ibm-mq-private/media/nginx-ubuntu-debs
-release_state_dir: /home/dev/ibm-mq-private/state/<NEW-UNIQUE-STATE-DIRECTORY>
-release_security_inputs: /home/dev/ibm-mq-private/security/security-inputs.yml
-release_vault_file: /home/dev/ibm-mq-private/security/mqweb.vault.yml
+mq_media_path: /home/operator/ibm-mq-private/media/10.0.0.5-IBM-MQ-Advanced-for-Developers-UbuntuLinuxX64.tar.gz
+mq_media_sha256: REPLACE_WITH_APPROVED_SHA256
+ubuntu_mq_deb_dir: /home/operator/ibm-mq-private/media/mq-ubuntu-debs
+ubuntu_nginx_deb_dir: /home/operator/ibm-mq-private/media/nginx-ubuntu-debs
+release_state_dir: /home/operator/ibm-mq-private/state/<NEW-UNIQUE-STATE-DIRECTORY>
+release_security_inputs: /home/operator/ibm-mq-private/security/security-inputs.yml
+release_vault_file: /home/operator/ibm-mq-private/security/mqweb.vault.yml
 release_lab_ca: true
 release_lab_queue: LAB.TEST
 release_app_oam_approved: true
@@ -274,11 +275,11 @@ Do not put passwords in `deployment.yml` or `security-inputs.yml`. Never paste V
 
 ## 4. Bootstrap the Controller: OS packages, Python, Ansible, and repository
 
-This section starts from a fresh Ubuntu 24.04 LTS Controller. Run OS package commands as `root`; run Git, Python, Ansible, and project commands as the dedicated `dev` user. The Ansible virtual environment belongs on the Controller only. Do not expect `/home/dev/.venvs/ibm-mq-ansible` to exist on the MQ nodes.
+This section starts from a fresh Ubuntu 24.04 LTS Controller. Run OS package commands as `root`; run Git, Python, Ansible, and project commands as the dedicated `operator` user. The Ansible virtual environment belongs on the Controller only. Do not expect `/home/operator/.venvs/ibm-mq-ansible` to exist on the MQ nodes.
 
 ### 4.1 Install Controller OS prerequisites
 
-Log in to `ansible-test-ibm` as an administrator and become root:
+Log in to `controller-example` as an administrator and become root:
 
 ```bash
 sudo -i
@@ -326,14 +327,14 @@ python3 --version
 
 ### 4.2 Configure the package proxy when required
 
-The reference lab used the HTTP proxy `192.168.101.100:3128`. Use this only when that proxy is reachable from the Controller. Replace it for another network. These settings are session-local and do not permanently alter APT configuration:
+The following documentation-only proxy address illustrates the syntax. Replace it with an approved private proxy address or omit the proxy configuration. These settings are session-local and do not permanently alter APT configuration:
 
 ```bash
-export http_proxy=http://192.168.101.100:3128
-export https_proxy=http://192.168.101.100:3128
+export http_proxy=http://198.51.100.10:3128
+export https_proxy=http://198.51.100.10:3128
 export HTTP_PROXY="$http_proxy"
 export HTTPS_PROXY="$https_proxy"
-export no_proxy=localhost,127.0.0.1,192.168.52.0/24
+export no_proxy=localhost,127.0.0.1,192.0.2.0/24
 export NO_PROXY="$no_proxy"
 ```
 
@@ -341,34 +342,34 @@ If APT itself must use this proxy, create an APT proxy file:
 
 ```bash
 cat >/etc/apt/apt.conf.d/80fourvm-proxy <<'EOF'
-Acquire::http::Proxy "http://192.168.101.100:3128";
-Acquire::https::Proxy "http://192.168.101.100:3128";
+Acquire::http::Proxy "http://198.51.100.10:3128";
+Acquire::https::Proxy "http://198.51.100.10:3128";
 EOF
 apt-get update
 ```
 
 For a network without a proxy, omit this section. Remove `/etc/apt/apt.conf.d/80fourvm-proxy` when it is no longer appropriate.
 
-### 4.3 Create or verify the `dev` account and directories
+### 4.3 Create or verify the `operator` account and directories
 
-The reference Controller already has a `dev` account. On a new Controller, create it only if it does not exist, then create the required directories:
+The example assumes an `operator` account. On a new Controller, create it only if it does not exist, then create the required directories:
 
 ```bash
-if ! id dev >/dev/null 2>&1; then
-  useradd --create-home --shell /bin/bash dev
+if ! id operator >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash operator
 fi
 
-install -d -o dev -g dev -m 0755 /home/dev
-install -d -o dev -g dev -m 0700 /home/dev/.ssh
-install -d -o dev -g dev -m 0700 /home/dev/.venvs
-install -d -o dev -g dev -m 0700 /home/dev/ibm-mq-private
+install -d -o operator -g operator -m 0755 /home/operator
+install -d -o operator -g operator -m 0700 /home/operator/.ssh
+install -d -o operator -g operator -m 0700 /home/operator/.venvs
+install -d -o operator -g operator -m 0700 /home/operator/ibm-mq-private
 ```
 
-Set an approved login password for `dev` through your normal account-management process if password-based SSH or `sudo` is used. Do not put that password in this runbook or in Inventory.
+Set an approved login password for `operator` through your normal account-management process if password-based SSH or `sudo` is used. Do not put that password in this runbook or in Inventory.
 
 ### 4.4 Clone the project source
 
-Run Git as `dev`. The reference repository is:
+Run Git as `operator`. The reference repository is:
 
 ```text
 https://github.com/mahdi12z/ibm-mq-native-ha-ansible.git
@@ -377,11 +378,11 @@ https://github.com/mahdi12z/ibm-mq-native-ha-ansible.git
 Clone it only if the destination does not already exist:
 
 ```bash
-PROJECT=/home/dev/ibm-mq-native-ha-ansible
+PROJECT=/home/operator/ibm-mq-native-ha-ansible
 
 if [ ! -d "$PROJECT/.git" ]; then
-  runuser -u dev -- env \
-    HOME=/home/dev \
+  runuser -u operator -- env \
+    HOME=/home/operator \
     http_proxy="${http_proxy:-}" \
     https_proxy="${https_proxy:-}" \
     HTTP_PROXY="${HTTP_PROXY:-}" \
@@ -391,46 +392,46 @@ if [ ! -d "$PROJECT/.git" ]; then
     "$PROJECT"
 fi
 
-runuser -u dev -- git -C "$PROJECT" status --short
-runuser -u dev -- git -C "$PROJECT" log -1 --oneline
+runuser -u operator -- git -C "$PROJECT" status --short
+runuser -u operator -- git -C "$PROJECT" log -1 --oneline
 ```
 
 Use the reviewed release tag or commit approved for the deployment. The reference project release was `1.0.0-rc.2`; do not blindly reset a repository that contains local changes. If the release tag exists in the remote repository, fetch tags and check it out explicitly:
 
 ```bash
-runuser -u dev -- env \
-  HOME=/home/dev \
+runuser -u operator -- env \
+  HOME=/home/operator \
   http_proxy="${http_proxy:-}" \
   https_proxy="${https_proxy:-}" \
   HTTP_PROXY="${HTTP_PROXY:-}" \
   HTTPS_PROXY="${HTTPS_PROXY:-}" \
   git -C "$PROJECT" fetch --tags
-runuser -u dev -- git -C "$PROJECT" tag --list '1.0.0-rc.2'
+runuser -u operator -- git -C "$PROJECT" tag --list '1.0.0-rc.2'
 # Only if the approved tag is listed:
-# runuser -u dev -- git -C "$PROJECT" checkout --detach 1.0.0-rc.2
+# runuser -u operator -- git -C "$PROJECT" checkout --detach 1.0.0-rc.2
 ```
 
 Review local modifications before updating a previously cloned repository. Never use `git reset --hard` as a routine update command.
 
 ### 4.5 Create the Python virtual environment and install Ansible
 
-The reference environment used Python `3.12.3` and Ansible Core `2.21.7`. Create the virtual environment as `dev` and install the pinned Ansible Core version plus the Python YAML library required by the project's scripts:
+The example environment used Python `3.12.3` and Ansible Core `2.21.7`. Create the virtual environment as `operator` and install the pinned Ansible Core version plus the Python YAML library required by the project's scripts:
 
 ```bash
-VENV=/home/dev/.venvs/ibm-mq-ansible
-PROJECT=/home/dev/ibm-mq-native-ha-ansible
+VENV=/home/operator/.venvs/ibm-mq-ansible
+PROJECT=/home/operator/ibm-mq-native-ha-ansible
 
-runuser -u dev -- python3 -m venv "$VENV"
-runuser -u dev -- env \
-  HOME=/home/dev \
+runuser -u operator -- python3 -m venv "$VENV"
+runuser -u operator -- env \
+  HOME=/home/operator \
   http_proxy="${http_proxy:-}" \
   https_proxy="${https_proxy:-}" \
   HTTP_PROXY="${HTTP_PROXY:-}" \
   HTTPS_PROXY="${HTTPS_PROXY:-}" \
   "$VENV/bin/python" -m pip install --upgrade pip setuptools wheel
 
-runuser -u dev -- env \
-  HOME=/home/dev \
+runuser -u operator -- env \
+  HOME=/home/operator \
   http_proxy="${http_proxy:-}" \
   https_proxy="${https_proxy:-}" \
   HTTP_PROXY="${HTTP_PROXY:-}" \
@@ -443,9 +444,9 @@ runuser -u dev -- env \
 When the Controller has no direct Internet access but a prepared wheelhouse is available, install from it instead of contacting PyPI:
 
 ```bash
-WHEELHOUSE=/home/dev/ibm-mq-wheelhouse
+WHEELHOUSE=/home/operator/ibm-mq-wheelhouse
 
-runuser -u dev -- "$VENV/bin/python" -m pip install \
+runuser -u operator -- "$VENV/bin/python" -m pip install \
   --no-index \
   --find-links "$WHEELHOUSE" \
   'ansible-core==2.21.7' \
@@ -456,14 +457,14 @@ The wheelhouse must contain the requested wheels and their transitive dependenci
 
 ### 4.6 Install the Ansible collections declared by the project
 
-`requirements.yml` is the project's Ansible Galaxy dependency manifest. Install its declared collections into the `dev` account's Ansible collection directory:
+`requirements.yml` is the project's Ansible Galaxy dependency manifest. Install its declared collections into the `operator` account's Ansible collection directory:
 
 ```bash
-VENV=/home/dev/.venvs/ibm-mq-ansible
-PROJECT=/home/dev/ibm-mq-native-ha-ansible
+VENV=/home/operator/.venvs/ibm-mq-ansible
+PROJECT=/home/operator/ibm-mq-native-ha-ansible
 
-runuser -u dev -- env \
-  HOME=/home/dev \
+runuser -u operator -- env \
+  HOME=/home/operator \
   PATH="$VENV/bin:/usr/bin:/bin" \
   http_proxy="${http_proxy:-}" \
   https_proxy="${https_proxy:-}" \
@@ -476,96 +477,96 @@ runuser -u dev -- env \
 When using the reference proxy, export the proxy variables in the same shell before running `ansible-galaxy`. Verify Ansible and the installed collections:
 
 ```bash
-runuser -u dev -- "$VENV/bin/ansible-playbook" --version
-runuser -u dev -- "$VENV/bin/ansible-galaxy" collection list
+runuser -u operator -- "$VENV/bin/ansible-playbook" --version
+runuser -u operator -- "$VENV/bin/ansible-galaxy" collection list
 ```
 
 Do not install Ansible with Ubuntu's `apt install ansible` on top of this virtual environment. The project runner is expected to use the pinned virtualenv executable through `PATH`.
 
 ### 4.7 Create an execution wrapper when operating from a root shell
 
-The project must run as `dev`, because the repository, virtualenv, private configuration, Vault, and PKI state are owned by that account. If the current terminal is root, define this helper once in that shell:
+The project must run as `operator`, because the repository, virtualenv, private configuration, Vault, and PKI state are owned by that account. If the current terminal is root, define this helper once in that shell:
 
 ```bash
-VENV=/home/dev/.venvs/ibm-mq-ansible
-PROJECT=/home/dev/ibm-mq-native-ha-ansible
-PRIVATE=/home/dev/ibm-mq-private
+VENV=/home/operator/.venvs/ibm-mq-ansible
+PROJECT=/home/operator/ibm-mq-native-ha-ansible
+PRIVATE=/home/operator/ibm-mq-private
 
-if [ "$(id -un)" = dev ]; then
-  as_dev() { "$@"; }
+if [ "$(id -un)" = operator ]; then
+  as_operator() { "$@"; }
 else
-  as_dev() {
-    runuser -u dev -- env \
-      HOME=/home/dev \
+  as_operator() {
+    runuser -u operator -- env \
+      HOME=/home/operator \
       PATH="$VENV/bin:/usr/bin:/bin" \
       "$@"
   }
 fi
 ```
 
-Use `as_dev` for every subsequent project, Python, Git, and Ansible command. If you open a new terminal, define this helper again. When logged in directly as `dev`, activate the environment first:
+Use `as_operator` for every subsequent project, Python, Git, and Ansible command. If you open a new terminal, define this helper again. When logged in directly as `operator`, activate the environment first:
 
 ```bash
-source /home/dev/.venvs/ibm-mq-ansible/bin/activate
+source /home/operator/.venvs/ibm-mq-ansible/bin/activate
 ```
 
 ### 4.8 Configure SSH access to the four targets
 
-The Controller uses SSH user `dev` in the reference environment. Generate a key only if one does not already exist:
+The Controller uses SSH user `operator` in the example environment. Generate a key only if one does not already exist:
 
 ```bash
-install -d -o dev -g dev -m 0700 /home/dev/.ssh
-if [ ! -s /home/dev/.ssh/id_ed25519 ]; then
-  runuser -u dev -- ssh-keygen \
+install -d -o operator -g operator -m 0700 /home/operator/.ssh
+if [ ! -s /home/operator/.ssh/id_ed25519 ]; then
+  runuser -u operator -- ssh-keygen \
     -t ed25519 \
-    -f /home/dev/.ssh/id_ed25519 \
-    -C 'ansible-test-ibm'
+    -f /home/operator/.ssh/id_ed25519 \
+    -C 'controller-example'
 fi
 ```
 
 Set a passphrase when prompted and use an approved SSH agent workflow where needed. If the deployment environment requires an unencrypted automation key, treat that as a separately approved credential exception and restrict the key file to mode `0600`.
 
 ```bash
-chmod 0700 /home/dev/.ssh
-chmod 0600 /home/dev/.ssh/id_ed25519
-chmod 0644 /home/dev/.ssh/id_ed25519.pub
+chmod 0700 /home/operator/.ssh
+chmod 0600 /home/operator/.ssh/id_ed25519
+chmod 0644 /home/operator/.ssh/id_ed25519.pub
 ```
 
 Independently verify each target's SSH host-key fingerprint through a trusted channel before adding it to `known_hosts`. The following only collects candidate host keys; it does not authenticate their identity. Compare the fingerprints with a trusted source before appending them:
 
 ```bash
-install -d -o dev -g dev -m 0700 /home/dev/.ssh
-for host in 192.168.52.19 192.168.52.20 192.168.52.21 192.168.52.22; do
-  runuser -u dev -- ssh-keyscan -H "$host" >> /home/dev/.ssh/known_hosts.candidate 2>/dev/null
+install -d -o operator -g operator -m 0700 /home/operator/.ssh
+for host in 192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4; do
+  runuser -u operator -- ssh-keyscan -H "$host" >> /home/operator/.ssh/known_hosts.candidate 2>/dev/null
 done
-runuser -u dev -- ssh-keygen -lf /home/dev/.ssh/known_hosts.candidate
+runuser -u operator -- ssh-keygen -lf /home/operator/.ssh/known_hosts.candidate
 ```
 
 After the fingerprints are independently verified, add the candidate entries:
 
 ```bash
-cat /home/dev/.ssh/known_hosts.candidate >> /home/dev/.ssh/known_hosts
-chown dev:dev /home/dev/.ssh/known_hosts
-chmod 0600 /home/dev/.ssh/known_hosts
-rm -f /home/dev/.ssh/known_hosts.candidate
+cat /home/operator/.ssh/known_hosts.candidate >> /home/operator/.ssh/known_hosts
+chown operator:operator /home/operator/.ssh/known_hosts
+chmod 0600 /home/operator/.ssh/known_hosts
+rm -f /home/operator/.ssh/known_hosts.candidate
 ```
 
 Do not disable host-key checking. Then install the Controller's public key on the four targets (the command prompts for the target user's password if necessary):
 
 ```bash
 for host in \
-  192.168.52.19 \
-  192.168.52.20 \
-  192.168.52.21 \
-  192.168.52.22
+  192.0.2.1 \
+  192.0.2.2 \
+  192.0.2.3 \
+  192.0.2.4
 do
-  runuser -u dev -- ssh-copy-id \
-    -i /home/dev/.ssh/id_ed25519.pub \
-    "dev@$host"
+  runuser -u operator -- ssh-copy-id \
+    -i /home/operator/.ssh/id_ed25519.pub \
+    "operator@$host"
 done
 ```
 
-Confirm that `dev` can become root using the approved sudo policy on every target. Do not enable root SSH login for this deployment.
+Confirm that `operator` can become root using the approved sudo policy on every target. Do not enable root SSH login for this deployment.
 
 ### 4.9 Configure name resolution on all five VMs
 
@@ -573,21 +574,21 @@ The current project does not configure `/etc/hosts`. On **each of the four targe
 
 ```bash
 cat >>/etc/hosts <<'EOF'
-192.168.52.22 mq.ibm.piu.local mq
-192.168.52.19 mqweb.ibm.piu.local
-192.168.52.20 mqweb.ibm.piu.local
-192.168.52.21 mqweb.ibm.piu.local
+192.0.2.4 mq.example.invalid mq
+192.0.2.1 mq-backend.example.invalid
+192.0.2.2 mq-backend.example.invalid
+192.0.2.3 mq-backend.example.invalid
 EOF
 ```
 
 Avoid appending duplicate entries when re-running this on an existing VM. Verify on each relevant host:
 
 ```bash
-getent ahostsv4 mq.ibm.piu.local
-getent ahostsv4 mqweb.ibm.piu.local
+getent ahostsv4 mq.example.invalid
+getent ahostsv4 mq-backend.example.invalid
 ```
 
-The frontend name must resolve to `192.168.52.22`. The backend name must resolve to all three MQ node addresses in the reference hosts-file configuration. NGINX connects to the individual MQ inventory addresses and validates the common TLS SNI/SAN name.
+The frontend name must resolve to `192.0.2.4`. The backend name must resolve to all three MQ node addresses in the reference hosts-file configuration. NGINX connects to the individual MQ inventory addresses and validates the common TLS SNI/SAN name.
 
 ### 4.10 Create the private environment for a new deployment
 
@@ -596,26 +597,26 @@ Keep all environment-specific inputs outside Git. For a new environment, create 
 ```bash
 set -euo pipefail
 
-PRIVATE=/home/dev/ibm-mq-private
-ENV_DIR=/home/dev/ibm-mq-private/environments/fourvm-lab-02
+PRIVATE=/home/operator/ibm-mq-private
+ENV_DIR=/home/operator/ibm-mq-private/environments/example-environment
 
 if [ -e "$ENV_DIR" ]; then
   echo "STOP: environment directory already exists: $ENV_DIR" >&2
   exit 1
 fi
 
-install -d -o dev -g dev -m 0700 \
+install -d -o operator -g operator -m 0700 \
   "$ENV_DIR" \
   "$ENV_DIR/security" \
   "$ENV_DIR/state"
 
 cp -a "$PRIVATE/inventory" "$ENV_DIR/inventory"
-install -o dev -g dev -m 0600 "$PRIVATE/deployment.yml" "$ENV_DIR/deployment.yml"
-install -o dev -g dev -m 0600 \
+install -o operator -g operator -m 0600 "$PRIVATE/deployment.yml" "$ENV_DIR/deployment.yml"
+install -o operator -g operator -m 0600 \
   "$PRIVATE/security/security-inputs.yml" \
   "$ENV_DIR/security/security-inputs.yml"
 
-chown -R dev:dev "$ENV_DIR"
+chown -R operator:operator "$ENV_DIR"
 chmod 0700 "$ENV_DIR" "$ENV_DIR/security" "$ENV_DIR/state"
 chmod 0600 "$ENV_DIR/deployment.yml" "$ENV_DIR/security/security-inputs.yml"
 ```
@@ -638,32 +639,32 @@ export CFG="$ENV_DIR/deployment.yml"
 Edit the copied configuration files with the actual deployment values:
 
 ```bash
-runuser -u dev -- vi "$INV/hosts.yml"
-runuser -u dev -- vi "$INV/group_vars/all/site.yml"
-runuser -u dev -- vi "$CFG"
-runuser -u dev -- vi "$ENV_DIR/security/security-inputs.yml"
+runuser -u operator -- vi "$INV/hosts.yml"
+runuser -u operator -- vi "$INV/group_vars/all/site.yml"
+runuser -u operator -- vi "$CFG"
+runuser -u operator -- vi "$ENV_DIR/security/security-inputs.yml"
 ```
 
 Use the variable tables in Section 3. The four inventory aliases must match the targets' OS hostnames. Update `ansible_host`, `replication_address`, `nginx_public_fqdn`, `mqweb_backend_tls_name`, MQ ports, queue-manager values, MQ version, media paths, digests, dependency-bundle paths, and security identities for the actual environment. Keep all required TLS and storage policy flags enabled. The three queue-manager log-sizing values must be copied from an approved tested configuration or explicitly sized and reviewed; they are not safe to guess. Do not leave placeholders in YAML.
 
-For the exact reference environment, use the IPs and domains in Section 1. The reference `site.yml` also contained `QM01`, replication port `9501`, listener port `14101`, Web port `9443`, frontend HTTPS port `443`, MQ version `10.0.0.5`, `independent_local` storage, and `direct_ccdt` routing.
+For the exact example environment, use the IPs and domains in Section 1. The reference `site.yml` also contained `QM01`, replication port `9501`, listener port `14101`, Web port `9443`, frontend HTTPS port `443`, MQ version `10.0.0.5`, `independent_local` storage, and `direct_ccdt` routing.
 
 ### 4.11 Prepare and verify IBM MQ media and offline dependency bundles
 
 The Controller holds the IBM MQ archive and the two Ubuntu 24.04 amd64 dependency bundles. The reference paths were:
 
 ```bash
-MQ_ARCHIVE=/home/dev/ibm-mq-private/media/10.0.0.5-IBM-MQ-Advanced-for-Developers-UbuntuLinuxX64.tar.gz
-MQ_DEBS=/home/dev/ibm-mq-private/media/mq-ubuntu-debs
-NGINX_DEBS=/home/dev/ibm-mq-private/media/nginx-ubuntu-debs
-UNPACK_DIR=/home/dev/ibm-mq-private/media/unpacked-10.0.0.5
+MQ_ARCHIVE=/home/operator/ibm-mq-private/media/10.0.0.5-IBM-MQ-Advanced-for-Developers-UbuntuLinuxX64.tar.gz
+MQ_DEBS=/home/operator/ibm-mq-private/media/mq-ubuntu-debs
+NGINX_DEBS=/home/operator/ibm-mq-private/media/nginx-ubuntu-debs
+UNPACK_DIR=/home/operator/ibm-mq-private/media/unpacked-10.0.0.5
 ```
 
 Verify the reference archive digest and bundle manifests:
 
 ```bash
 printf '%s  %s\n' \
-  '0ea5d9ef9fc8eb39a7ee48e3ca4ba012064779c4d7d40c0f63ca4e1a276ee4f6' \
+  'REPLACE_WITH_APPROVED_SHA256' \
   "$MQ_ARCHIVE" | sha256sum --check
 
 (
@@ -679,7 +680,7 @@ printf '%s  %s\n' \
 If the archive needs to be unpacked for inspection, use:
 
 ```bash
-install -d -o dev -g dev -m 0700 "$UNPACK_DIR"
+install -d -o operator -g operator -m 0700 "$UNPACK_DIR"
 tar -xzf "$MQ_ARCHIVE" -C "$UNPACK_DIR"
 find "$UNPACK_DIR" -type f -name '*.deb' -printf '%p\n' | sort
 ```
@@ -703,10 +704,10 @@ sed -n '1,300p' "$PROJECT/docs/AIRGAP.md"
 
 ### 4.12 Test SSH and Ansible connectivity
 
-After creating the private inventory, test SSH and privilege escalation. Use the `as_dev` helper defined in Section 4.7:
+After creating the private inventory, test SSH and privilege escalation. Use the `as_operator` helper defined in Section 4.7:
 
 ```bash
-as_dev ansible \
+as_operator ansible \
   -i "$INV/hosts.yml" \
   all \
   -m ping \
@@ -720,25 +721,25 @@ When SSH keys are installed and working, omit `--ask-pass` but retain `--ask-bec
 ### 4.13 Validate the Controller installation
 
 ```bash
-as_dev "$PROJECT/bin/run" validate "$INV"
+as_operator "$PROJECT/bin/run" validate "$INV"
 ```
 
 `validate` performs local source, manifest, unit-test, and Ansible syntax checks without contacting targets. `controller-check` is a separate recovery/restore check, not a required first-install step. Use it only when restoring a saved Controller state and PKI material:
 
 ```bash
-as_dev "$PROJECT/bin/run" controller-check "$INV" "$CFG"
+as_operator "$PROJECT/bin/run" controller-check "$INV" "$CFG"
 ```
 
 For a brand-new environment, `bin/prepare.py check` is run automatically by the normal `deploy` command after the security plan and Vault have been created.
 
 ## 5. Generate and validate the security plan and Vault
 
-For a new environment, create a new security plan and a new Vault. Do not reuse credentials or CA private keys from a previous independent installation. Use the new environment's paths from Section 4.10 and run Python as `dev` through `as_dev` when operating from a root shell.
+For a new environment, create a new security plan and a new Vault. Do not reuse credentials or CA private keys from a previous independent installation. Use the new environment's paths from Section 4.10 and run Python as `operator` through `as_operator` when operating from a root shell.
 
 ```bash
-as_dev python "$PROJECT/bin/check_contract.py" "$INV"
-as_dev python "$PROJECT/bin/security_plan.py" "$INV" "$ENV_DIR/security/security-inputs.yml"
-as_dev python "$PROJECT/bin/init-vault.py" \
+as_operator python "$PROJECT/bin/check_contract.py" "$INV"
+as_operator python "$PROJECT/bin/security_plan.py" "$INV" "$ENV_DIR/security/security-inputs.yml"
+as_operator python "$PROJECT/bin/init-vault.py" \
   "$INV" \
   "$ENV_DIR/security/security-inputs.yml" \
   "$ENV_DIR/security/mqweb.vault.yml"
@@ -747,8 +748,8 @@ as_dev python "$PROJECT/bin/init-vault.py" \
 Check file permissions and verify that the Vault can be decrypted without displaying its content:
 
 ```bash
-as_dev stat -c '%a %U %n' "$ENV_DIR/security/mqweb.vault.yml"
-as_dev ansible-vault view --ask-vault-pass "$ENV_DIR/security/mqweb.vault.yml" >/dev/null
+as_operator stat -c '%a %U %n' "$ENV_DIR/security/mqweb.vault.yml"
+as_operator ansible-vault view --ask-vault-pass "$ENV_DIR/security/mqweb.vault.yml" >/dev/null
 ```
 
 Use a new, strong Vault passphrase stored in an approved password manager. `init-vault.py` refuses to overwrite an existing Vault. Keep the Vault file restricted and outside Git.
@@ -772,8 +773,8 @@ Before deployment, verify all of the following:
 Check name resolution:
 
 ```bash
-getent ahostsv4 mq.ibm.piu.local
-getent ahostsv4 mqweb.ibm.piu.local
+getent ahostsv4 mq.example.invalid
+getent ahostsv4 mq-backend.example.invalid
 ```
 
 The backend TLS name may be shared across the MQ nodes. NGINX targets the individual inventory addresses while validating the common backend TLS SNI/SAN.
@@ -782,12 +783,12 @@ The backend TLS name may be shared across the MQ nodes. NGINX targets the indivi
 
 ## 7. Validate, audit, and deploy
 
-Run these commands on the Controller, from the repository root, as `dev` with the virtual environment active.
+Run these commands on the Controller, from the repository root, as `operator` with the virtual environment active.
 
 ### 7.1 Local validation
 
 ```bash
-as_dev "$PROJECT/bin/run" validate "$INV"
+as_operator "$PROJECT/bin/run" validate "$INV"
 ```
 
 This checks the repository manifest, scans source, runs local tests, and performs Ansible syntax checks. It does not contact target hosts.
@@ -795,7 +796,7 @@ This checks the repository manifest, scans source, runs local tests, and perform
 ### 7.2 Target audit
 
 ```bash
-as_dev "$PROJECT/bin/run" audit "$INV" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" audit "$INV" --ask-pass --ask-become-pass
 ```
 
 The audit is intended to inspect the current target state without making configuration changes. Review every host's output. A zero exit code alone is not proof that every host is clean. For a clean deployment, confirm the clean-state result for all four targets.
@@ -803,7 +804,7 @@ The audit is intended to inspect the current target state without making configu
 ### 7.3 Deploy
 
 ```bash
-as_dev "$PROJECT/bin/run" deploy "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" deploy "$INV" "$CFG" --ask-pass --ask-become-pass
 ```
 
 The runner performs the following internally:
@@ -828,9 +829,9 @@ If a stage fails, do not blindly rerun a clean deployment. Preserve the private 
 After a successful deployment:
 
 ```bash
-as_dev "$PROJECT/bin/run" verify "$INV" --ask-pass --ask-become-pass
-as_dev "$PROJECT/bin/run" web "$INV" "$CFG" --ask-pass --ask-become-pass
-as_dev "$PROJECT/bin/run" security "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" verify "$INV" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" web "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" security "$INV" "$CFG" --ask-pass --ask-become-pass
 ```
 
 | Command | Purpose |
@@ -846,7 +847,7 @@ The reference successful deployment reported one Active member and two Replicas,
 Reference URL:
 
 ```text
-https://mq.ibm.piu.local/ibmmq/console/
+https://mq.example.invalid/ibmmq/console/
 ```
 
 Retrieve the account credentials through the approved private Vault process. The reference roles were `mqadmin` / `MQWebAdmin`, `mqreadonly` / `MQWebAdminRO`, and `mqwebuser` / `MQWebUser`.
@@ -855,12 +856,12 @@ Retrieve the account credentials through the approved private Vault process. The
 
 The reference client route is direct through the CCDT to the three MQ listeners on port `14101`. MQ client traffic does not pass through NGINX.
 
-The reference client material was held under `/home/dev/mqapp01-client`. A client test uses:
+The reference client material was held under `/home/operator/mqapp01-client`. A client test uses:
 
 ```bash
 source /opt/mqm/bin/setmqenv -s
-export MQCCDTURL=file:///home/dev/mqapp01-client/ccdt.json
-export MQSSLKEYR=/home/dev/mqapp01-client/keystore
+export MQCCDTURL=file:///home/operator/mqapp01-client/ccdt.json
+export MQSSLKEYR=/home/operator/mqapp01-client/keystore
 export MQCERTLABL=mqapp01
 
 /opt/mqm/samp/bin/amqsputc LAB.TEST QM01
@@ -885,10 +886,10 @@ Recovery commands are not substitutes for a clean deployment and must only be us
 Command forms:
 
 ```bash
-as_dev "$PROJECT/bin/run" resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass
-as_dev "$PROJECT/bin/run" resume-web "$INV" "$CFG" --ask-pass --ask-become-pass
-as_dev "$PROJECT/bin/run" resume-oam "$INV" "$CFG" --ask-pass --ask-become-pass
-as_dev "$PROJECT/bin/run" resume-nginx "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" resume-web "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" resume-oam "$INV" "$CFG" --ask-pass --ask-become-pass
+as_operator "$PROJECT/bin/run" resume-nginx "$INV" "$CFG" --ask-pass --ask-become-pass
 ```
 
 Use only the command matching the actual checkpoint. Preserve the original state and Vault for that deployment. Full checkpoint conditions are documented in `docs/INSTALLATION.md` and `docs/TROUBLESHOOTING.md`.
@@ -906,7 +907,7 @@ The task's `when: release_resume_tls` condition did not prevent the problem. Ans
 ### Exact file and location
 
 ```text
-Repository: /home/dev/ibm-mq-native-ha-ansible
+Repository: /home/operator/ibm-mq-native-ha-ansible
 File:       audit.yml
 Location:   repository root, CMS validation task (line number may shift)
 ```
@@ -932,9 +933,9 @@ This is the correction that allowed the fresh deployment audit to pass. The file
 Inspect the change:
 
 ```bash
-as_dev git -C "$PROJECT" status --short
-as_dev git -C "$PROJECT" diff -- audit.yml SHA256SUMS
-as_dev git -C "$PROJECT" diff --check
+as_operator git -C "$PROJECT" status --short
+as_operator git -C "$PROJECT" diff -- audit.yml SHA256SUMS
+as_operator git -C "$PROJECT" diff --check
 ```
 
 After applying the loop fix, calculate the new digest:
@@ -970,21 +971,21 @@ print('Updated SHA256SUMS entry for audit.yml')
 PY
 
 sha256sum --check SHA256SUMS
-as_dev "$PROJECT/bin/run" validate "$INV"
+as_operator "$PROJECT/bin/run" validate "$INV"
 ```
 
 Once validation passes, stage and commit the source file and its manifest entry:
 
 ```bash
-as_dev git -C "$PROJECT" add audit.yml SHA256SUMS
-as_dev git -C "$PROJECT" commit -m "Fix audit TLS resume loop on clean deployment"
+as_operator git -C "$PROJECT" add audit.yml SHA256SUMS
+as_operator git -C "$PROJECT" commit -m "Fix audit TLS resume loop on clean deployment"
 ```
 
 Do not stage private environment files, Vault, generated PKI state, or credentials.
 
 ### Commit the expanded English installation runbook
 
-Place the delivered English runbook into the repository as `docs/INSTALLATION.md` using your normal file-transfer or download workflow. The following commands assume that replacement is complete and you are at the repository root. If operating from a root shell, use `as_dev` for Git operations so the repository remains owned and managed by `dev`.
+Place the delivered English runbook into the repository as `docs/INSTALLATION.md` using your normal file-transfer or download workflow. The following commands assume that replacement is complete and you are at the repository root. If operating from a root shell, use `as_operator` for Git operations so the repository remains owned and managed by `operator`.
 
 If the checksum manifest already tracks `docs/INSTALLATION.md`, update that entry after copying the document. The following command updates only that existing entry and leaves the rest of the manifest untouched:
 
@@ -1014,16 +1015,16 @@ else:
 PY
 
 sha256sum --check SHA256SUMS
-as_dev "$PROJECT/bin/run" validate "$INV"
-as_dev git -C "$PROJECT" diff --check
-as_dev git -C "$PROJECT" status --short
+as_operator "$PROJECT/bin/run" validate "$INV"
+as_operator git -C "$PROJECT" diff --check
+as_operator git -C "$PROJECT" status --short
 ```
 
 Commit the runbook together with the changed manifest, if applicable:
 
 ```bash
-as_dev git -C "$PROJECT" add docs/INSTALLATION.md SHA256SUMS
-as_dev git -C "$PROJECT" commit -m "Expand English clean deployment runbook"
+as_operator git -C "$PROJECT" add docs/INSTALLATION.md SHA256SUMS
+as_operator git -C "$PROJECT" commit -m "Expand English clean deployment runbook"
 ```
 
 Do not stage private environment files, Vault, generated PKI state, or credentials.
@@ -1049,7 +1050,7 @@ After deployment, the Web Console failed to retrieve the default definition for 
 ### Ansible source file
 
 ```text
-/home/dev/ibm-mq-native-ha-ansible/tasks/remote-oam.yml
+/home/operator/ibm-mq-native-ha-ansible/tasks/remote-oam.yml
 ```
 
 The existing `remote_oam_grants` list in this task file did not include display grants for `SYSTEM.DEFAULT.TOPIC` and `SYSTEM.BROKER.ADMIN.STREAM`. These grants need to be represented in Ansible so a future clean deployment does not require the same manual repair.
@@ -1092,7 +1093,7 @@ print('Updated SHA256SUMS entry for tasks/remote-oam.yml')
 PY
 
 sha256sum --check SHA256SUMS
-as_dev "$PROJECT/bin/run" validate "$INV"
+as_operator "$PROJECT/bin/run" validate "$INV"
 ```
 
 Only commit the OAM change after verifying the resulting authority records and confirming that the Web Console still works with the intended login roles.
