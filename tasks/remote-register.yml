@@ -1,4 +1,17 @@
 ---
+- name: Check existing remote-console CCDT
+  ansible.builtin.stat:
+    path: "{{ remote_dir }}/ccdt.json"
+    checksum_algorithm: sha256
+  register: remote_ccdt
+- name: Reject unexpected remote CCDT drift
+  ansible.builtin.assert:
+    that:
+      - not remote_ccdt.stat.exists or remote_ccdt.stat.isreg | default(false)
+      - >-
+        not remote_ccdt.stat.exists or remote_ccdt.stat.checksum ==
+        (lookup('ansible.builtin.file', release_state_dir + '/' + qm.name + '.web.ccdt.json',
+        rstrip=false, lstrip=false) | hash('sha256'))
 - name: Install remote-console CCDT on this mqweb node
   ansible.builtin.copy:
     src: "{{ release_state_dir }}/{{ qm.name }}.web.ccdt.json"

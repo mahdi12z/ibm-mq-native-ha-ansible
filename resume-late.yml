@@ -1,0 +1,82 @@
+---
+- ansible.builtin.import_playbook: controller-gate.yml
+- ansible.builtin.import_playbook: verify-ha.yml
+- name: Validate existing deployment identities before late continuation
+  hosts: mq_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+    signed_plan: "{{ lookup('ansible.builtin.file', release_state_dir + '/plan.json') | from_json }}"
+  tasks:
+  - name: Require original target identity and controller approval
+    ansible.builtin.assert:
+      that:
+      - hostvars.localhost.release_controller_approved | default(false) | bool
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_release == 'noble'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.hostname == inventory_hostname
+      - ansible_host in ansible_facts.all_ipv4_addresses
+      - replication_address in ansible_facts.all_ipv4_addresses
+  - name: Verify installed version before late continuation
+    ansible.builtin.command:
+      argv: ["{{ mq_install_path }}/bin/dspmqver", -b, -f, '2']
+    become_user: mqm
+    register: late_version
+    changed_when: false
+  - name: Require matching installed version
+    ansible.builtin.assert:
+      that: late_version.stdout | trim == mq_version
+  - name: List queue managers without changes
+    ansible.builtin.command:
+      argv: ["{{ mq_install_path }}/bin/dspmq", -o, status]
+    become_user: mqm
+    register: late_qms
+    changed_when: false
+  - name: Require only inventory queue managers
+    ansible.builtin.assert:
+      that: >-
+        (late_qms.stdout | regex_findall('QMNAME[(]([^)]*)[)]') | sort) ==
+        (mq_queue_managers | map(attribute='name') | list | sort)
+  - name: Read original QM ownership marker
+    ansible.builtin.slurp:
+      src: "{{ mq_data_root }}/qmgrs/{{ item.name }}/.fourvm-created"
+    loop: '{{ mq_queue_managers }}'
+    register: late_markers
+  - name: Require matching QM ownership and creation parameters
+    ansible.builtin.assert:
+      that: >-
+        (item.content | b64decode | from_json) == {'name': item.item.name,
+        'instance': inventory_hostname, 'log_file_pages': item.item.log_file_pages,
+        'log_primary': item.item.log_primary, 'log_secondary': item.item.log_secondary}
+    loop: '{{ late_markers.results }}'
+    loop_control:
+      label: '{{ item.item.name }}'
+  - name: Verify original JKS identity and Vault without changing stores
+    ansible.builtin.include_tasks: tasks/verify-late-jks.yml
+    loop: "{{ signed_plan.endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','JKS') | list }}"
+    loop_control:
+      loop_var: endpoint
+  - name: Verify original CMS identity without changing stores
+    ansible.builtin.include_tasks: tasks/verify-late-cms.yml
+    loop: "{{ signed_plan.endpoints | dict2items | selectattr('value.host','equalto',inventory_hostname) | selectattr('value.repository','equalto','CMS/KDB') | list }}"
+    loop_control:
+      loop_var: endpoint
+  - name: Verify protected remote encryption key matches original Vault
+    ansible.builtin.slurp:
+      src: '{{ mqweb_pki_dir }}/remote-key'
+    register: late_remote_key
+    no_log: true
+  - name: Reject changed remote encryption key
+    ansible.builtin.assert:
+      that: >-
+        (late_remote_key.content | b64decode | trim) ==
+        ((hostvars.localhost.mqweb_aes_keys[inventory_hostname] ~ ':remote-config') | hash('sha256'))
+    no_log: true
+- ansible.builtin.import_playbook: ccdt.yml
+- ansible.builtin.import_playbook: mqweb.yml
+- ansible.builtin.import_playbook: nginx.yml
+  vars:
+    release_resume_nginx: true

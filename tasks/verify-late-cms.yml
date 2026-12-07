@@ -1,0 +1,28 @@
+---
+- name: Verify installed CMS certificate matches the original signed leaf
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      tmp=$(mktemp -d)
+      trap 'rm -rf -- "$tmp"' EXIT
+      "$MQ_AKM" -cert -validate -db "$CMS_DB" -stashed -label "$CMS_LABEL" >/dev/null
+      "$MQ_AKM" -cert -extract -db "$CMS_DB" -stashed -label "$CMS_LABEL" -target "$tmp/leaf.pem" -format ascii >/dev/null
+      openssl x509 -in "$tmp/leaf.pem" -outform DER | sha256sum | cut -d ' ' -f1
+  become_user: mqm
+  environment:
+    MQ_AKM: "{{ mq_install_path }}/bin/runmqakm"
+    CMS_DB: "{{ mq_data_root }}/qmgrs/{{ endpoint.key.split('-')[1] }}/ssl/{{ 'nativeha' if endpoint.key.startswith('repl-') else 'application' }}/keystore.kdb"
+    CMS_LABEL: "{{ 'qm-replication' if endpoint.key.startswith('repl-') else 'qm-application' }}"
+  register: late_cms
+  changed_when: false
+- name: Compute controller leaf fingerprint
+  ansible.builtin.command:
+    argv: [openssl, x509, -in, "{{ release_state_dir }}/bundle/issued/{{ endpoint.key }}.crt", -fingerprint, -sha256, -noout]
+  delegate_to: localhost
+  become: false
+  register: late_cms_expected
+  changed_when: false
+- name: Reject CMS identity drift
+  ansible.builtin.assert:
+    that: late_cms.stdout | trim | lower == (late_cms_expected.stdout.split('=')[-1] | replace(':','') | trim | lower)

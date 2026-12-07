@@ -35,7 +35,7 @@ validate)
   python tests/test_portability.py
   python tests/test_nginx.py
   python tests/test_offline_recovery.py
-  for file in audit.yml site.yml verify.yml syntax-all.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  for file in audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)
@@ -58,7 +58,7 @@ deploy)
         echo 'STOP: signed state does not match a supported remote checkpoint; preserve state and inspect logs'
         exit 1
       fi;;
-    late) echo 'STOP: use verified late recovery checkpoint; preserve State'; exit 2;;
+    late) runplay resume-late.yml -e "@$cfg" -e '{"release_require_clean":true,"release_resume_late":true}' --ask-vault-pass "$@";;
     *) echo 'STOP: unsupported checkpoint'; exit 2;;
   esac;;
 resume-tls)
