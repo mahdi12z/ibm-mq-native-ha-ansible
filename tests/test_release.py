@@ -22,7 +22,8 @@ def fixture():
 class Release(unittest.TestCase):
     def test_static(self):
         for p in ROOT.rglob('*.py'): compile(p.read_text(),str(p),'exec')
-        for p in ROOT.rglob('*.yml'): yaml.safe_load(p.read_text())
+        for p in ROOT.rglob('*.yml'):
+            with self.subTest(path=str(p.relative_to(ROOT))): yaml.safe_load(p.read_text())
         subprocess.run(['bash','-n',str(ROOT/'bin/run')],check=True)
         site=(ROOT/'site.yml').read_text(); self.assertIn('import_playbook: audit.yml',site)
         self.assertLess(site.index('import_playbook: audit.yml'),site.index('Initialize new controller PKI state'))

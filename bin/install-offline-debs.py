@@ -66,7 +66,7 @@ def main(root, requested):
     apt=['apt-get','-o',f'Dir::Etc::sourcelist={root}/offline.list','-o',f'Dir::Etc::sourceparts={root}/empty',
          '-o',f'Dir::State::lists={root}/lists','-o',f'Dir::Cache::archives={root}/archives',
          '-o','Dir::Cache::pkgcache=','-o','Dir::Cache::srcpkgcache=',
-         '-o','Acquire::Retries=0','-o','APT::Get::List-Cleanup=0']
+         '-o','APT::Sandbox::User=root','-o','Acquire::Retries=0','-o','APT::Get::List-Cleanup=0']
     run(apt+['-o','APT::Update::Error-Mode=any','update'])
     flags=['--no-remove','--no-install-recommends','install',*roots]
     sim=run(apt+['-s']+flags)

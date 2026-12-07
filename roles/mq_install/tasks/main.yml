@@ -140,49 +140,13 @@
   changed_when: false
 - name: Validate primary status before changing verified installation
   ansible.builtin.assert:
-    that: mq_primary_status.stdout is search('(?m)^Primary:[ \t]+(Yes|No)[ \t]*  ansible.builtin.command:
-    argv:
-    - '{{ mq_install_path }}/bin/runmqktool'
-    - -help
-  become: true
-  become_user: mqm
-  changed_when: false
-- name: Configure mqm login file descriptor limits
-  ansible.builtin.copy:
-    dest: /etc/security/limits.d/99-mqm-fourvm.conf
-    owner: root
-    group: root
-    mode: '0644'
-    backup: true
-    content: 'mqm soft nofile {{ mq_nofile }}
-
-      mqm hard nofile {{ mq_nofile }}
-
-      '
-)
+    that: >-
+      mq_primary_status.stdout is search('(?m)^Primary:[ \t]+(Yes|No)[ \t]*$')
 - name: Make the verified installation primary if needed
   ansible.builtin.command:
     argv: ['{{ mq_install_path }}/bin/setmqinst', '-i', '-p', '{{ mq_install_path }}']
-  when: mq_primary_status.stdout is search('(?m)^Primary:[ \t]+No[ \t]*  ansible.builtin.command:
-    argv:
-    - '{{ mq_install_path }}/bin/runmqktool'
-    - -help
-  become: true
-  become_user: mqm
-  changed_when: false
-- name: Configure mqm login file descriptor limits
-  ansible.builtin.copy:
-    dest: /etc/security/limits.d/99-mqm-fourvm.conf
-    owner: root
-    group: root
-    mode: '0644'
-    backup: true
-    content: 'mqm soft nofile {{ mq_nofile }}
-
-      mqm hard nofile {{ mq_nofile }}
-
-      '
-)
+  when: >-
+    mq_primary_status.stdout is search('(?m)^Primary:[ \t]+No[ \t]*$')
 - name: Read back verified primary installation
   ansible.builtin.command:
     argv: ['{{ mq_install_path }}/bin/dspmqver']
@@ -190,26 +154,8 @@
   changed_when: false
 - name: Require primary installation before queue manager creation
   ansible.builtin.assert:
-    that: mq_primary_verify.stdout is search('(?m)^Primary:[ \t]+Yes[ \t]*  ansible.builtin.command:
-    argv:
-    - '{{ mq_install_path }}/bin/runmqktool'
-    - -help
-  become: true
-  become_user: mqm
-  changed_when: false
-- name: Configure mqm login file descriptor limits
-  ansible.builtin.copy:
-    dest: /etc/security/limits.d/99-mqm-fourvm.conf
-    owner: root
-    group: root
-    mode: '0644'
-    backup: true
-    content: 'mqm soft nofile {{ mq_nofile }}
-
-      mqm hard nofile {{ mq_nofile }}
-
-      '
-)
+    that: >-
+      mq_primary_verify.stdout is search('(?m)^Primary:[ \t]+Yes[ \t]*$')
 - name: Verify the IBM MQ Java keystore tool before queue manager creation
   ansible.builtin.command:
     argv:
