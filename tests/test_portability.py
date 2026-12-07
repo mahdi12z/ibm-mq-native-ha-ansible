@@ -1,4 +1,4 @@
-import copy,json,sys,tempfile,unittest,subprocess,re
+import copy,json,sys,tempfile,unittest,subprocess,re,ipaddress
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
@@ -35,8 +35,16 @@ class Portability(unittest.TestCase):
             with patch('register_remote.inspect',return_value=ok):self.assertEqual(verify_existing(a),0)
             with patch('register_remote.inspect',return_value=subprocess.CompletedProcess([],0,b'OTHERORDERQM-remote',b'')):self.assertEqual(verify_existing(a),5)
     def test_no_lab_literals(self):
+        documentation = tuple(ipaddress.ip_network(n) for n in ('192.0.2.0/24','198.51.100.0/24','203.0.113.0/24'))
         for folder in ('bin','roles','tasks','templates','acceptance'):
             for p in (ROOT/folder).rglob('*'):
                 if p.is_file() and '__pycache__' not in p.parts:
-                    s=p.read_text();self.assertNotRegex(s,r'192\.168\.52\.|mq\.batman\.local|/opt/ibmmq-native-ha-|/home/ali(?:/|\b)',str(p))
+                    source=p.read_text()
+                    self.assertNotRegex(source,r'\b[\w.-]+\.(?:local|lan|corp)\b|/home/[A-Za-z0-9_-]+(?:/|\b)',str(p))
+                    for literal in re.findall(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])',source):
+                        # Exact vendor release version in the archive validator is not an endpoint.
+                        if p.name=='check-media.py' and literal=='10.0.0.5':
+                            continue
+                        address=ipaddress.ip_address(literal)
+                        self.assertTrue(address.is_loopback or address.is_unspecified or any(address in net for net in documentation),str(p))
 if __name__=='__main__':unittest.main(verbosity=2)

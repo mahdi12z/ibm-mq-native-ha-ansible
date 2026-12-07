@@ -6,7 +6,7 @@ Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ node
 
 ## Quick start
 
-Read [the installation runbook](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
+Read [the step-by-step RC3 end-to-end runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
 
 ```bash
 python3.12 -m venv .venv
