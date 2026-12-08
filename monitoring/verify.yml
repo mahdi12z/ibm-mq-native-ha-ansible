@@ -4,6 +4,8 @@
   become: true
   gather_facts: false
   any_errors_fatal: true
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
   tasks:
     - name: Require all nodes
       ansible.builtin.assert:
@@ -38,7 +40,7 @@
       ansible.builtin.assert:
         that:
           - "'ROLE(Active)' in verify_ha.stdout_lines[0] or 'ROLE(Replica)' in verify_ha.stdout_lines[0]"
-          - (verify_service.stdout == 'active') == ('ROLE(Active)' in verify_ha.stdout_lines[0])
+          - (verify_service.stdout == 'active') == ('ROLE(Active)' in verify_ha.stdout_lines[0] and ('QUORUM(3/3)' in verify_ha.stdout_lines[0] or 'QUORUM(2/3)' in verify_ha.stdout_lines[0]))
     - name: Record active role
       ansible.builtin.set_fact:
         verify_active: "{{ 'ROLE(Active)' in verify_ha.stdout_lines[0] }}"

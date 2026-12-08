@@ -61,11 +61,11 @@ cp monitoring.example.yml "$MON"
 # Edit MON: set monitoring_bundle_dir.
 ansible-inventory -i "$INV" --graph
 ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --syntax-check
-python3 -m unittest discover -s tests -p test_monitoring.py -v
+bash monitoring/validate.sh
 ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --ask-pass --ask-become-pass
 ```
 
-Omit password flags if SSH keys and approved sudo are configured. Do not use --limit or --check for deployment. All three MQ nodes are mandatory. The playbook checks current healthy quorum, stages accounts/files, rechecks role and configures OAM and MONQ/MONCHL only on the current active. OAM adds missing rights; existing permissions are not revoked. Group identity is shared by name across the hosts; verify effective permissions after failover. STATMQI, STATINT, compression and CONNAUTH remain unchanged. Set monitoring_manage_oam or monitoring_enable_online false if a separate change process owns those settings. Review CHCKLOCL before rollout: required local password authentication is not supported by this passwordless configuration. If required, abort; do not weaken security policy.
+Omit password flags if SSH keys and approved sudo are configured. Do not use --limit or --check for deployment. All three MQ nodes are mandatory. The playbook checks current healthy quorum, stages accounts/files, rechecks role and configures OAM and MONQ/MONCHL only on the current active. OAM adds missing rights; existing permissions are not revoked. Group identity is shared by name across the hosts; verify effective permissions after failover. STATMQI, STATINT, compression and CONNAUTH remain unchanged. Set monitoring_manage_oam or monitoring_enable_online false if a separate change process owns those settings. The configuration helper checks the configured AUTHINFO CHCKLOCL before OAM changes. Required local password authentication is not supported by this passwordless configuration. If required, abort; do not weaken security policy.
 
 ## 3. Verification and repeated execution
 

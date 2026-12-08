@@ -19,6 +19,18 @@ def active():
         raise RuntimeError("Active role or full quorum changed; rerun monitoring playbook")
 
 active()
+# Fail before granting rights when local authentication is incompatible.
+details = run("runmqsc", qm, data="DISPLAY QMGR CONNAUTH\n").stdout
+match = re.search(r"CONNAUTH\(([^)]*)\)", details)
+if not match:
+    raise RuntimeError("Cannot determine CONNAUTH")
+auth = match[1].strip()
+if auth:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", auth):
+        raise RuntimeError("Unexpected AUTHINFO name")
+    policy = run("runmqsc", qm, data=f"DISPLAY AUTHINFO({auth}) CHCKLOCL\n").stdout
+    if "CHCKLOCL(OPTIONAL)" not in policy and "CHCKLOCL(NONE)" not in policy and "CHCKLOCL(REQDADM)" not in policy:
+        raise RuntimeError("Local authentication requires review; never weaken CONNAUTH")
 changed = False
 if manage == "yes":
     grants = [

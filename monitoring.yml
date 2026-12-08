@@ -40,6 +40,141 @@
           - monitoring_group != 'root'
           - monitoring_port | int >= 1024
           - monitoring_port | int <= 65535
+          - monitoring_bind_address is match('^[0-9.]+
+        fail_msg: "Run against all three installed MQ nodes; single QM, Noble amd64, explicit bundle and safe monitoring identity required."
+    - name: Verify installed MQ version
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmqver", "-f", "2"]
+      register: mon_version
+      changed_when: false
+    - name: Require matching configured MQ version
+      ansible.builtin.assert:
+        that: mq_version == (mon_version.stdout | trim)
+    - name: Read local Native HA state
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
+      register: mon_ha
+      changed_when: false
+    - name: Require healthy cluster before deployment
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in mon_ha.stdout_lines[0]"
+          - "'INSYNC(yes)' in mon_ha.stdout_lines[0]"
+          - mon_ha.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
+          - mon_ha.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
+          - "'ROLE(Active)' in mon_ha.stdout_lines[0] or 'ROLE(Replica)' in mon_ha.stdout_lines[0]"
+    - name: Record local role
+      ansible.builtin.set_fact:
+        mon_role: "{{ 'Active' if 'ROLE(Active)' in mon_ha.stdout_lines[0] else 'Replica' }}"
+    - name: Require one active across all three nodes
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract', hostvars, 'mon_role') | select('equalto','Active') | list | length == 1
+      run_once: true
+    - name: Validate controller bundle manifest
+      delegate_to: localhost
+      become: false
+      run_once: true
+      ansible.builtin.command:
+        argv: [python3, "{{ playbook_dir }}/monitoring/verify-bundle.py", "{{ monitoring_bundle_dir }}", "{{ mq_version }}"]
+      changed_when: false
+    - name: Stage monitoring files and service account
+      ansible.builtin.include_role:
+        name: mq_monitoring
+
+- name: Configure shared MQ objects only on the current active instance
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    monitoring_user: mqmetrics
+    monitoring_group: mqmetrics
+    monitoring_manage_oam: true
+    monitoring_enable_online: true
+    monitoring_level: MEDIUM
+  tasks:
+    - name: Refresh role before shared configuration
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
+      register: mon_current
+      changed_when: false
+    - name: Abort if role or quorum changed during staging
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in mon_current.stdout_lines[0]"
+          - ("ROLE(" + mon_role + ")") in mon_current.stdout_lines[0]
+    - name: Configure OAM and optional online monitoring once
+      become_user: mqm
+      ansible.builtin.command:
+        argv:
+          - python3
+          - /opt/mq-exporter/configure-mq.py
+          - "{{ mq_install_path }}"
+          - "{{ mq_queue_managers[0].name }}"
+          - "{{ monitoring_group }}"
+          - "{{ 'yes' if monitoring_manage_oam | bool else 'no' }}"
+          - "{{ monitoring_level if monitoring_enable_online | bool else 'OFF_SKIP' }}"
+      register: mon_mq_config
+      changed_when: "'CHANGED' in mon_mq_config.stdout_lines"
+      when: mon_role == 'Active'
+
+- name: Activate independent monitoring on all three nodes
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    monitoring_port: 9157
+    monitoring_bind_address: "127.0.0.1"
+  tasks:
+    - name: Reload service definitions
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+    - name: Do not start exporter directly at boot (role timer owns it)
+      ansible.builtin.systemd_service:
+        name: ibm-mq-prometheus.service
+        enabled: false
+    - name: Start role reconciliation timer
+      ansible.builtin.systemd_service:
+        name: ibm-mq-monitoring.timer
+        enabled: true
+        state: started
+    - name: Run initial role reconciliation
+      ansible.builtin.systemd_service:
+        name: ibm-mq-monitoring.service
+        state: started
+    - name: Check role collector output
+      ansible.builtin.command:
+        argv: [cat, /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom]
+      changed_when: false
+      register: mon_text
+    - name: Require successful role collection
+      ansible.builtin.assert:
+        that: "'mq_nativeha_collection_success 1' in mon_text.stdout"
+    - name: Check actual exporter state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, ibm-mq-prometheus.service]
+      register: mon_service
+      changed_when: false
+      failed_when: false
+      retries: 5
+      delay: 3
+      until: (mon_service.stdout == 'active') == (mon_role == 'Active')
+    - name: Validate HTTP on active only (no repeated fast scrapes)
+      ansible.builtin.uri:
+        url: "http://{{ '127.0.0.1' if monitoring_bind_address == '0.0.0.0' else monitoring_bind_address }}:{{ monitoring_port }}/metrics"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: mon_http
+      until: mon_http.status | default(0) == 200 and 'ibmmq_nha_backlog_bytes{' in (mon_http.content | default(''))
+      retries: 5
+      delay: 30
+      when: mon_role == 'Active'
+)
           - monitoring_bind_address == '127.0.0.1' or monitoring_allow_remote_http | bool
         fail_msg: "Run against all three installed MQ nodes; single QM, Noble amd64, explicit bundle and safe monitoring identity required."
     - name: Verify installed MQ version
@@ -165,7 +300,7 @@
       until: (mon_service.stdout == 'active') == (mon_role == 'Active')
     - name: Validate HTTP on active only (no repeated fast scrapes)
       ansible.builtin.uri:
-        url: "http://{{ monitoring_bind_address }}:{{ monitoring_port }}/metrics"
+        url: "http://{{ '127.0.0.1' if monitoring_bind_address == '0.0.0.0' else monitoring_bind_address }}:{{ monitoring_port }}/metrics"
         use_proxy: false
         return_content: true
         status_code: 200
