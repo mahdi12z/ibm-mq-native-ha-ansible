@@ -1,0 +1,31 @@
+global:
+  logLevel: info
+  usePublications: true
+  useStatistics: false
+  useResetQStats: false
+  pollInterval: {{ monitoring_poll_interval | to_json }}
+  rediscoverInterval: {{ monitoring_rediscover_interval | to_json }}
+  tzOffset: 0h
+connection:
+  queueManager: {{ mq_queue_managers[0].name | to_json }}
+  clientConnection: false
+  replyQueue: SYSTEM.DEFAULT.MODEL.QUEUE
+  waitInterval: 5
+objects:
+  queues: {{ monitoring_queues | to_json }}
+  channels: {{ monitoring_channels | to_json }}
+  topics: {{ monitoring_topics | to_json }}
+  subscriptions: {{ monitoring_subscriptions | to_json }}
+filters:
+  showInactiveChannels: true
+  hideSvrConnJobname: {{ monitoring_hide_jobname | bool | lower }}
+  hideAMQPClientId: false
+  hideMQTTClientId: false
+  showCustomAttribute: false
+prometheus:
+  host: {{ monitoring_bind_address | to_json }}
+  port: {{ monitoring_port | string | to_json }}
+  namespace: ibmmq
+  metricsPath: "/metrics"
+  keepRunning: false
+  reconnectInterval: 5s

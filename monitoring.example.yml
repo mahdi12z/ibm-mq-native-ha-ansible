@@ -1,0 +1,20 @@
+---
+# Copy outside git. The bundle is built once on an online Ubuntu 24.04 amd64 host.
+monitoring_bundle_dir: /absolute/path/to/approved-monitoring-bundle
+monitoring_user: mqmetrics
+monitoring_group: mqmetrics
+monitoring_bind_address: "127.0.0.1"
+monitoring_port: 9157
+monitoring_poll_interval: 30s
+monitoring_rediscover_interval: 5m
+monitoring_manage_oam: true
+monitoring_enable_online: true
+monitoring_level: MEDIUM
+# Exact tested manual selection. Review exclusions against actual emitted labels.
+monitoring_queues: ["*", "!SYSTEM.*", "!AMQ.*"]
+monitoring_channels: ["*"]
+monitoring_topics: ["#"]
+monitoring_subscriptions: ["*"]
+monitoring_hide_jobname: false
+# Explicit approval required to expose HTTP outside loopback; configure firewall first.
+monitoring_allow_remote_http: false

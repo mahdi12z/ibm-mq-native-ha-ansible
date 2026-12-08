@@ -1,0 +1,9 @@
+[Unit]
+Description=Read local Native HA state and reconcile monitoring exporter
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/mq-exporter/reconcile.py {{ mq_install_path }} {{ mq_queue_managers[0].name }}
+TimeoutStartSec=25s
+UMask=0022

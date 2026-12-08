@@ -1,0 +1,85 @@
+---
+- name: Ensure dedicated monitoring group
+  ansible.builtin.group:
+    name: "{{ monitoring_group }}"
+    system: true
+- name: Create locked local monitoring identity
+  ansible.builtin.user:
+    name: "{{ monitoring_user }}"
+    group: "{{ monitoring_group }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    password_lock: true
+- name: Verify dedicated identity is not privileged or shared
+  ansible.builtin.command:
+    argv: [python3, -c, "import pwd,grp,sys,os; u=pwd.getpwnam(sys.argv[1]); g=grp.getgrnam(sys.argv[2]); assert u.pw_uid != 0 and u.pw_gid==g.gr_gid and set(os.getgrouplist(u.pw_name,u.pw_gid))=={g.gr_gid}; assert not (set(g.gr_mem)-{u.pw_name}); assert all(p.pw_name==u.pw_name for p in pwd.getpwall() if p.pw_gid==g.gr_gid)", "{{ monitoring_user }}", "{{ monitoring_group }}"]
+  changed_when: false
+- name: Create installation directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /opt/mq-exporter, group: root, mode: '0755'}
+    - {path: /etc/mq-exporter, group: "{{ monitoring_group }}", mode: '0750'}
+    - {path: /var/lib/ibm-mq-monitoring, group: root, mode: '0755'}
+    - {path: /var/lib/ibm-mq-monitoring/textfile, group: root, mode: '0755'}
+- name: Install approved native binary
+  ansible.builtin.copy:
+    src: "{{ monitoring_bundle_dir }}/mq_prometheus"
+    dest: /opt/mq-exporter/mq_prometheus
+    owner: root
+    group: root
+    mode: '0755'
+  register: mon_binary
+- name: Verify dynamic linking
+  ansible.builtin.command:
+    argv: [ldd, /opt/mq-exporter/mq_prometheus]
+  environment:
+    LD_LIBRARY_PATH: "{{ mq_install_path }}/lib64"
+  register: mon_ldd
+  changed_when: false
+  failed_when: mon_ldd.rc != 0 or 'not found' in mon_ldd.stdout
+- name: Install read-only monitoring helpers
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/monitoring/{{ item }}"
+    dest: "/opt/mq-exporter/{{ item }}"
+    owner: root
+    group: root
+    mode: '0755'
+  loop: [configure-mq.py, reconcile.py]
+- name: Render tested exporter configuration
+  ansible.builtin.template:
+    src: mq_prometheus.yaml.j2
+    dest: /etc/mq-exporter/mq_prometheus.yaml
+    owner: root
+    group: "{{ monitoring_group }}"
+    mode: '0640'
+    backup: true
+  register: mon_yaml
+- name: Install role reconciliation service and timer plus exporter unit
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  loop: [ibm-mq-prometheus.service, ibm-mq-monitoring.service, ibm-mq-monitoring.timer]
+  register: mon_units
+- name: Validate systemd unit syntax
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, /etc/systemd/system/ibm-mq-prometheus.service, /etc/systemd/system/ibm-mq-monitoring.service, /etc/systemd/system/ibm-mq-monitoring.timer]
+  changed_when: false
+- name: Reload service manager before applying changed exporter files
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: mon_binary.changed or mon_yaml.changed or mon_units.changed
+- name: Stop old exporter only if its inputs changed
+  ansible.builtin.systemd_service:
+    name: ibm-mq-prometheus.service
+    state: stopped
+  when: mon_binary.changed or mon_yaml.changed or mon_units.changed
