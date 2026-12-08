@@ -1,0 +1,48 @@
+---
+- name: Read-only monitoring verification across all MQ nodes
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require all nodes
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - groups.mq_nodes | length == 3
+    - name: Read locally observed HA state
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
+      register: verify_ha
+      changed_when: false
+    - name: Read collector metrics
+      ansible.builtin.slurp:
+        src: /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom
+      register: verify_text
+    - name: Check role and freshness
+      ansible.builtin.command:
+        argv: [python3, -c, "import sys,time; s=dict(x.split() for x in sys.argv[1].splitlines() if not x.startswith('#')); assert s['mq_nativeha_collection_success']=='1'; assert 0<=time.time()-float(s['mq_nativeha_last_collection_timestamp_seconds'])<60; assert s['mq_nativeha_active']==sys.argv[2]", "{{ verify_text.content | b64decode }}", "{{ '1' if 'ROLE(Active)' in verify_ha.stdout_lines[0] else '0' }}"]
+      changed_when: false
+    - name: Check timer
+      ansible.builtin.command:
+        argv: [systemctl, is-active, ibm-mq-monitoring.timer]
+      changed_when: false
+    - name: Read exporter service state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, ibm-mq-prometheus.service]
+      register: verify_service
+      changed_when: false
+      failed_when: false
+    - name: Confirm role matches exporter state
+      ansible.builtin.assert:
+        that:
+          - "'ROLE(Active)' in verify_ha.stdout_lines[0] or 'ROLE(Replica)' in verify_ha.stdout_lines[0]"
+          - (verify_service.stdout == 'active') == ('ROLE(Active)' in verify_ha.stdout_lines[0])
+    - name: Record active role
+      ansible.builtin.set_fact:
+        verify_active: "{{ 'ROLE(Active)' in verify_ha.stdout_lines[0] }}"
+    - name: Require one active exporter
+      ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract',hostvars,'verify_active') | select('equalto',true) | list | length == 1
+      run_once: true

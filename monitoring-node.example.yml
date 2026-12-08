@@ -1,0 +1,4 @@
+---
+monitoring_node_deb_dir: /absolute/path/to/approved-node-exporter-debs
+monitoring_node_bind: "127.0.0.1:9100"
+monitoring_node_allow_remote_http: false

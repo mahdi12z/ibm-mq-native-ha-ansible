@@ -1,4 +1,19 @@
 ---
+- name: Inspect existing service account
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ monitoring_user }}"]
+  register: mon_existing_user
+  changed_when: false
+  failed_when: mon_existing_user.rc not in [0, 2]
+- name: Verify existing identity before changing it
+  ansible.builtin.command:
+    argv: [python3, -c, "import pwd,grp,sys,os; u=pwd.getpwnam(sys.argv[1]); g=grp.getgrnam(sys.argv[2]); assert 0 < u.pw_uid < 1000 and u.pw_gid==g.gr_gid and u.pw_shell=='/usr/sbin/nologin' and set(os.getgrouplist(u.pw_name,u.pw_gid))=={g.gr_gid}; assert not (set(g.gr_mem)-{u.pw_name}); assert all(p.pw_name==u.pw_name for p in pwd.getpwall() if p.pw_gid==g.gr_gid)", "{{ monitoring_user }}", "{{ monitoring_group }}"]
+  changed_when: false
+  when: mon_existing_user.rc == 0
+- name: Inspect existing group before creating the account
+  ansible.builtin.command:
+    argv: [python3, -c, "import pwd,grp,sys; g=next((x for x in grp.getgrall() if x.gr_name==sys.argv[1]),None); assert g is None or (0 < g.gr_gid < 1000 and not (set(g.gr_mem)-{sys.argv[2]}) and all(p.pw_name==sys.argv[2] for p in pwd.getpwall() if p.pw_gid==g.gr_gid))", "{{ monitoring_group }}", "{{ monitoring_user }}"]
+  changed_when: false
 - name: Ensure dedicated monitoring group
   ansible.builtin.group:
     name: "{{ monitoring_group }}"

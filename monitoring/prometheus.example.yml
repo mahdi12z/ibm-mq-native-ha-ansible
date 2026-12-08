@@ -1,0 +1,16 @@
+# Merge into an existing central Prometheus configuration, not a standalone deployment.
+# Replace RFC5737 example addresses; maintain firewall allowlist.
+scrape_configs:
+  - job_name: ibmmq
+    scrape_interval: 30s
+    scrape_timeout: 20s
+    static_configs:
+      - targets: ["192.0.2.1:9157", "192.0.2.2:9157", "192.0.2.3:9157"]
+        labels:
+          cluster: example-mq
+  - job_name: ibmmq-node
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["192.0.2.1:9100", "192.0.2.2:9100", "192.0.2.3:9100", "192.0.2.4:9100"]
+        labels:
+          cluster: example-mq

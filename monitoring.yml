@@ -49,7 +49,7 @@
       changed_when: false
     - name: Require matching configured MQ version
       ansible.builtin.assert:
-        that: mq_version in mon_version.stdout
+        that: mq_version == (mon_version.stdout | trim)
     - name: Read local Native HA state
       become_user: mqm
       ansible.builtin.command:
@@ -95,6 +95,17 @@
     monitoring_enable_online: true
     monitoring_level: MEDIUM
   tasks:
+    - name: Refresh role before shared configuration
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
+      register: mon_current
+      changed_when: false
+    - name: Abort if role or quorum changed during staging
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in mon_current.stdout_lines[0]"
+          - ("ROLE(" + mon_role + ")") in mon_current.stdout_lines[0]
     - name: Configure OAM and optional online monitoring once
       become_user: mqm
       ansible.builtin.command:
@@ -159,7 +170,7 @@
         return_content: true
         status_code: 200
       register: mon_http
-      until: mon_http.status | default(0) == 200 and 'ibmmq_' in (mon_http.content | default(''))
+      until: mon_http.status | default(0) == 200 and 'ibmmq_nha_backlog_bytes{' in (mon_http.content | default(''))
       retries: 5
       delay: 30
       when: mon_role == 'Active'

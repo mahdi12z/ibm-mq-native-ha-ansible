@@ -1,0 +1,63 @@
+groups:
+  - name: ibmmq-nativeha
+    rules:
+      - alert: MQNativeHACollectorStale
+        expr: (time() - mq_nativeha_last_collection_timestamp_seconds{job="ibmmq-node"} > 60) or (mq_nativeha_collection_success{job="ibmmq-node"} == 0)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Native HA state cannot be trusted on {{ $labels.instance }}"
+      - alert: MQNativeHAActiveCardinality
+        expr: sum by(cluster) (mq_nativeha_active{job="ibmmq-node"} and on(cluster,instance) (time() - mq_nativeha_last_collection_timestamp_seconds{job="ibmmq-node"} < 60)) != 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Expected exactly one fresh active report"
+      - alert: MQNativeHAQuorumDegraded
+        expr: mq_nativeha_quorum_members{job="ibmmq-node"} < 3
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Native HA redundancy degraded"
+      - alert: MQNativeHAQuorumLost
+        expr: mq_nativeha_quorum_members{job="ibmmq-node"} < 2
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "Native HA reported loss of majority"
+      - alert: MQNativeHAOutOfSync
+        expr: mq_nativeha_in_sync{job="ibmmq-node"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Native HA instance out of sync"
+      - alert: MQNodeExporterDown
+        expr: up{job="ibmmq-node"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Node monitoring endpoint unreachable"
+      - alert: MQNoExporterReachable
+        expr: sum by(cluster) (up{job="ibmmq"}) < 1
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "No active MQ exporter reachable"
+      - alert: MQMultipleExportersReachable
+        expr: sum by(cluster) (up{job="ibmmq"}) > 1
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than one exporter reachable; inspect role reconciliation"
+      - alert: MQReplicationBacklog
+        expr: ibmmq_nha_backlog_bytes{job="ibmmq"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Persistent replication backlog on {{ $labels.nha }}"
+      - alert: MQReplicaLogFreeLow
+        expr: ibmmq_nha_log_file_system_free_space_bytes{job="ibmmq"} < 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Replica log free percentage below 20 (observed v6 metric unit)"

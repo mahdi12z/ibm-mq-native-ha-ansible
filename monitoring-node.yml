@@ -1,0 +1,66 @@
+---
+# Optional native host monitoring using an operator-approved offline Ubuntu package set.
+- name: Install Node Exporter separately on MQ and NGINX nodes
+  hosts: mq_nodes:nginx_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    monitoring_node_bind: "127.0.0.1:9100"
+    monitoring_node_allow_remote_http: false
+  tasks:
+    - name: Require Noble amd64 and approved local package source
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_version == '24.04'
+          - ansible_facts.architecture == 'x86_64'
+          - monitoring_node_deb_dir is defined
+          - monitoring_node_deb_dir is match('^/')
+          - monitoring_node_bind is match('^[0-9.]+:[0-9]+$')
+          - monitoring_node_bind.startswith('127.0.0.1:') or monitoring_node_allow_remote_http | bool
+    - name: Install only missing Node Exporter using existing offline APT workflow
+      ansible.builtin.include_tasks: tasks/offline-debs.yml
+      vars:
+        ubuntu_deb_source: "{{ monitoring_node_deb_dir }}"
+        ubuntu_deb_packages: [prometheus-node-exporter]
+    - name: Create textfile directory (MQ role also uses this directory)
+      ansible.builtin.file:
+        path: /var/lib/ibm-mq-monitoring/textfile
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+    - name: Create systemd override directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/prometheus-node-exporter.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+    - name: Override Node Exporter arguments explicitly
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus-node-exporter.service.d/ibm-mq-monitoring.conf
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+        content: |
+          [Service]
+          ExecStart=
+          ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address={{ monitoring_node_bind }} --collector.textfile.directory=/var/lib/ibm-mq-monitoring/textfile
+      register: node_override
+    - name: Start Node Exporter (restart only on override change)
+      ansible.builtin.systemd_service:
+        name: prometheus-node-exporter
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if node_override.changed else 'started' }}"
+    - name: Verify Node Exporter endpoint
+      ansible.builtin.uri:
+        url: "http://{{ '127.0.0.1:' + monitoring_node_bind.split(':')[1] if monitoring_node_bind.startswith('0.0.0.0:') else monitoring_node_bind }}/metrics"
+        use_proxy: false
+        return_content: true
+      register: node_http
+      failed_when: node_http.status != 200 or 'node_uname_info' not in node_http.content

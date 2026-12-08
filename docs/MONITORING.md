@@ -1,0 +1,141 @@
+# Native IBM MQ monitoring — independent add-on
+
+**Status:** implementation candidate. Manual Local Binding, restricted OAM and 214 metric families observed on the existing active lab node. Automated three-node rollout, replica output parsing, runtime failover and alert delivery are not yet validated. Do not treat this branch as production-qualified until acceptance passes.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  A[MQ Native HA active] -->|local bindings / mqmetrics| E[mq_prometheus :9157]
+  B[MQ replica 1] --> C[Local role collector]
+  D[MQ replica 2] --> C
+  A --> C
+  C -->|atomic textfile on each node| N[Node Exporter :9100 on each node]
+  C -->|local systemd start/stop| E
+  E --> P[Existing central Prometheus]
+  N --> P
+  P --> G[Grafana]
+  P --> R[Alertmanager]
+```
+
+All three MQ nodes receive identical binary and configuration; local role decides which exporter runs. This is not a new MQ HA mechanism. MQ alone controls active election. Root runs a narrowly scoped timer; it invokes dspmq as mqm and starts/stops only the monitoring unit. The network-facing MQ exporter uses a locked non-mqm service identity. Role changes are reconciled every ~15 seconds; overlap/gaps are possible and must be measured. No additional MQ channel, listener, certificate, password, Docker, MQ restart, clean deploy, CA rotation or PKI changes. The HTTP metrics endpoint is a separate TCP endpoint.
+
+## Scope and compatibility
+
+Existing healthy three-node Native HA group, one queue manager, Ubuntu 24.04 amd64, same exact configured MQ release and installation path. Existing inventory group mq_nodes and mq_queue_managers are authoritative. No new inventory or private deployment state is needed. The default configuration follows the tested manual lab except keepRunning=false and role-gated systemd, to prevent replica reconnect storms. Optional node monitoring includes nginx_nodes for host metrics only. NGINX HTTP metrics, certificate probes, security log collection, synthetic application transactions and a full Grafana dashboard are separate follow-on work, not implemented here.
+
+## 1. Prepare online build host
+
+Use matching Ubuntu Noble amd64 and MQ SDK (headers and threaded local library). On the lab build machine the successful Go version was 1.27.4. Obtain an approved Go distribution and verify its SHA256 against https://go.dev/dl/; install it in a private directory and export PATH. Do not install compilers on offline runtime hosts. On build host only:
+
+```bash
+sudo apt-get update
+sudo apt-get -s --no-remove install git gcc build-essential curl ca-certificates
+sudo apt-get install -y --no-remove git gcc build-essential curl ca-certificates
+go version
+gcc --version
+test -r /opt/mqm/inc/cmqc.h
+test -r /opt/mqm/lib64/libmqm_r.so
+```
+
+Clone this branch on the build/controller host (or transfer its approved source archive into airgap):
+
+```bash
+git clone --branch feature/native-mq-monitoring https://github.com/mahdi12z/ibm-mq-native-ha-ansible.git
+cd ibm-mq-native-ha-ansible
+export ARTIFACT="$HOME/approved-mq-monitoring-v6"
+bash monitoring/build-native.sh "$ARTIFACT" /opt/mqm 10.0.0.5
+python3 monitoring/verify-bundle.py "$ARTIFACT" 10.0.0.5
+```
+
+Builder uses upstream v6.0.0, records resolved commit, Go version and MQ version, checks dynamic libraries, generates a manifest. Review the upstream commit and build metadata through your trusted media approval process. Checksums detect corruption, not provenance or tampering by a party replacing the entire bundle. Transfer only the approved bundle to the offline controller; never commit binaries or runtime data. Existing manually built binary can be reused only with independently verified source commit, Go/MQ version and generated build.json matching the verifier schema. Prefer rebuilding once for provenance.
+
+## 2. Controller configuration and preflight
+
+Use the existing project virtualenv and controller requirements.txt. Copy monitoring.example.yml outside git and set monitoring_bundle_dir to the absolute approved directory on the controller. Set MQ version, path and queue manager through existing inventory. Keep SSH host checking enabled and ensure sudo/become works. No secrets in these files. Existing user mqmetrics is adopted only if it is already a dedicated unprivileged system account with the expected group and shell.
+
+```bash
+export INV=/absolute/path/to/existing/inventory
+export MON=/absolute/path/to/private/monitoring.yml
+cp monitoring.example.yml "$MON"
+# Edit MON: set monitoring_bundle_dir.
+ansible-inventory -i "$INV" --graph
+ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --syntax-check
+python3 -m unittest discover -s tests -p test_monitoring.py -v
+ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --ask-pass --ask-become-pass
+```
+
+Omit password flags if SSH keys and approved sudo are configured. Do not use --limit or --check for deployment. All three MQ nodes are mandatory. The playbook checks current healthy quorum, stages accounts/files, rechecks role and configures OAM and MONQ/MONCHL only on the current active. OAM adds missing rights; existing permissions are not revoked. Group identity is shared by name across the hosts; verify effective permissions after failover. STATMQI, STATINT, compression and CONNAUTH remain unchanged. Set monitoring_manage_oam or monitoring_enable_online false if a separate change process owns those settings. Review CHCKLOCL before rollout: required local password authentication is not supported by this passwordless configuration. If required, abort; do not weaken security policy.
+
+## 3. Verification and repeated execution
+
+```bash
+ansible-playbook -i "$INV" monitoring/verify.yml --ask-pass --ask-become-pass
+ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --ask-pass --ask-become-pass
+```
+
+On each MQ node:
+```bash
+sudo systemctl status ibm-mq-monitoring.timer --no-pager
+sudo journalctl -u ibm-mq-monitoring.service -n 50 --no-pager
+cat /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom
+sudo -u mqm /opt/mqm/bin/dspmq -m QM01 -o nativeha -x
+sudo systemctl is-active ibm-mq-prometheus
+```
+
+On active only:
+```bash
+sudo systemctl status ibm-mq-prometheus --no-pager
+sudo journalctl -u ibm-mq-prometheus -n 50 --no-pager
+sudo -u mqm /opt/mqm/bin/dspmqaut -m QM01 -t qmgr -p mqmetrics
+sudo -u mqm /opt/mqm/bin/dspmqaut -m QM01 -t queue -n LAB.TEST -p mqmetrics
+umask 077
+curl -fsS http://127.0.0.1:9157/metrics > "$HOME/ibmmq-metrics.txt"
+grep -c '^# TYPE ibmmq_' "$HOME/ibmmq-metrics.txt"
+```
+
+Do not scrape in rapid succession. The upstream exporter resets publication vectors during each Collect; closely spaced scrapes may return only object-status metrics. Use a single scraper at 30s initially; validate publication freshness over several minutes. Do not require exactly 214 families on other workloads. Check actual metrics after workload changes. If zero/absent metrics persist, inspect logs, publication intervals, OAM and local role. Avoid automatic destructive reset of MQ stats.
+
+## 4. Optional Node Exporter (required for central HA textfile scraping)
+
+On an online Ubuntu Noble amd64 host, collect approved prometheus-node-exporter DEBs with complete missing dependency closure for each target's installed package state. Existing bin/collect-ubuntu-debs and docs/AIRGAP.md document the offline workflow; consult its --help. Use a dedicated approved directory containing only the package archives and SHA256SUMS. Do not reuse the MQ package directory blindly. The add-on reuses the repository private-file APT installer, with no network sources, no removals or downgrades. Review package provenance and possible upgrades. The node override explicitly sets Node Exporter command line; if already managed elsewhere, review its current options before running this playbook.
+
+```bash
+cp monitoring-node.example.yml /absolute/private/node-monitoring.yml
+# Edit monitoring_node_deb_dir and binding policy.
+ansible-playbook -i "$INV" monitoring-node.yml -e @/absolute/private/node-monitoring.yml --ask-pass --ask-become-pass
+```
+
+The optional play targets all MQ and NGINX hosts. No Docker. Node Exporter reads atomic textfiles on MQ hosts.
+
+## 5. Central Prometheus
+
+Local loopback is the default for both exporters. Before opening the endpoints, restrict inbound TCP 9157 and 9100 to the trusted central scraper IP(s) using the existing firewall. Set monitoring_bind_address and monitoring_node_bind to approved private bind addresses (per-host extra vars/inventory if needed; example file extra-vars overrides host vars). Explicitly set the respective allow_remote_http flag. This implementation uses HTTP and is not appropriate for untrusted networks without a protected transport. Use an existing authenticated TLS proxy if required; not deployed by this add-on. Reapply the relevant playbook after approving access. Do not expose publicly.
+
+Merge monitoring/prometheus.example.yml and monitoring/alerts.example.yml into central Prometheus configuration; replace example addresses and cluster label. Run promtool check config and promtool check rules before reloading. The replicas' MQ exporter endpoints are intentionally down; alert on aggregate active reachability, not each individual MQ target. Node Exporter should be reachable on every target. Keep the existing Grafana/Alertmanager installation independent.
+
+Verified v6 metric examples: ibmmq_channel_cur_inst repeats total count per channel connection; use max by(cluster,qmgr,channel), not sum. ibmmq_nha_log_file_system_free_space_bytes represented percentage 84.61 in the observed lab despite its suffix. Validate units against the actual MQ version. For PUT/GET throughput verify counters over time before applying rate. Alert examples are starting thresholds, not workload-calibrated. If all collector series disappear, node up alerts must fire; add inventory-aware missing-series alerts in central monitoring.
+
+## 6. Failover acceptance (planned maintenance only)
+
+Record the current role on every node, verify three synchronized members, and use the repository's existing approved native-failover procedure (docs/FAILOVER.md). Do not invoke clean deployment or force an election for monitoring installation. After failover, confirm timer stops exporter on former active, starts it on new active, publications return and only one exporter is reachable. Run monitoring/verify.yml again; test application via existing approved mTLS client. Record interruption and scrape gaps; verify original OAM grants effective on new active and no Business Queue PUT/GET granted to monitoring. Reboot acceptance separately. Repeat deployment to check changes and reconcile timing. This is an acceptance gate, not evidence that failover has already passed.
+
+## 7. Rollback and recovery
+
+On each MQ host, disable and stop only monitoring units:
+```bash
+sudo systemctl disable --now ibm-mq-monitoring.timer
+sudo systemctl stop ibm-mq-monitoring.service ibm-mq-prometheus.service
+sudo systemctl disable ibm-mq-prometheus.service
+```
+Restore saved configuration/unit backups only after review, then daemon-reload. Remove obsolete central scrape targets or silence planned maintenance. The optional node exporter override can be removed and its service restarted if the previous service is to be restored; do not uninstall a shared exporter. Do not delete the MQ system queues, runtime data, accounts, or PKI. OAM and MONQ/MONCHL rollback require a separate reviewed change on active only, based on the previous settings and authorization records; never blindly remove grants or set levels OFF. Reapply monitoring.yml to recover files and resume timers after correcting the blocker. No installation playbook needed.
+
+## 8. Outstanding validation
+
+- Actual replica dspmq output and role parser under degraded states.
+- Three-node rollout, idempotency, local OAM after failover, HTTP scrape freshness.
+- Offline Node Exporter package closure, central firewall, Prometheus rules and delivery.
+- Additional collectors: listener, certificate, NGINX HTTP, error logs, per-application and synthetic mTLS tests.
+- Full dashboard and rules based on captured live metric definitions, not guessed names.
+
+The manually tested MQ endpoint had 208 then 214 metric families and successful restricted local authentication. Existing channels stayed intact. The Dead Letter Queue exists but QMGR DEADQ was empty; this branch deliberately does not assign it or change message routing.
