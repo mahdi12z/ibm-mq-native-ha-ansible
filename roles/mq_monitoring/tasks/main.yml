@@ -66,16 +66,17 @@
     group: root
     mode: '0755'
   loop: [configure-mq.py, reconcile.py]
-- name: Render tested exporter configuration
+- name: Render exporter config for every QM
   ansible.builtin.template:
     src: mq_prometheus.yaml.j2
-    dest: /etc/mq-exporter/mq_prometheus.yaml
+    dest: "/etc/mq-exporter/{{ item.name }}.yaml"
     owner: root
     group: "{{ monitoring_group }}"
     mode: '0640'
     backup: true
+  loop: "{{ mon_plan.qms }}"
   register: mon_yaml
-- name: Install role reconciliation service and timer plus exporter unit
+- name: Install systemd templates
   ansible.builtin.template:
     src: "{{ item }}.j2"
     dest: "/etc/systemd/system/{{ item }}"
@@ -83,18 +84,14 @@
     group: root
     mode: '0644'
     backup: true
-  loop: [ibm-mq-prometheus.service, ibm-mq-monitoring.service, ibm-mq-monitoring.timer]
+  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer]
   register: mon_units
-- name: Validate systemd unit syntax
-  ansible.builtin.command:
-    argv: [systemd-analyze, verify, /etc/systemd/system/ibm-mq-prometheus.service, /etc/systemd/system/ibm-mq-monitoring.service, /etc/systemd/system/ibm-mq-monitoring.timer]
-  changed_when: false
-- name: Reload service manager before applying changed exporter files
+- name: Reload service manager only when units changed
   ansible.builtin.systemd_service:
     daemon_reload: true
-  when: mon_binary.changed or mon_yaml.changed or mon_units.changed
-- name: Stop old exporter only if its inputs changed
-  ansible.builtin.systemd_service:
-    name: ibm-mq-prometheus.service
-    state: stopped
-  when: mon_binary.changed or mon_yaml.changed or mon_units.changed
+  when: mon_units.changed
+- name: Validate concrete unit instances
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer"]
+  loop: "{{ mon_plan.qms }}"
+  changed_when: false

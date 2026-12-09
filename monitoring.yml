@@ -1,177 +1,181 @@
 ---
-- name: Preflight existing Native HA cluster and stage monitoring on every node
+- name: Preflight and reconcile monitoring for installed Native HA queue managers
   hosts: mq_nodes
   become: true
   gather_facts: true
   any_errors_fatal: true
-  vars:
-    monitoring_user: mqmetrics
-    monitoring_group: mqmetrics
-    monitoring_bind_address: "127.0.0.1"
-    monitoring_port: 9157
-    monitoring_allow_remote_http: false
-    monitoring_poll_interval: 30s
-    monitoring_rediscover_interval: 5m
-    monitoring_queues: ["*", "!SYSTEM.*", "!AMQ.*"]
-    monitoring_channels: ["*"]
-    monitoring_topics: ["#"]
-    monitoring_subscriptions: ["*"]
-    monitoring_hide_jobname: false
+  vars_files:
+    - monitoring/defaults.yml
   tasks:
-    - name: Require explicit full-cluster deployment and supported platform
+    - name: Require complete cluster and safe configuration
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
           - groups.mq_nodes | length == 3
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
-          - mq_queue_managers | length == 1
-          - mq_queue_managers[0].name is match('^[A-Za-z0-9_.-]{1,48}$')
-          - mq_install_path is match('^/[A-Za-z0-9_./-]+$')
           - ansible_facts.distribution == 'Ubuntu'
           - ansible_facts.distribution_version == '24.04'
           - ansible_facts.architecture == 'x86_64'
           - monitoring_bundle_dir is defined
           - monitoring_bundle_dir is match('^/')
+          - mq_install_path == '/opt/mqm'
           - monitoring_user is match('^[a-z_][a-z0-9_-]{0,30}$')
           - monitoring_group is match('^[a-z_][a-z0-9_-]{0,30}$')
-          - monitoring_user != 'mqm'
-          - monitoring_group != 'mqm'
-          - monitoring_user != 'root'
-          - monitoring_group != 'root'
-          - monitoring_port | int >= 1024
-          - monitoring_port | int <= 65535
+          - monitoring_user not in ['root','mqm']
+          - monitoring_group not in ['root','mqm']
           - monitoring_bind_address is match('^[0-9.]+$')
           - monitoring_bind_address == '127.0.0.1' or monitoring_allow_remote_http | bool
-        fail_msg: "Run against all three installed MQ nodes; single QM, Noble amd64, explicit bundle and safe monitoring identity required."
-    - name: Verify installed MQ version
+    - name: Validate plan on controller
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/monitoring/plan.py"
+          - "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: mon_plan_raw
+    - name: Save computed plan
+      ansible.builtin.set_fact:
+        mon_plan: "{{ mon_plan_raw.stdout | from_json }}"
+    - name: Require identical plans across hosts
+      ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract', hostvars, 'mon_plan') | unique | length == 1
+      run_once: true
+    - name: Read MQ version
       ansible.builtin.command:
         argv: ["{{ mq_install_path }}/bin/dspmqver", "-f", "2"]
       register: mon_version
       changed_when: false
-    - name: Require matching configured MQ version
+    - name: Require exact MQ version
       ansible.builtin.assert:
-        that: mq_version == (mon_version.stdout | trim)
-    - name: Read local Native HA state
-      become_user: mqm
-      ansible.builtin.command:
-        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
-      register: mon_ha
-      changed_when: false
-    - name: Require healthy cluster before deployment
-      ansible.builtin.assert:
-        that:
-          - "'QUORUM(3/3)' in mon_ha.stdout_lines[0]"
-          - "'INSYNC(yes)' in mon_ha.stdout_lines[0]"
-          - mon_ha.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
-          - mon_ha.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
-          - "'ROLE(Active)' in mon_ha.stdout_lines[0] or 'ROLE(Replica)' in mon_ha.stdout_lines[0]"
-    - name: Record local role
-      ansible.builtin.set_fact:
-        mon_role: "{{ 'Active' if 'ROLE(Active)' in mon_ha.stdout_lines[0] else 'Replica' }}"
-    - name: Require one active across all three nodes
-      ansible.builtin.assert:
-        that:
-          - groups.mq_nodes | map('extract', hostvars, 'mon_role') | select('equalto','Active') | list | length == 1
-      run_once: true
-    - name: Validate controller bundle manifest
-      delegate_to: localhost
-      become: false
-      run_once: true
+        that: mq_version == (mon_version.stdout | trim | regex_replace('^Version:\\s*',''))
+    - name: Validate approved binary on controller
       ansible.builtin.command:
         argv: [python3, "{{ playbook_dir }}/monitoring/verify-bundle.py", "{{ monitoring_bundle_dir }}", "{{ mq_version }}"]
+      delegate_to: localhost
+      become: false
       changed_when: false
-    - name: Stage monitoring files and service account
-      ansible.builtin.include_role:
-        name: mq_monitoring
-
-- name: Configure shared MQ objects only on the current active instance
-  hosts: mq_nodes
-  become: true
-  gather_facts: false
-  any_errors_fatal: true
-  vars:
-    monitoring_user: mqmetrics
-    monitoring_group: mqmetrics
-    monitoring_manage_oam: true
-    monitoring_enable_online: true
-    monitoring_level: MEDIUM
-  tasks:
-    - name: Refresh role before shared configuration
+      run_once: true
+    - name: Read each Native HA group
       become_user: mqm
       ansible.builtin.command:
-        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
-      register: mon_current
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", nativeha, "-x"]
+      loop: "{{ mon_plan.qms }}"
+      register: mon_ha
       changed_when: false
-    - name: Abort if role or quorum changed during staging
+    - name: Require healthy groups on each node
       ansible.builtin.assert:
         that:
-          - "'QUORUM(3/3)' in mon_current.stdout_lines[0]"
-          - '("ROLE(" + mon_role + ")") in mon_current.stdout_lines[0]'
-    - name: Configure OAM and optional online monitoring once
+          - "'QUORUM(3/3)' in item.stdout_lines[0]"
+          - "'INSYNC(yes)' in item.stdout_lines[0]"
+          - item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
+          - item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
+          - "'ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]"
+      loop: "{{ mon_ha.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+    - name: Record local active QMs
+      ansible.builtin.set_fact:
+        mon_active: "{{ mon_ha.results | selectattr('stdout','search','(?m)^QMNAME\\([^)]*\\).*ROLE\\(Active\\)') | map(attribute='item.name') | list }}"
+    - name: Require exactly one active per QM
+      ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract', hostvars, 'mon_active') | flatten | select('equalto', item.name) | list | length == 1
+      loop: "{{ mon_plan.qms }}"
+      run_once: true
+    - name: Check legacy monitoring units
+      ansible.builtin.service_facts:
+    - name: Require explicit migration for enabled or running legacy units
+      ansible.builtin.assert:
+        that: monitoring_migrate_legacy | bool or (ansible_facts.services.get(item, {}).get('state','stopped') != 'running' and ansible_facts.services.get(item, {}).get('status','disabled') != 'enabled')
+      loop: [ibm-mq-prometheus.service, ibm-mq-monitoring.service]
+    - name: Check legacy timer
+      ansible.builtin.command:
+        argv: [systemctl, show, ibm-mq-monitoring.timer, --property=ActiveState,UnitFileState]
+      register: mon_legacy_timer
+      changed_when: false
+    - name: Require explicit legacy timer migration
+      ansible.builtin.assert:
+        that: monitoring_migrate_legacy | bool or ('ActiveState=active' not in mon_legacy_timer.stdout and 'UnitFileState=enabled' not in mon_legacy_timer.stdout)
+    - name: Validate actual TCP port ownership
+      ansible.builtin.script:
+        cmd: "monitoring/check-ports.py {{ mon_plan.qms | to_json | quote }} {{ (monitoring_migrate_legacy | bool) | ternary('yes','no') }}"
+        executable: /usr/bin/python3
+      changed_when: false
+    - name: Stage shared account, binary and templates
+      ansible.builtin.include_role:
+        name: mq_monitoring
+    - name: Recheck each role immediately before configuring OAM
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", nativeha, "-x"]
+      loop: "{{ mon_plan.qms }}"
+      register: mon_current
+      changed_when: false
+    - name: Abort on role or quorum changes
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in item.stdout_lines[0]"
+          - "('ROLE(Active)' in item.stdout_lines[0]) == (item.item.name in mon_active)"
+      loop: "{{ mon_current.results }}"
+    - name: Apply OAM and online monitoring on each current active only
       become_user: mqm
       ansible.builtin.command:
         argv:
           - python3
           - /opt/mq-exporter/configure-mq.py
           - "{{ mq_install_path }}"
-          - "{{ mq_queue_managers[0].name }}"
+          - "{{ item }}"
           - "{{ monitoring_group }}"
           - "{{ 'yes' if monitoring_manage_oam | bool else 'no' }}"
           - "{{ monitoring_level if monitoring_enable_online | bool else 'OFF_SKIP' }}"
-      register: mon_mq_config
-      changed_when: "'CHANGED' in mon_mq_config.stdout_lines"
-      when: mon_role == 'Active'
-
-- name: Activate independent monitoring on all three nodes
-  hosts: mq_nodes
-  become: true
-  gather_facts: false
-  any_errors_fatal: true
-  vars:
-    monitoring_port: 9157
-    monitoring_bind_address: "127.0.0.1"
-  tasks:
-    - name: Reload service definitions
-      ansible.builtin.systemd_service:
-        daemon_reload: true
-    - name: Do not start exporter directly at boot (role timer owns it)
-      ansible.builtin.systemd_service:
-        name: ibm-mq-prometheus.service
-        enabled: false
-    - name: Start role reconciliation timer
+      loop: "{{ mon_active }}"
+      register: mon_oam
+      changed_when: "'CHANGED' in mon_oam.stdout_lines"
+    - name: Disable legacy timer before stopping its exporter
       ansible.builtin.systemd_service:
         name: ibm-mq-monitoring.timer
-        enabled: true
-        state: started
-    - name: Run initial role reconciliation
+        state: stopped
+        enabled: false
+      when:
+        - monitoring_migrate_legacy | bool
+        - "'UnitFileState=' in mon_legacy_timer.stdout and 'UnitFileState=\n' not in mon_legacy_timer.stdout"
+    - name: Stop legacy monitoring services if present
       ansible.builtin.systemd_service:
-        name: ibm-mq-monitoring.service
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [ibm-mq-monitoring.service, ibm-mq-prometheus.service]
+      when: monitoring_migrate_legacy | bool and item in ansible_facts.services
+    - name: Remove obsolete unlabeled collector file after legacy migration
+      ansible.builtin.file:
+        path: /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom
+        state: absent
+      when: monitoring_migrate_legacy | bool
+    - name: Restart only exporters whose shared or individual inputs changed
+      ansible.builtin.systemd_service:
+        name: "ibm-mq-prometheus@{{ item.item.name }}.service"
+        state: stopped
+      loop: "{{ mon_yaml.results }}"
+      when: mon_binary.changed or mon_units.changed or item.changed
+    - name: Enable one role timer per QM
+      ansible.builtin.systemd_service:
+        name: "ibm-mq-monitoring@{{ item.name }}.timer"
         state: started
-    - name: Check role collector output
-      ansible.builtin.command:
-        argv: [cat, /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom]
+        enabled: true
+      loop: "{{ mon_plan.qms }}"
+    - name: Reconcile every configured QM now
+      ansible.builtin.systemd_service:
+        name: "ibm-mq-monitoring@{{ item.name }}.service"
+        state: started
+      loop: "{{ mon_plan.qms }}"
       changed_when: false
-      register: mon_text
-    - name: Require successful role collection
-      ansible.builtin.assert:
-        that: "'mq_nativeha_collection_success 1' in mon_text.stdout"
-    - name: Check actual exporter state
-      ansible.builtin.command:
-        argv: [systemctl, is-active, ibm-mq-prometheus.service]
-      register: mon_service
-      changed_when: false
-      failed_when: false
-      retries: 5
-      delay: 3
-      until: (mon_service.stdout == 'active') == (mon_role == 'Active')
-    - name: Validate HTTP on active only (no repeated fast scrapes)
-      ansible.builtin.uri:
-        url: "http://{{ '127.0.0.1' if monitoring_bind_address == '0.0.0.0' else monitoring_bind_address }}:{{ monitoring_port }}/metrics"
-        use_proxy: false
-        return_content: true
-        status_code: 200
-      register: mon_http
-      until: mon_http.status | default(0) == 200 and 'ibmmq_nha_backlog_bytes{' in (mon_http.content | default(''))
-      retries: 5
-      delay: 30
-      when: mon_role == 'Active'
+    - name: Verify role and HTTP readiness
+      ansible.builtin.include_tasks: monitoring/verify-one.yml
+      loop: "{{ mon_plan.qms }}"
+      loop_control:
+        loop_var: mon_qm
+    - name: Print central Prometheus file SD targets (copy into trusted scraper configuration)
+      ansible.builtin.debug:
+        var: mon_plan.targets
+      run_once: true

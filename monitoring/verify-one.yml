@@ -1,0 +1,42 @@
+---
+- name: Read current role
+  become_user: mqm
+  ansible.builtin.command:
+    argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mon_qm.name }}", "-o", nativeha, "-x"]
+  register: verify_role
+  changed_when: false
+- name: Require a recognized role
+  ansible.builtin.assert:
+    that: "'ROLE(Active)' in verify_role.stdout_lines[0] or 'ROLE(Replica)' in verify_role.stdout_lines[0]"
+- name: Wait for exporter role agreement
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "ibm-mq-prometheus@{{ mon_qm.name }}.service"]
+  register: verify_service
+  changed_when: false
+  failed_when: false
+  retries: 8
+  delay: 3
+  until: (verify_service.stdout == 'active') == ('ROLE(Active)' in verify_role.stdout_lines[0] and ('QUORUM(3/3)' in verify_role.stdout_lines[0] or 'QUORUM(2/3)' in verify_role.stdout_lines[0]))
+- name: Verify timer
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "ibm-mq-monitoring@{{ mon_qm.name }}.timer"]
+  changed_when: false
+- name: Read collector file on target
+  ansible.builtin.slurp:
+    src: "/var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha_{{ mon_qm.name }}.prom"
+  register: verify_text
+- name: Assert fresh collector and matching role
+  ansible.builtin.command:
+    argv: [python3, -c, "import sys,time; s=dict(x.split() for x in sys.argv[1].splitlines() if not x.startswith('#')); suffix='{qmgr=\"'+sys.argv[2]+'\"}'; assert s['mq_nativeha_collection_success'+suffix]=='1'; assert 0<=time.time()-float(s['mq_nativeha_last_collection_timestamp_seconds'+suffix])<60; assert s['mq_nativeha_active'+suffix]==sys.argv[3]", "{{ verify_text.content | b64decode }}", "{{ mon_qm.name }}", "{{ '1' if 'ROLE(Active)' in verify_role.stdout_lines[0] else '0' }}"]
+  changed_when: false
+- name: Verify active endpoint without rapid scrapes
+  ansible.builtin.uri:
+    url: "http://{{ '127.0.0.1' if monitoring_bind_address == '0.0.0.0' else monitoring_bind_address }}:{{ mon_qm.port }}/metrics"
+    use_proxy: false
+    return_content: true
+    status_code: 200
+  register: verify_http
+  until: verify_http.status | default(0) == 200 and 'ibmmq_nha_backlog_bytes{' in (verify_http.content | default(''))
+  retries: 5
+  delay: 30
+  when: verify_service.stdout == 'active'

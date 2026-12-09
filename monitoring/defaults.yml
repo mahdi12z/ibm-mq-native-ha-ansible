@@ -1,0 +1,18 @@
+---
+monitoring_user: mqmetrics
+monitoring_group: mqmetrics
+monitoring_bind_address: "127.0.0.1"
+monitoring_allow_remote_http: false
+monitoring_poll_interval: 30s
+monitoring_rediscover_interval: 5m
+monitoring_manage_oam: true
+monitoring_enable_online: true
+monitoring_level: MEDIUM
+monitoring_queues: ["*", "!SYSTEM.*", "!AMQ.*"]
+monitoring_channels: ["*"]
+monitoring_topics: ["#"]
+monitoring_subscriptions: ["*"]
+monitoring_hide_jobname: false
+monitoring_ports: {}
+monitoring_cluster: example-mq
+monitoring_migrate_legacy: false
