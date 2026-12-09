@@ -4,7 +4,12 @@ monitoring_bundle_dir: /absolute/path/to/approved-monitoring-bundle
 monitoring_user: mqmetrics
 monitoring_group: mqmetrics
 monitoring_bind_address: "127.0.0.1"
-monitoring_port: 9157
+# Empty map is accepted only for a single QM (9157).
+# For multiple QMs supply an explicit persistent port for every inventory QM.
+monitoring_ports: {}
+# monitoring_ports: {QM01: 9157, APP: 9158}
+monitoring_cluster: example-mq
+monitoring_migrate_legacy: false
 monitoring_poll_interval: 30s
 monitoring_rediscover_interval: 5m
 monitoring_manage_oam: true

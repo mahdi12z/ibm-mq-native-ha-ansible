@@ -1,0 +1,16 @@
+[Unit]
+Description=IBM MQ Prometheus Exporter - %i (role controlled)
+After=network.target
+
+[Service]
+Type=simple
+User={{ monitoring_user }}
+Group={{ monitoring_group }}
+Environment="LD_LIBRARY_PATH={{ mq_install_path }}/lib64"
+Environment="MQS_NO_SYNC_SIGNAL_HANDLING=true"
+UnsetEnvironment=MQSERVER MQCCDTURL MQCHLLIB MQCHLTAB
+ExecStart=/opt/mq-exporter/mq_prometheus -f=/etc/mq-exporter/%i.yaml
+Restart=no
+UMask=0027
+LimitNOFILE=65536
+TimeoutStopSec=15s

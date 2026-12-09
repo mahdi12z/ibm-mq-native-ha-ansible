@@ -1,50 +1,45 @@
 ---
-- name: Read-only monitoring verification across all MQ nodes
+- name: Verify every configured Native HA exporter
   hosts: mq_nodes
   become: true
   gather_facts: false
   any_errors_fatal: true
-  vars:
-    ansible_python_interpreter: /usr/bin/python3
+  vars_files:
+    - defaults.yml
   tasks:
-    - name: Require all nodes
+    - name: Require all three MQ hosts
       ansible.builtin.assert:
         that:
-          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
           - groups.mq_nodes | length == 3
-    - name: Read locally observed HA state
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+    - name: Compute plan
+      ansible.builtin.command:
+        argv: [python3, "{{ playbook_dir }}/plan.py", "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: mon_plan_raw
+    - name: Set plan
+      ansible.builtin.set_fact:
+        mon_plan: "{{ mon_plan_raw.stdout | from_json }}"
+        verify_active_qms: []
+    - name: Verify each queue manager
+      ansible.builtin.include_tasks: verify-one.yml
+      loop: "{{ mon_plan.qms }}"
+      loop_control:
+        loop_var: mon_qm
+    - name: Observe local active QMs
       become_user: mqm
       ansible.builtin.command:
-        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ mq_queue_managers[0].name }}", "-o", nativeha, "-x"]
-      register: verify_ha
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", nativeha]
+      loop: "{{ mon_plan.qms }}"
+      register: mon_roles
       changed_when: false
-    - name: Read collector metrics
-      ansible.builtin.slurp:
-        src: /var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom
-      register: verify_text
-    - name: Check role and freshness
-      ansible.builtin.command:
-        argv: [python3, -c, "import sys,time; s=dict(x.split() for x in sys.argv[1].splitlines() if not x.startswith('#')); assert s['mq_nativeha_collection_success']=='1'; assert 0<=time.time()-float(s['mq_nativeha_last_collection_timestamp_seconds'])<60; assert s['mq_nativeha_active']==sys.argv[2]", "{{ verify_text.content | b64decode }}", "{{ '1' if 'ROLE(Active)' in verify_ha.stdout_lines[0] else '0' }}"]
-      changed_when: false
-    - name: Check timer
-      ansible.builtin.command:
-        argv: [systemctl, is-active, ibm-mq-monitoring.timer]
-      changed_when: false
-    - name: Read exporter service state
-      ansible.builtin.command:
-        argv: [systemctl, is-active, ibm-mq-prometheus.service]
-      register: verify_service
-      changed_when: false
-      failed_when: false
-    - name: Confirm role matches exporter state
-      ansible.builtin.assert:
-        that:
-          - "'ROLE(Active)' in verify_ha.stdout_lines[0] or 'ROLE(Replica)' in verify_ha.stdout_lines[0]"
-          - (verify_service.stdout == 'active') == ('ROLE(Active)' in verify_ha.stdout_lines[0] and ('QUORUM(3/3)' in verify_ha.stdout_lines[0] or 'QUORUM(2/3)' in verify_ha.stdout_lines[0]))
-    - name: Record active role
+    - name: Record active QMs
       ansible.builtin.set_fact:
-        verify_active: "{{ 'ROLE(Active)' in verify_ha.stdout_lines[0] }}"
-    - name: Require one active exporter
+        verify_active_qms: "{{ mon_roles.results | selectattr('stdout','search','(?m)^QMNAME\\([^)]*\\).*ROLE\\(Active\\)') | map(attribute='item.name') | list }}"
+    - name: Exactly one active per QM
       ansible.builtin.assert:
-        that: groups.mq_nodes | map('extract',hostvars,'verify_active') | select('equalto',true) | list | length == 1
+        that: groups.mq_nodes | map('extract', hostvars, 'verify_active_qms') | flatten | select('equalto', item.name) | list | length == 1
+      loop: "{{ mon_plan.qms }}"
       run_once: true

@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile IBM MQ Native HA monitoring - %i
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/mq-exporter/reconcile.py {{ mq_install_path }} %i
+TimeoutStartSec=35s
+UMask=0022

@@ -7,7 +7,7 @@ global:
   rediscoverInterval: {{ monitoring_rediscover_interval | to_json }}
   tzOffset: 0h
 connection:
-  queueManager: {{ mq_queue_managers[0].name | to_json }}
+  queueManager: {{ item.name | to_json }}
   clientConnection: false
   replyQueue: SYSTEM.DEFAULT.MODEL.QUEUE
   waitInterval: 5
@@ -24,7 +24,7 @@ filters:
   showCustomAttribute: false
 prometheus:
   host: {{ monitoring_bind_address | to_json }}
-  port: {{ monitoring_port | string | to_json }}
+  port: {{ item.port | string | to_json }}
   namespace: ibmmq
   metricsPath: "/metrics"
   keepRunning: false

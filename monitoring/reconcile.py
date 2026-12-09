@@ -8,12 +8,16 @@ import tempfile
 import time
 from pathlib import Path
 
-DEST = Path("/var/lib/ibm-mq-monitoring/textfile/ibm_mq_nativeha.prom")
-UNIT = "ibm-mq-prometheus.service"
+TEXTDIR = Path("/var/lib/ibm-mq-monitoring/textfile")
+
+def valid_qm(qm):
+    if not re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm):
+        raise ValueError("Invalid QM name")
+    return qm
 
 def parse(text, qm):
     lines = text.splitlines()
-    header = next((line for line in lines if line.startswith("QMNAME(")), "")
+    header = next((line for line in lines if line.lstrip().startswith("QMNAME(")), "")
     def fields(line):
         return dict(re.findall(r"([A-Z]+)\(([^)]*)\)", line))
     h = fields(header)
@@ -31,38 +35,43 @@ def parse(text, qm):
     if total != 3 or not 0 <= n <= total:
         raise ValueError("Unexpected group size")
     return {"active": int(h["ROLE"]=="Active"), "in_sync": int(h["INSYNC"]=="yes"),
-            "quorum_members": n, "quorum_total": total, "backlog_bytes": int(l["BACKLOG"]),
+            "quorum_members": n, "quorum_total": total, "backlog_kilobytes": int(l["BACKLOG"]),
             "normal": int(l.get("HASTATUS")=="Normal")}
 
 def command(argv, timeout):
     return subprocess.run(argv, text=True, capture_output=True, timeout=timeout, check=True).stdout
 
-def publish(values):
-    with tempfile.NamedTemporaryFile(mode="w", dir=DEST.parent, prefix=".nativeha-", delete=False) as f:
+def publish(qm, values):
+    dest = TEXTDIR / f"ibm_mq_nativeha_{valid_qm(qm)}.prom"
+    with tempfile.NamedTemporaryFile(mode="w", dir=dest.parent, prefix=".nativeha-", delete=False) as f:
         name=f.name
         try:
             for k,v in values.items():
-                f.write(f"# TYPE mq_nativeha_{k} gauge\nmq_nativeha_{k} {v}\n")
+                f.write(f'# TYPE mq_nativeha_{k} gauge\nmq_nativeha_{k}{{qmgr="{qm}"}} {v}\n')
             f.flush()
             os.fsync(f.fileno())
             os.fchmod(f.fileno(),0o644)
         except BaseException:
             os.unlink(name)
             raise
-    os.replace(name,DEST)
+    os.replace(name,dest)
+
+def desired_action(state):
+    return "start" if state["active"] and state["quorum_members"] >= 2 else "stop"
 
 def main(mq,qm):
+    unit = f"ibm-mq-prometheus@{valid_qm(qm)}.service"
     try:
         raw = command(["/usr/sbin/runuser","-u","mqm","--",f"{mq}/bin/dspmq","-m",qm,"-o","nativeha","-x"],8)
         state=parse(raw,qm)
     except Exception as exc:
-        publish({"collection_success":0,"last_collection_timestamp_seconds":int(time.time())})
-        command(["/usr/bin/systemctl","--no-block","stop",UNIT],5)
+        publish(qm, {"collection_success":0,"last_collection_timestamp_seconds":int(time.time())})
+        command(["/usr/bin/systemctl","--no-block","stop",unit],5)
         raise RuntimeError("Cannot establish local role") from exc
     state.update(collection_success=1,last_collection_timestamp_seconds=int(time.time()))
-    publish(state)
-    action="start" if state["active"] and state["quorum_members"] >= 2 else "stop"
-    command(["/usr/bin/systemctl","--no-block",action,UNIT],5)
+    publish(qm, state)
+    action=desired_action(state)
+    command(["/usr/bin/systemctl","--no-block",action,unit],5)
 
 if __name__=="__main__":
     main(*sys.argv[1:])
