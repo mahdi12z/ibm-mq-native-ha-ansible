@@ -1,6 +1,6 @@
 # Merge into the existing central Prometheus configuration; do not deploy a new server.
 # Replace the example FQDNs with inventory DNS names. The /discovery HTTP-SD service
-# is an independently managed runtime endpoint on each MQ node (TCP 9160).
+# is installed by monitoring.yml on each MQ node (TCP 9160).
 scrape_configs:
   - job_name: ibmmq
     scrape_interval: 30s
