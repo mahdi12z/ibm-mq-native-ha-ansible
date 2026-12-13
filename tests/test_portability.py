@@ -12,17 +12,17 @@ class Portability(unittest.TestCase):
     def setUp(self):
         base=ROOT/'inventories/example'; self.inv=yaml.safe_load((base/'hosts.yml').read_text());self.site=yaml.safe_load((base/'group_vars/all/site.yml').read_text());self.sec=yaml.safe_load((ROOT/'security.example.yml').read_text())
     def test_inventory_variant(self):
-        mq=self.inv['all']['children']['mq_nodes']; mq['hosts']={f'node-{i}':{'ansible_host':f'198.51.100.{i}','replication_address':f'203.0.113.{i}'} for i in range(1,4)}
+        mq=self.inv['all']['children']['mq_nodes']; mq['hosts']={f'node-{i}':{'ansible_host':f'198.51.100.{i}','replication_address':f'repl-node-{i}.example.net'} for i in range(1,4)}
         self.inv['all']['children']['nginx_nodes']['hosts']={'edge-01':{'ansible_host':'198.51.100.10'}}
         self.site.update(nginx_public_fqdn='queue.example.net',mqweb_backend_tls_name='back.example.net',nginx_https_port=8443,mqweb_port=19443)
         q=self.site['mq_queue_managers'][0];q.update(name='ORDERQM',replication_port=19501,listener_port=15151);self.sec['client_identities'][0]['queue_manager']='ORDERQM'
         self.site['mq_queue_managers'].append(dict(q,name='BILLQM',replication_port=19502,listener_port=15152));self.sec['client_identities'].append(dict(name='billing',queue_manager='BILLQM',certificate_dn='CN=billing'))
-        p=plan(self.inv,self.site,self.sec);self.assertEqual(p['frontend'],'queue.example.net');self.assertEqual(p['endpoints']['repl-ORDERQM-node-1']['ips'],['203.0.113.1']);self.assertIn('remote-BILLQM-node-3',p['endpoints']);self.assertEqual(len(p['endpoints']),24)
+        p=plan(self.inv,self.site,self.sec);self.assertEqual(p['frontend'],'queue.example.net');self.assertEqual(p['endpoints']['repl-ORDERQM-node-1']['dns'],['repl-node-1.example.net']);self.assertEqual(p['endpoints']['repl-ORDERQM-node-1']['ips'],[]);self.assertIn('remote-BILLQM-node-3',p['endpoints']);self.assertEqual(len(p['endpoints']),24)
         with tempfile.TemporaryDirectory() as d:
             d=Path(d);(d/'inventory/group_vars/all').mkdir(parents=True);(d/'state').mkdir();(d/'inventory/hosts.yml').write_text(yaml.safe_dump(self.inv));(d/'inventory/group_vars/all/site.yml').write_text(yaml.safe_dump(self.site));subprocess.run([sys.executable,str(ROOT/'bin/ccdt.py'),str(d/'inventory'),str(d/'state')],check=True,capture_output=True)
             c=json.loads((d/'state/ORDERQM.ccdt.json').read_text());self.assertEqual(c['channel'][0]['clientConnection']['connection'][0],{'host':'198.51.100.1','port':15151});self.assertTrue((d/'state/BILLQM.web.ccdt.json').is_file())
     def test_collision(self):
-        self.inv['all']['children']['mq_nodes']['hosts']['ibmmq1']['replication_address']='192.0.2.2'
+        self.inv['all']['children']['mq_nodes']['hosts']['ibmmq1']['replication_address']='ibmmq2.example.invalid'
         with self.assertRaises(ValueError):validate(self.inv,self.site)
     def test_readback(self):
         with tempfile.TemporaryDirectory() as d:
