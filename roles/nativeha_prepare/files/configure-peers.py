@@ -2,7 +2,7 @@
 """Append exactly three NativeHAInstance stanzas, preserving generated local stanza.
 Never overwrite an unexpected peer set. Stage 05 supplies the local TLS settings.
 """
-import ipaddress, json, os, re, shutil, sys, tempfile
+import json, os, re, sys, tempfile
 from pathlib import Path
 
 def expected_peers(peers, local):
@@ -11,10 +11,19 @@ def expected_peers(peers, local):
     for name,address in peers.items():
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,62}', name):
             raise ValueError('Invalid instance name')
-        match=re.fullmatch(r'([^()]+)\(([0-9]+)\)',address)
+        match=re.fullmatch(r'([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)\(([0-9]+)\)',address)
         if not match or not 1024<=int(match[2])<=65535:
             raise ValueError('Invalid replication address')
-        ipaddress.IPv4Address(match[1])
+        host=match[1]
+        if len(host)>253 or any(not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?',label) for label in host.split('.')):
+            raise ValueError('ReplicationAddress must be a valid DNS hostname')
+        try:
+            import ipaddress
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            raise ValueError('ReplicationAddress must use DNS, not an IP literal')
     if len(set(peers.values()))!=3:
         raise ValueError('Duplicate replication address')
 
