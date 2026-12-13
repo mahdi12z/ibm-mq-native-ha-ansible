@@ -7,6 +7,8 @@ Copy `inventories/example/` to a new private environment directory. Its two requ
 | `nginx_public_fqdn` | actual externally managed web name; frontend SAN |
 | `mqweb_backend_tls_name` | common backend SAN and upstream TLS SNI; distinct from frontend |
 | `nginx_https_port`, `mqweb_port` | HTTPS ports, unique under conservative global allocation |
+| `nginx_status_bind_address`, `nginx_status_port`, `nginx_status_path`, `nginx_status_allowed_cidrs` | NGINX stub_status listener; default 0.0.0.0:18080 with loopback-only allowlist |
+| `nginx_exporter_bind_address`, `nginx_exporter_port` | NGINX exporter listener; default 0.0.0.0:9113, restrict via external firewall |
 | `mq_queue_managers` | list of objects with `name` (A-Z then alphanumeric, <=48), `replication_port`, `listener_port`, `log_file_pages`, `log_primary`, `log_secondary` |
 | `mq_version` | exact 10.0.x.y DEB version; only lab history on 10.0.0.5; certify any other release |
 | `mq_install_path`, `mq_data_root`, `mq_installation` | default `/opt/mqm`, `/var/mqm`, `Installation1`; intentionally restricted pending custom-layout validation |
