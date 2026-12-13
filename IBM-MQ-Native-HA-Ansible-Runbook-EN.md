@@ -1,10 +1,10 @@
-# IBM MQ Native HA Ansible — RC3 end-to-end installation and recovery runbook
+# IBM MQ Native HA Ansible — RC4 end-to-end installation and recovery runbook
 
-**Release:** 1.0.0-rc.3 (implementation candidate)  
+**Release:** 1.0.0-rc.4 (implementation candidate)  
 **Baseline:** IBM MQ 10.0.0.5 Developer media, Ubuntu 24.04 LTS amd64 targets, Python 3.12 controller.  
 **Scope:** three MQ Linux VMs, one dedicated NGINX VM, separate Ansible controller. No Docker, Kubernetes, additional NGINX, VIP, shared disk or CRR.
 
-This runbook consolidates the installation sequence and lessons from the earlier deployment: target-aware offline dependencies, APT simulation failures, existing MQ packages, primary installation, Vault, interrupted deployment, State reuse and frontend HTTPS. It documents the current RC3 implementation, not a verbatim transcript of the older RC2 commands. No host identities, private network addresses, proxy addresses, actual credentials, private paths or raw deployment logs are included. Every value must come from the operator's private environment. CI success is not a new four-VM acceptance test. Developer media is for the authorized lab only; commercial production use is not certified.
+This runbook consolidates the installation sequence and lessons from the earlier deployment: target-aware offline dependencies, APT simulation failures, existing MQ packages, primary installation, Vault, interrupted deployment, State reuse and frontend HTTPS. It documents the current RC4 implementation, not a verbatim transcript of the older RC2 commands. No host identities, private network addresses, proxy addresses, actual credentials, private paths or raw deployment logs are included. Every value must come from the operator's private environment. CI success is not a new four-VM acceptance test. Developer media is for the authorized lab only; commercial production use is not certified.
 
 ## 1. Architecture and network prerequisites
 
@@ -16,7 +16,7 @@ This runbook consolidates the installation sequence and lessons from the earlier
 | MQ application client, mTLS | Each of three MQ listener endpoints via CCDT | 14101 |
 | Native HA TLS replication | Between three MQ nodes | 9501 |
 
-Queue manager, listener and replication port are per-QM inventory values. Application traffic never goes through NGINX. Each QM has one Active instance and two Replicas. NGINX is a web-only single point of failure. Allocate independent ext4/XFS local storage, sufficient capacity and separate failure domains; the initial free-space gate checks at least 15 GiB per relevant filesystem, not workload sizing. Verify DNS and firewall paths externally; this project does not manage firewall or DNS.
+Queue manager, listener and replication port are per-QM inventory values. Application traffic never goes through NGINX. Each QM has one Active instance and two Replicas. NGINX is a web-only single point of failure. Allocate independent ext4/XFS local storage, sufficient capacity and separate failure domains; the initial free-space gate checks at least 15 GiB per relevant filesystem, not workload sizing. Set each MQ node's inventory `replication_address` to its actual DNS hostname (not an IP). All three MQ nodes must resolve each peer; replication certificates use DNS SANs. Keep `ansible_host` as the management address. Verify DNS and firewall paths externally; this project does not manage firewall or DNS.
 
 Keep the frontend FQDN (DNS SAN and NGINX server_name) separate from the shared backend SNI/SAN identity. The backend name is not a load-balanced DNS endpoint. NGINX connects to the actual inventory addresses and validates backend TLS.
 
@@ -43,7 +43,8 @@ Obtain the approved Git source on the connected machine, or transfer an approved
 umask 077
 read -r -p 'Approved Git repository URL: ' REPO_URL
 read -r -p 'New absolute source checkout path: ' PROJECT
-git clone --branch rc3-idempotent-offline-recovery "$REPO_URL" "$PROJECT"
+read -r -p 'Approved branch or tag: ' SOURCE_REF
+git clone --branch "$SOURCE_REF" "$REPO_URL" "$PROJECT"
 cd "$PROJECT"
 git rev-parse HEAD
 cat VERSION
@@ -274,7 +275,7 @@ printf '%s  %s\n' "$MQ_SHA256" "$MQ_ARCHIVE" | sha256sum -c -
 (cd "$NGINX_DEBS" && sha256sum -c SHA256SUMS)
 ~~~
 
-Keep every artifact outside Git. RC3 removes the mandatory **source** SHA256 manifest gate only; media and dependency integrity checks are still required.
+Keep every artifact outside Git. RC4 removes the mandatory **source** SHA256 manifest gate only; media and dependency integrity checks are still required.
 
 ## 7. Configure deployment and create Vault
 
@@ -417,7 +418,7 @@ MQ Explorer is a separate standalone download obtained through IBM's authorized 
 
 ## 12. Recovery and repeat deployment
 
-Use the original inventory, config, State and Vault for a retry. The RC3 deploy command selects a recognized checkpoint. Only retry after reviewing the failure and the supported checkpoint conditions.
+Use the original inventory, config, State and Vault for a retry. The RC4 deploy command selects a recognized checkpoint. Only retry after reviewing the failure and the supported checkpoint conditions.
 
 ~~~bash
 python bin/prepare.py recover-mode "$INV" "$CFG"
@@ -437,7 +438,7 @@ Specialized resume-tls, resume-web, resume-oam and resume-nginx commands remain 
 
 ## 13. Lessons and troubleshooting
 
-| Previous problem | RC3 action / safe diagnosis |
+| Previous problem | RC4 action / safe diagnosis |
 |---|---|
 | Dependency download from wrong OS | Noble amd64 resolver with target dpkg status |
 | APT Exit 100 / incompatible dependencies | Review simulation, rebuild bundle, no forced install |
@@ -474,7 +475,7 @@ If dpkg reports unfinished transactions, stop and arrange approved package repai
 - [ ] Controlled web outage and single-node reboot.
 - [ ] Approved license and operational handover.
 
-Failover and reboot commands are disruptive; run only on a disposable/authorized lab after healthy quorum and approved change window. Use [Failover](docs/FAILOVER.md) and [Backup/restore](docs/BACKUP-RESTORE.md). Retain encrypted backup of private State, inventory, Vault and authorized credentials outside Git. Keep CA/private keys access-controlled. Do not claim RC3 runtime qualification solely from earlier deployment results or GitHub Actions.
+Failover and reboot commands are disruptive; run only on a disposable/authorized lab after healthy quorum and approved change window. Use [Failover](docs/FAILOVER.md) and [Backup/restore](docs/BACKUP-RESTORE.md). Retain encrypted backup of private State, inventory, Vault and authorized credentials outside Git. Keep CA/private keys access-controlled. Do not claim RC4 runtime qualification solely from earlier deployment results or GitHub Actions.
 
 ## 15. Repository hygiene
 
@@ -490,3 +491,25 @@ git diff --cached --stat
 Review the staged diff in a private terminal. Do not commit actual inventory, proxy/DNS settings, package status snapshots, deployment state, media, SSH keys, Vault, certificate/key stores, logs or credentials. Examples may use RFC 5737 documentation addresses and reserved example DNS names only; vendor versions and default service ports are not server identities.
 
 Sanitizing current files does not remove previously committed data from Git history, other refs, forks or caches. History remediation is a separate approved operation; avoid force-pushing or rewriting history without authorization. If credentials are ever exposed, rotate/revoke them through the approved procedure.
+
+
+## Monitoring installation after base deployment
+
+The central Prometheus/Grafana/Alertmanager stack is external. NGINX status and its exporter are installed by the base NGINX play; MQ and Node Exporter require explicit post-deployment stages. Prepare the Node Exporter DEBs with the `node` collector and the MQ exporter build bundle using [the monitoring reference](docs/MONITORING.md) (from the repository root). Use approved Noble amd64 dependencies for each target's package state; the NGINX bundle must contain prometheus-nginx-exporter.
+
+~~~bash
+install -m 0600 monitoring-node.example.yml "$ENV_DIR/monitoring-node.yml"
+install -m 0600 monitoring.example.yml "$ENV_DIR/monitoring.yml"
+export NODE_MON="$ENV_DIR/monitoring-node.yml" MQ_MON="$ENV_DIR/monitoring.yml"
+${EDITOR:-vi} "$NODE_MON"
+${EDITOR:-vi} "$MQ_MON"
+bin/run monitoring-node "$INV" "$NODE_MON" --ask-pass --ask-become-pass
+bin/run monitoring "$INV" "$MQ_MON" --ask-pass --ask-become-pass
+ansible-playbook -i "$INV/hosts.yml" monitoring/verify.yml -e "@$MQ_MON" --ask-pass --ask-become-pass
+~~~
+
+Set bundle paths, the cluster label, explicit unique exporter ports for multiple inventory QMs, bind addresses and the trusted Prometheus source CIDRs in private files before running. Permit remote HTTP only on protected monitoring networks with an external firewall. Discovery runs on all three MQ nodes; only an inventory-defined local Active, synchronized QM with majority quorum is advertised. This is role-aware discovery, not automatic provisioning of arbitrary new QMs. Configure DNS-based HTTP-SD URLs for all three nodes in the external Prometheus, set the actual ports and cluster labels, and include static Node Exporter and NGINX exporter targets. Validate the full central configuration with `promtool check config` and `promtool check rules` before reload. Confirm target health, one active exporter per QM, discovery health, host metrics and NGINX metrics. Run the authorized failover procedure separately and measure discovery/scrape gaps. Do not scrape NGINX stub_status directly from Prometheus.
+
+For existing manual deployments, do not run the clean installation path. Verify healthy quorum and ownership of existing service units first; enable legacy monitoring migration only after reviewing the affected units. The monitoring add-on does not resolve MQ Web Console registration or authentication issues.
+
+See [Architecture](docs/ARCHITECTURE.md) for the monitoring diagram, external HAProxy boundary, supported names and known unresolved items.

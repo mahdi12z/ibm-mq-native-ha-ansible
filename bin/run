@@ -3,23 +3,36 @@ set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
 mode=${1:-}; inv=${2:-}
-usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume-tls/resume-web/resume-oam/resume-nginx/controller-check/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
+usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|monitoring-node|monitoring|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume*/controller-check/monitoring-node/monitoring/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
 [[ -n $mode && -d $inv ]] || { usage; exit 2; }
 inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
 cfg=; target=
-case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
+case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|monitoring-node|monitoring|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
 case "$mode" in web-failover|reboot|native-failover) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2; esac
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) echo 'STOP: unsupported option'; exit 2;; esac; done
 cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
 unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
 python bin/check_contract.py "$inv"
-extra=$(python - "$ROOT" "$inv" "$cfg" "$target" <<'PY'
+extra=$(python - "$ROOT" "$inv" "$cfg" "$target" "$mode" <<'PY'
 import json,sys,yaml,pathlib
-root,inv,cfg,target=sys.argv[1:]; out=dict(release_project_dir=root,release_inventory_dir=inv)
+root,inv,cfg,target,mode=sys.argv[1:]; out=dict(release_project_dir=root,release_inventory_dir=inv)
 if cfg:
-    c=yaml.safe_load(pathlib.Path(cfg).read_text());out.update(release_config_path=cfg,release_state_dir=c['release_state_dir'],release_lab_queue=c['release_lab_queue'])
+    c=yaml.safe_load(pathlib.Path(cfg).read_text())
+    if not isinstance(c,dict): raise SystemExit('STOP: configuration must be a YAML mapping')
+    if mode in {'deploy','resume-tls','resume-web','resume-oam','resume-nginx','controller-check','web','security','web-failover'}:
+        out.update(release_config_path=cfg,release_state_dir=c['release_state_dir'],release_lab_queue=c['release_lab_queue'])
+    elif mode == 'monitoring':
+        allowed={'monitoring_bundle_dir','monitoring_user','monitoring_group','monitoring_bind_address','monitoring_allow_remote_http','monitoring_poll_interval','monitoring_rediscover_interval','monitoring_manage_oam','monitoring_enable_online','monitoring_level','monitoring_queues','monitoring_channels','monitoring_topics','monitoring_subscriptions','monitoring_hide_jobname','monitoring_ports','monitoring_cluster','monitoring_migrate_legacy','monitoring_discovery_bind_address','monitoring_discovery_port','monitoring_discovery_allowed_cidrs'}
+        if set(c)-allowed or not c.get('monitoring_bundle_dir','').startswith('/'):
+            raise SystemExit('STOP: invalid monitoring config or bundle path')
+        out.update(c)
+    elif mode == 'monitoring-node':
+        allowed={'monitoring_node_deb_dir','monitoring_node_bind','monitoring_node_allow_remote_http'}
+        if set(c)-allowed or not c.get('monitoring_node_deb_dir','').startswith('/'):
+            raise SystemExit('STOP: invalid Node Exporter config or bundle path')
+        out.update(c)
 if target:out.update(acceptance_target=target,acceptance_qm=target)
 print(json.dumps(out))
 PY
@@ -35,7 +48,11 @@ validate)
   python tests/test_portability.py
   python tests/test_nginx.py
   python tests/test_offline_recovery.py
-  for file in audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  python tests/test_monitoring.py
+  python tests/test_nativeha_dns.py
+  python tests/test_monitoring_config.py
+  python tests/test_discovery.py
+  for file in audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)
@@ -82,6 +99,8 @@ PY
 )
   python acceptance/web_probe.py "$inv" "$state" --require-dns;;
 security) runplay acceptance/security.yml "$@";;
+monitoring-node) runplay monitoring-node.yml "$@";;
+monitoring) runplay monitoring.yml "$@";;
 web-failover) runplay acceptance/web-failover.yml "$@";;
 reboot) runplay acceptance/reboot.yml "$@";;
 native-failover) runplay acceptance/native-failover.yml "$@";;

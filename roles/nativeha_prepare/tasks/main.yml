@@ -1,14 +1,31 @@
-- name: Check queue manager contract and host replication address
+- name: Check queue manager contract and DNS-based replication topology
   ansible.builtin.assert:
     that:
     - qm.name is match('^[A-Z][A-Z0-9]{0,47}$')
     - groups['mq_nodes'] | length == 3
-    - replication_address in ansible_facts['all_ipv4_addresses']
+    - replication_address is match('^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$')
+    - replication_address is not match('^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$')
+    - (groups['mq_nodes'] | map('extract', hostvars, 'replication_address') | map('lower') | unique | list | length) == 3
     - mq_first_start_requires_tls | bool
     - mq_replication_tls_required | bool
     - qm.replication_port | int >= 1024
     - qm.listener_port | int >= 1024
     - qm.listener_port | int != qm.replication_port | int
+- name: Resolve every Native HA replication hostname from this node
+  ansible.builtin.command:
+    argv: [getent, ahostsv4, "{{ hostvars[item].replication_address }}"]
+  loop: "{{ groups['mq_nodes'] | sort }}"
+  changed_when: false
+  register: stage04_peer_dns
+- name: Require each replication hostname to resolve
+  ansible.builtin.assert:
+    that:
+    - item.rc == 0
+    - item.stdout | trim | length > 0
+    fail_msg: "Replication DNS lookup failed for {{ hostvars[item.item].replication_address }} from {{ inventory_hostname }}"
+  loop: "{{ stage04_peer_dns.results }}"
+  loop_control:
+    label: "{{ item.item }}"
 - name: Resolve data path
   ansible.builtin.set_fact:
     stage04_qm_dir: '{{ mq_data_root }}/qmgrs/{{ qm.name }}'

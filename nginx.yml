@@ -145,12 +145,55 @@
       dest: /etc/nginx/conf.d/fourvm-mqweb.conf
       mode: '0644'
     register: nginx_vhost
+  - name: Install NGINX exporter from the approved offline package bundle
+    ansible.builtin.include_tasks: tasks/offline-debs.yml
+    vars:
+      ubuntu_deb_packages: [prometheus-nginx-exporter]
+  - name: Create unprivileged NGINX exporter group
+    ansible.builtin.group:
+      name: nginx-exporter
+      system: true
+  - name: Create unprivileged NGINX exporter account
+    ansible.builtin.user:
+      name: nginx-exporter
+      group: nginx-exporter
+      system: true
+      shell: /usr/sbin/nologin
+      create_home: false
+      password_lock: true
+  - name: Render restricted NGINX stub_status listener
+    ansible.builtin.template:
+      src: nginx-prometheus-status.conf.j2
+      dest: /etc/nginx/conf.d/prometheus-status.conf
+      owner: root
+      group: root
+      mode: '0644'
+      backup: true
+    register: nginx_status_config
+  - name: Stop and disable package-provided exporter unit
+    ansible.builtin.systemd_service:
+      name: prometheus-nginx-exporter.service
+      state: stopped
+      enabled: false
+  - name: Render dedicated hardened NGINX exporter unit
+    ansible.builtin.template:
+      src: ibm-mq-nginx-exporter.service.j2
+      dest: /etc/systemd/system/ibm-mq-nginx-exporter.service
+      owner: root
+      group: root
+      mode: '0644'
+      backup: true
+    register: nginx_exporter_unit
+  - name: Reload systemd when the custom exporter unit changes
+    ansible.builtin.systemd_service:
+      daemon_reload: true
+    when: nginx_exporter_unit.changed
   - name: Record pending configuration reload before validation
     ansible.builtin.copy:
       dest: '{{ nginx_tls_dir }}/.reload-pending'
       content: 'reload pending'
       mode: '0600'
-    when: nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed
+    when: nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed or nginx_status_config.changed
   - name: Check NGINX configuration
     ansible.builtin.command: nginx -t
     changed_when: false
@@ -165,11 +208,33 @@
       state: reloaded
     when:
     - nginx_previous_status.rc == 0
-    - nginx_previous_pending.stat.exists or nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed
+    - nginx_previous_pending.stat.exists or nginx_frontend_ca.changed or nginx_tls_files.changed or nginx_default_removed.changed or nginx_vhost.changed or nginx_status_config.changed
   - name: Clear reload marker after successful activation
     ansible.builtin.file:
       path: '{{ nginx_tls_dir }}/.reload-pending'
       state: absent
+  - name: Start and enable dedicated NGINX exporter
+    ansible.builtin.systemd_service:
+      name: ibm-mq-nginx-exporter.service
+      daemon_reload: true
+      enabled: true
+      state: "{{ 'restarted' if nginx_exporter_unit.changed else 'started' }}"
+  - name: Verify local NGINX stub_status endpoint
+    ansible.builtin.uri:
+      url: "http://127.0.0.1:{{ nginx_status_port | default(18080) }}{{ nginx_status_path | default('/stub_status') }}"
+      use_proxy: false
+      return_content: true
+      status_code: 200
+    register: nginx_status_http
+    failed_when: nginx_status_http.status != 200 or 'Active connections:' not in nginx_status_http.content
+  - name: Verify NGINX exporter endpoint
+    ansible.builtin.uri:
+      url: "http://127.0.0.1:{{ nginx_exporter_port | default(9113) }}/metrics"
+      use_proxy: false
+      return_content: true
+      status_code: 200
+    register: nginx_exporter_http
+    failed_when: nginx_exporter_http.status != 200 or '# TYPE' not in nginx_exporter_http.content
 - name: Generate client handover and verify web domain from controller
   hosts: localhost
   connection: local

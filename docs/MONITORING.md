@@ -1,6 +1,6 @@
 # Native IBM MQ monitoring — independent add-on
 
-**Status:** implementation candidate. Manual Local Binding, restricted OAM and 214 metric families observed on the existing active lab node. Automated three-node rollout, replica output parsing, runtime failover and alert delivery are not yet validated. Do not treat this branch as production-qualified until acceptance passes.
+**Status:** automation candidate. The repository contains per-QM role-gated MQ exporters, a local HTTP service-discovery agent, Node Exporter support, and NGINX stub_status/exporter configuration. Manual MQ exporter metrics were observed in the lab; automated three-node discovery, exporter failover, NGINX scrape and alert delivery still require runtime acceptance. Do not treat this branch as production-qualified until acceptance passes.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ All three MQ nodes receive identical binary and configuration; local role decide
 
 ## Scope and compatibility
 
-Existing healthy three-node Native HA group, one queue manager, Ubuntu 24.04 amd64, same exact configured MQ release and installation path. Existing inventory group mq_nodes and mq_queue_managers are authoritative. No new inventory or private deployment state is needed. The default configuration follows the tested manual lab except keepRunning=false and role-gated systemd, to prevent replica reconnect storms. Optional node monitoring includes nginx_nodes for host metrics only. NGINX HTTP metrics, certificate probes, security log collection, synthetic application transactions and a full Grafana dashboard are separate follow-on work, not implemented here.
+Existing healthy three-node Native HA group, one queue manager, Ubuntu 24.04 amd64, same exact configured MQ release and installation path. Existing inventory group mq_nodes and mq_queue_managers are authoritative. No new inventory or private deployment state is needed. The default configuration follows the tested manual lab except keepRunning=false and role-gated systemd, to prevent replica reconnect storms. Optional Node Exporter includes nginx_nodes for host metrics. The NGINX playbook also installs the Noble NGINX exporter from the offline dependency bundle and configures stub_status. Certificate probes, security log collection, synthetic application transactions and a full Grafana dashboard remain separate follow-on work.
 
 ## 1. Prepare online build host
 
@@ -41,7 +41,9 @@ test -r /opt/mqm/lib64/libmqm_r.so
 Clone this branch on the build/controller host (or transfer its approved source archive into airgap):
 
 ```bash
-git clone --branch feature/native-mq-monitoring https://github.com/mahdi12z/ibm-mq-native-ha-ansible.git
+read -r -p 'Approved source ref: ' SOURCE_REF
+read -r -p 'Approved repository URL: ' REPO_URL
+git clone --branch "$SOURCE_REF" "$REPO_URL"
 cd ibm-mq-native-ha-ansible
 export ARTIFACT="$HOME/approved-mq-monitoring-v6"
 bash monitoring/build-native.sh "$ARTIFACT" /opt/mqm 10.0.0.5
@@ -135,7 +137,47 @@ Restore saved configuration/unit backups only after review, then daemon-reload. 
 - Actual replica dspmq output and role parser under degraded states.
 - Three-node rollout, idempotency, local OAM after failover, HTTP scrape freshness.
 - Offline Node Exporter package closure, central firewall, Prometheus rules and delivery.
-- Additional collectors: listener, certificate, NGINX HTTP, error logs, per-application and synthetic mTLS tests.
+- Additional collectors: listener, certificate, error logs, per-application and synthetic mTLS tests.
 - Full dashboard and rules based on captured live metric definitions, not guessed names.
 
 The manually tested MQ endpoint had 208 then 214 metric families and successful restricted local authentication. Existing channels stayed intact. The Dead Letter Queue exists but QMGR DEADQ was empty; this branch deliberately does not assign it or change message routing.
+
+
+## 9. Operational Prometheus scrape profile (December 2026)
+
+The deployed scrape design uses inventory DNS names rather than embedding production IPs:
+
+| Component | Endpoint | Purpose |
+|---|---:|---|
+| MQ exporter | per-QM configured port (for example 9157/9158) | Metrics from the current Active instance |
+| MQ HTTP service discovery | TCP 9160, /discovery | Returns current exporter target groups; refreshed every 30 seconds |
+| Discovery health | TCP 9160, /metrics | Health of the local discovery endpoint; scraped every 15 seconds |
+| Node Exporter | TCP 9100 | Host and Native HA textfile metrics on all three MQ nodes and NGINX |
+| NGINX stub_status | TCP 18080, /stub_status | Local input to NGINX exporter |
+| NGINX exporter | TCP 9113, /metrics | NGINX metrics for central Prometheus |
+
+monitoring/prometheus.example.yml is a scrape-profile example for an existing Prometheus server. Replace .example.invalid DNS names with the same inventory FQDNs used by the environment. The repository deploys monitoring/discovery.py as ibm-mq-discovery.service on all three MQ nodes. It reads local Native HA role/quorum state and returns a target only when that local QM is Active, in sync and has quorum. It exposes standard Prometheus HTTP-SD JSON at /discovery and health metrics at /metrics. The Ansible playbook validates both endpoints locally; remote reachability and real Prometheus ingestion still require runtime acceptance. Set monitoring_discovery_bind_address to 0.0.0.0 and provide only trusted monitoring_discovery_allowed_cidrs (local loopback is always retained for self-verification) when central Prometheus must reach port 9160; the default is loopback-only.
+
+The NGINX exporter is configured to read http://127.0.0.1:18080/stub_status and expose its metrics on 0.0.0.0:9113. The stub_status listener in the current runtime was configured on 0.0.0.0:18080. Keep TCP 18080 restricted to the NGINX host or trusted local access; do not expose it to untrusted networks. Allow TCP 9113 only from the Prometheus scraper. The NGINX playbook installs the Ubuntu Noble prometheus-nginx-exporter package from ubuntu_nginx_deb_dir and manages a dedicated hardened systemd unit. The package-provided service is disabled to avoid competing listeners. TCP 9113 must be allowed only from the central Prometheus scraper by the external firewall.
+
+The alert examples now aggregate active exporter reachability by both cluster and qmgr, not only by cluster. This is required when multiple independent Native HA Queue Managers share the same three hosts. Ensure the HTTP-SD endpoint attaches a stable qmgr label to each discovered target. Validate the final central configuration with promtool check config and promtool check rules before reload.
+
+
+## 10. Run the monitoring stages after the base deployment
+
+The main site playbook deploys the NGINX stub_status endpoint and NGINX exporter as part of nginx.yml. MQ exporters and the HTTP-SD agent, plus Node Exporter on MQ/NGINX nodes, are explicit post-deployment stages so their offline bundles and remote-scrape ACLs must be approved before enabling them.
+
+```bash
+# First: Node Exporter on all MQ nodes and NGINX. Use a private vars file copied from monitoring-node.example.yml.
+bin/run monitoring-node inventories/production /secure/config/monitoring-node.yml
+
+# Second: per-QM exporters, OAM and Active-aware HTTP service discovery.
+# Use a private vars file copied from monitoring.example.yml.
+bin/run monitoring inventories/production /secure/config/monitoring.yml
+```
+
+Run Node Exporter before the MQ monitoring stage because the latter writes Native HA textfile metrics into its configured textfile directory. For a central Prometheus scraper, explicitly set the MQ exporter and Node Exporter bind addresses to the intended reachable interface, enable their remote HTTP flags, set the discovery bind address to 0.0.0.0 and populate the discovery CIDR allowlist with only the Prometheus source addresses. Apply firewall allowlists for TCP 9100, the configured per-QM exporter ports, TCP 9160 and TCP 9113. Keep NGINX stub_status TCP 18080 loopback-only; the NGINX exporter reads it locally. Do not expose TCP 18080 to Prometheus or untrusted networks.
+
+### RC4 review notes
+
+The HTTP-SD allowlist always retains loopback for local probes, even when only remote scraper CIDRs are configured. Dynamic role discovery covers **inventory-defined QMs**, not enrollment of arbitrary new QMs. The current QM name contract excludes underscores; do not use FRA_FDCS as a supported inventory example yet. Use the same private monitoring YAML in `monitoring/verify.yml` via `-e @...` so custom ports and labels are respected. In rollback, disable `ibm-mq-discovery.service` and the per-QM `ibm-mq-monitoring@<QM>.timer` / `ibm-mq-prometheus@<QM>.service` units after enumerating configured QMs; do not stop the MQ instances. The no-exporter alert uses discovery's per-QM role series as a zero-valued expected set, so a vanished HTTP-SD target is detectable while discovery itself remains reachable; independent discovery endpoint alerts cover failed discovery scrapes. All-discovery loss still prevents per-QM attribution and requires an external expected-inventory rule if needed. Validate rules with promtool on the central server. HAProxy monitoring is external and not automated by this source tree.

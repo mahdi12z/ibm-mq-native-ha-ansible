@@ -23,3 +23,8 @@ monitoring_subscriptions: ["*"]
 monitoring_hide_jobname: false
 # Explicit approval required to expose HTTP outside loopback; configure firewall first.
 monitoring_allow_remote_http: false
+# HTTP-SD is loopback-only by default. For central Prometheus, set bind to 0.0.0.0
+# and list only the trusted Prometheus scraper IP/CIDRs here.
+monitoring_discovery_bind_address: "127.0.0.1"
+monitoring_discovery_port: 9160
+monitoring_discovery_allowed_cidrs: []

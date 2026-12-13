@@ -1,16 +1,47 @@
-# Merge into an existing central Prometheus configuration, not a standalone deployment.
-# Replace RFC5737 example addresses; maintain firewall allowlist.
+# Merge into the existing central Prometheus configuration; do not deploy a new server.
+# Replace the example FQDNs with inventory DNS names. The /discovery HTTP-SD service
+# is installed by monitoring.yml on each MQ node (TCP 9160).
 scrape_configs:
   - job_name: ibmmq
     scrape_interval: 30s
     scrape_timeout: 20s
+    metrics_path: /metrics
+    http_sd_configs:
+      - url: http://ibmmq1.example.invalid:9160/discovery
+        refresh_interval: 30s
+      - url: http://ibmmq2.example.invalid:9160/discovery
+        refresh_interval: 30s
+      - url: http://ibmmq3.example.invalid:9160/discovery
+        refresh_interval: 30s
+
+  - job_name: ibmmq-discovery-health
+    scrape_interval: 15s
+    metrics_path: /metrics
     static_configs:
-      - targets: ["192.0.2.1:9157", "192.0.2.2:9157", "192.0.2.3:9157"]
+      - targets:
+          - ibmmq1.example.invalid:9160
+          - ibmmq2.example.invalid:9160
+          - ibmmq3.example.invalid:9160
         labels:
           cluster: example-mq
+
   - job_name: ibmmq-node
     scrape_interval: 15s
     static_configs:
-      - targets: ["192.0.2.1:9100", "192.0.2.2:9100", "192.0.2.3:9100", "192.0.2.4:9100"]
+      - targets:
+          - ibmmq1.example.invalid:9100
+          - ibmmq2.example.invalid:9100
+          - ibmmq3.example.invalid:9100
+          - nginx.example.invalid:9100
         labels:
           cluster: example-mq
+
+  - job_name: nginx-exporter
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["nginx.example.invalid:9113"]
+        labels:
+          cluster: example-mq
+
+# NGINX exporter reads the local stub_status endpoint on TCP 18080.
+# Do not scrape 18080 directly; scrape the exporter on 9113.

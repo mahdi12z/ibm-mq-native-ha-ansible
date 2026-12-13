@@ -25,12 +25,18 @@
           - monitoring_group not in ['root','mqm']
           - monitoring_bind_address is match('^[0-9.]+$')
           - monitoring_bind_address == '127.0.0.1' or monitoring_allow_remote_http | bool
+          - monitoring_discovery_port | int >= 1024
+          - monitoring_discovery_port | int <= 65535
+          - monitoring_discovery_bind_address in ['127.0.0.1', '0.0.0.0']
+          - monitoring_discovery_allowed_cidrs is sequence
+          - monitoring_discovery_allowed_cidrs is not string
+          - monitoring_discovery_bind_address == '127.0.0.1' or monitoring_discovery_allowed_cidrs | length > 0
     - name: Validate plan on controller
       ansible.builtin.command:
         argv:
           - python3
           - "{{ playbook_dir }}/monitoring/plan.py"
-          - "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"
+          - "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, monitoring_discovery_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"
       delegate_to: localhost
       become: false
       changed_when: false
@@ -99,12 +105,34 @@
         that: monitoring_migrate_legacy | bool or ('ActiveState=active' not in mon_legacy_timer.stdout and 'UnitFileState=enabled' not in mon_legacy_timer.stdout)
     - name: Validate actual TCP port ownership
       ansible.builtin.script:
-        cmd: "monitoring/check-ports.py {{ mon_plan.qms | to_json | quote }} {{ (monitoring_migrate_legacy | bool) | ternary('yes','no') }}"
+        cmd: "monitoring/check-ports.py {{ mon_plan.qms | to_json | quote }} {{ (monitoring_migrate_legacy | bool) | ternary('yes','no') }} {{ [monitoring_discovery_port] | to_json | quote }}"
         executable: /usr/bin/python3
       changed_when: false
     - name: Stage shared account, binary and templates
       ansible.builtin.include_role:
         name: mq_monitoring
+    - name: Enable the local read-only HTTP discovery service on all MQ nodes
+      ansible.builtin.systemd_service:
+        name: ibm-mq-discovery.service
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if mon_discovery_script.changed or mon_discovery_config.changed or mon_units.changed else 'started' }}"
+    - name: Verify local HTTP discovery JSON endpoint
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/discovery"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: mon_discovery_http
+      failed_when: mon_discovery_http.status != 200 or mon_discovery_http.json is not defined
+    - name: Verify local HTTP discovery health metrics
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/metrics"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: mon_discovery_metrics
+      failed_when: mon_discovery_metrics.status != 200 or 'mq_http_sd_up' not in mon_discovery_metrics.content
     - name: Recheck each role immediately before configuring OAM
       become_user: mqm
       ansible.builtin.command:

@@ -18,8 +18,13 @@ def fqdn(value):
             re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+', value) is not None
             and not value.rsplit('.', 1)[1].isdigit())
 
+def dns_hostname(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 253 or value.endswith('.'):
+        return False
+    return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label, re.I) for label in value.split('.'))
+
 def validate(inventory, site):
-    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile'}
+    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile','nginx_status_bind_address','nginx_status_port','nginx_status_path','nginx_status_allowed_cidrs','nginx_exporter_bind_address','nginx_exporter_port'}
     require(set(site)<=allowed_site,'Unexpected site variable; do not override safety gates')
     a = inventory['all']; groups = a['children']
     require(set(inventory) == {'all'} and set(a) == {'vars','children'}, 'Unexpected inventory root')
@@ -38,10 +43,8 @@ def validate(inventory, site):
         require(set(host) == ({'ansible_host','replication_address'} if name in mq else {'ansible_host'}), 'Unexpected host variables')
         ip=ipaddress.IPv4Address(host['ansible_host']); require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), 'Invalid target IP'); addresses.append(ip)
         if name in mq:
-            r=ipaddress.IPv4Address(host['replication_address']); require(not (r.is_loopback or r.is_unspecified or r.is_multicast), 'Invalid replication address'); repl.append(r)
-    require(len(set(addresses)) == 4 and len(set(repl)) == 3 and addresses[-1] not in repl, 'Duplicate or conflicting addresses')
-    for node,v in mq.items():
-        require(v['replication_address'] not in {x['ansible_host'] for n,x in (mq|proxy).items() if n!=node}, 'Replication IP collides with another host')
+            r=host['replication_address']; require(dns_hostname(r) and not re.fullmatch(r'(?:[0-9]{1,3}\.){3}[0-9]{1,3}', r), 'ReplicationAddress must be a DNS hostname, not an IP literal'); repl.append(r.lower())
+    require(len(set(addresses)) == 4 and len(set(repl)) == 3, 'Duplicate or conflicting addresses')
     for key in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required'):
         require(site[key] is True, f'{key} must remain true')
     for key in ('nginx_allow_ip_frontend','site_deployment_ready'):
@@ -62,6 +65,23 @@ def validate(inventory, site):
     require(site.get('mq_install_path','/opt/mqm')=='/opt/mqm' and site.get('mq_data_root','/var/mqm')=='/var/mqm' and site.get('mq_installation','Installation1')=='Installation1', 'Only default IBM DEB installation and data layout supported')
     require(type(site.get('mq_nofile',10240)) is int and site.get('mq_nofile',10240)>=10240,'mq_nofile must be integer >=10240')
     require(site['nginx_https_port']!=80, 'NGINX HTTPS must not use HTTP port 80')
+    status_port=site.get('nginx_status_port',18080)
+    exporter_port=site.get('nginx_exporter_port',9113)
+    for key,value in (('nginx_status_port',status_port),('nginx_exporter_port',exporter_port)):
+        require(type(value) is int and 1024 <= value <= 65535, 'Invalid NGINX monitoring port: '+key)
+        used.append(value)
+    require(len(used)==len(set(used)), 'Monitoring ports collide with another configured port')
+    for key,value in (('nginx_status_bind_address',site.get('nginx_status_bind_address','0.0.0.0')),('nginx_exporter_bind_address',site.get('nginx_exporter_bind_address','0.0.0.0'))):
+        require(value in ('127.0.0.1','0.0.0.0'), 'Unsupported NGINX monitoring bind address: '+key)
+    status_path=site.get('nginx_status_path','/stub_status')
+    require(isinstance(status_path,str) and re.fullmatch(r'/[A-Za-z0-9/_-]+',status_path), 'Invalid NGINX status path')
+    status_cidrs=site.get('nginx_status_allowed_cidrs',['127.0.0.1/32','::1/128'])
+    require(isinstance(status_cidrs,list) and all(isinstance(x,str) for x in status_cidrs), 'Invalid NGINX status allowlist')
+    try:
+        status_networks=[ipaddress.ip_network(x,strict=False) for x in status_cidrs]
+    except ValueError as exc:
+        raise ValueError('Invalid NGINX status CIDR') from exc
+    require(any(ipaddress.ip_address('127.0.0.1') in network for network in status_networks), 'NGINX exporter must be allowed to read stub_status over loopback')
     return name
 
 if __name__ == '__main__':

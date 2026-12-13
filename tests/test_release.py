@@ -13,7 +13,7 @@ from nativeha_tls import render
 from csr_policy import check_set
 
 def fixture():
-    hosts={f'ibmmq{i}':{'ansible_host':f'192.0.2.{i}','replication_address':f'192.0.2.{i}'} for i in range(1,4)}
+    hosts={f'ibmmq{i}':{'ansible_host':f'192.0.2.{i}','replication_address':f'ibmmq{i}.example.internal'} for i in range(1,4)}
     inv={'all':{'vars':{'ansible_user':'dev','ansible_port':22},'children':{'mq_nodes':{'hosts':hosts},'nginx_nodes':{'hosts':{'nginx':{'ansible_host':'192.0.2.4'}}}}}}
     site={k:True for k in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required')}
     site.update(nginx_allow_ip_frontend=False,site_deployment_ready=False,mq_storage_mode='independent_local',mq_client_route='direct_ccdt',mqweb_backend_tls_name='ibmmq-backend.internal',nginx_public_fqdn='mq.example.internal',mqweb_port=9443,nginx_https_port=443,mq_queue_managers=[dict(name='QM01',replication_port=9501,listener_port=14101,log_file_pages=8192,log_primary=10,log_secondary=10)])
@@ -99,7 +99,7 @@ class Release(unittest.TestCase):
             f=d/'csr/frontend.csr'; f.write_bytes((d/'csr/web-ibmmq1.csr').read_bytes())
             with self.assertRaises(ValueError): check_set(p,d/'csr')
     def test_tls_transform(self):
-        old='NativeHALocalInstance:\n   Name=ibmmq1\nNativeHAInstance:\n   Name=ibmmq2\n   ReplicationAddress=192.0.2.2(9501)\n'
+        old='NativeHALocalInstance:\n   Name=ibmmq1\nNativeHAInstance:\n   Name=ibmmq2\n   ReplicationAddress=ibmmq2.example.internal(9501)\n'
         new=render(old,'ibmmq1','/var/mqm/qmgrs/QM01/ssl/nativeha/keystore'); self.assertEqual(new,render(new,'ibmmq1','/var/mqm/qmgrs/QM01/ssl/nativeha/keystore'))
         with self.assertRaises(ValueError): render(new,'ibmmq1','/var/mqm/qmgrs/QM02/ssl/nativeha/keystore')
     def test_templates(self):

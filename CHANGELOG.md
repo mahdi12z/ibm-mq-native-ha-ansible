@@ -1,18 +1,14 @@
 # Changelog
 
-## 1.0.0-rc.3 — offline and recovery candidate
+## 1.0.0-rc.4 — DNS replication and monitoring integration candidate
 
-- Issue all private lab roots and signed endpoint certificates for ten calendar years. Keep validation compatible with existing shorter-lived deployments.
+- Require DNS hostnames for Native HA `ReplicationAddress`; resolve all three peer names from every MQ node before creating a Queue Manager. Keep SSH/application management addresses separate.
+- Issue replication certificates with DNS SANs rather than embedding replication IPs.
+- Correct monitoring fixture expectations, execute monitoring tests in release validation, and scope active-exporter alert cardinality per Queue Manager.
+- Add the operational Prometheus HTTP-SD, discovery-health, Node Exporter and NGINX exporter scrape profile using inventory-derived targets.
+- Deploy the MQ HTTP-SD agent from monitoring.yml and the NGINX exporter from nginx.yml; add repeatable bin/run monitoring-node and bin/run monitoring stages.
+- Extend the offline DEB collector with a Node Exporter bundle kind and include prometheus-nginx-exporter in the NGINX bundle.
+- MQ Web Console Remote Queue Manager connection behavior remains unresolved and is deliberately excluded from this release's finalized scope.
 
-- Target-aware offline APT collection, private local package index, package-only MQ adoption and primary reconciliation.
-- Remove mandatory source SHA256 gate; preserve IBM media, DEB and PKI checks.
-- Reuse original State and Vault for supported deployment checkpoints, preserve registered remote definitions and CCDT, conditional mqweb restart and NGINX reload.
-- Add explicit frontend DNS/TLS diagnostics and safe recovery boundaries. Runtime qualification on disposable four-VM lab remains required.
 
-## 1.0.0-rc.2
-
-- Based on the supplied 61-file integrity-verified integration bundle, including the revised safe media archive parser and tests.
-- Generalized Stage24C PTY helper with bounded two-password input, absolute CCDT path, console-list readback, exact identifier matching, config path and keyfile parameters, post-start readback, and sequential web-only restart. Previous lab-only recovery excluded.
-- Standalone inventory/example inputs, encrypted credential generation, dependency and controller paths, stronger validation and no old environment addresses in reusable logic.
-- Added portable health, backend TLS/frontend DNS, policy and native client tests, controlled web/native failover and reboot commands. Added schema validation against actual installed IBM CCDT schema.
-- Added English runbooks, private-repository publication instructions, CI source checks, and baseline secret scanning. RC2 is not certified; no new VM contacted.
+- Review: align RC4 installation and architecture documents, record external HAProxy and unsupported QM naming/runtime enrollment boundaries, preserve loopback in discovery ACLs, and detect missing HTTP-SD targets while discovery health remains available.

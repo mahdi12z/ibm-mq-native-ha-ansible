@@ -1,6 +1,6 @@
 # Validation status
 
-RC3 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC3 installer. New four-VM runtime qualification remains mandatory.
+RC4 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC4 installer. New four-VM runtime qualification remains mandatory.
 
 | Gate | Required result |
 |---|---|
@@ -19,3 +19,15 @@ RC3 is an implementation candidate. Source validation and fixtures do not certif
 | GitHub | independent secret scan, private repo, CI pass, no media or runtime material |
 
 No commercial license approval, live failover/reboot, installed MQ schema, actual MQ command/JKS/CMS/Liberty behavior, client auth or UI login was verified by this packaging run. Do not tag stable or claim production readiness until independently reviewed evidence passes. The older `VALIDATION-LOCAL.txt` is historical evidence only. See current GitHub Actions for source validation and record new lab acceptance privately.
+
+## RC4 additional gates
+
+| Gate | Required result |
+|---|---|
+| Peer DNS | All peers resolve on every MQ node; DNS SANs verify; no IP replication literals |
+| Discovery | Trusted scraper and local probes succeed; untrusted remote access denied; only healthy local active QMs advertised |
+| Monitoring | Explicit Node Exporter and MQ monitoring stages, NGINX exporter from offline bundle; independent QM labels and no-target alert |
+| Central rules | promtool checks, actual target ingestion and controlled failover scrape-gap measurement |
+| Known open gaps | FRA_FDCS underscore support across the contract, remote web behavior, arbitrary runtime QM enrollment and external HAProxy topology are not qualified |
+
+Do not infer full production parity from passing static fixtures. No clean four-VM run or external HAProxy validation was performed during this review.

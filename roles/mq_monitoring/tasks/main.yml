@@ -39,7 +39,7 @@
     mode: "{{ item.mode }}"
   loop:
     - {path: /opt/mq-exporter, group: root, mode: '0755'}
-    - {path: /etc/mq-exporter, group: "{{ monitoring_group }}", mode: '0750'}
+    - {path: /etc/mq-exporter, group: root, mode: '0755'}
     - {path: /var/lib/ibm-mq-monitoring, group: root, mode: '0755'}
     - {path: /var/lib/ibm-mq-monitoring/textfile, group: root, mode: '0755'}
 - name: Install approved native binary
@@ -66,6 +66,23 @@
     group: root
     mode: '0755'
   loop: [configure-mq.py, reconcile.py]
+- name: Install read-only Native HA HTTP discovery helper
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/monitoring/discovery.py"
+    dest: /opt/mq-exporter/discovery.py
+    owner: root
+    group: root
+    mode: '0755'
+  register: mon_discovery_script
+- name: Render per-node discovery configuration
+  ansible.builtin.template:
+    src: mq-discovery.json.j2
+    dest: /etc/mq-exporter/discovery.json
+    owner: root
+    group: mqm
+    mode: '0640'
+    backup: true
+  register: mon_discovery_config
 - name: Render exporter config for every QM
   ansible.builtin.template:
     src: mq_prometheus.yaml.j2
@@ -84,7 +101,7 @@
     group: root
     mode: '0644'
     backup: true
-  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer]
+  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer, ibm-mq-discovery.service]
   register: mon_units
 - name: Reload service manager only when units changed
   ansible.builtin.systemd_service:
@@ -92,6 +109,10 @@
   when: mon_units.changed
 - name: Validate concrete unit instances
   ansible.builtin.command:
-    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer"]
+    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer", ibm-mq-discovery.service]
   loop: "{{ mon_plan.qms }}"
+  changed_when: false
+- name: Validate discovery unit
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, ibm-mq-discovery.service]
   changed_when: false

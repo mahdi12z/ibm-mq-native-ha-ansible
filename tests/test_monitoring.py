@@ -19,10 +19,10 @@ class NativeHA(unittest.TestCase):
     def test_active(self):
         s=mod.parse(sample(),"TESTQM")
         self.assertEqual(s["active"],1)
-        self.assertEqual(s["backlog_bytes"],0)
+        self.assertEqual(s["backlog_kilobytes"],0)
     def test_replica_uses_local_not_other_peer(self):
         s=mod.parse(sample("Replica","2/3","no",123),"TESTQM")
-        self.assertEqual((s["active"],s["quorum_members"],s["in_sync"],s["backlog_bytes"]),(0,2,0,123))
+        self.assertEqual((s["active"],s["quorum_members"],s["in_sync"],s["backlog_kilobytes"]),(0,2,0,123))
     def test_unknown(self):
         for raw in ("",sample("Unknown"),sample(quorum="4/3"),sample(backlog=-1),sample().replace("INSTANCE(node-a) ROLE(Active)","INSTANCE(node-z) ROLE(Active)")):
             with self.subTest(raw=raw):
