@@ -66,6 +66,22 @@
     group: root
     mode: '0755'
   loop: [configure-mq.py, reconcile.py]
+- name: Install read-only Native HA HTTP discovery helper
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/monitoring/discovery.py"
+    dest: /opt/mq-exporter/discovery.py
+    owner: root
+    group: root
+    mode: '0755'
+- name: Render per-node discovery configuration
+  ansible.builtin.template:
+    src: mq-discovery.json.j2
+    dest: /etc/mq-exporter/discovery.json
+    owner: root
+    group: mqm
+    mode: '0640'
+    backup: true
+  register: mon_discovery_config
 - name: Render exporter config for every QM
   ansible.builtin.template:
     src: mq_prometheus.yaml.j2
@@ -84,7 +100,7 @@
     group: root
     mode: '0644'
     backup: true
-  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer]
+  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer, ibm-mq-discovery.service]
   register: mon_units
 - name: Reload service manager only when units changed
   ansible.builtin.systemd_service:
@@ -94,4 +110,21 @@
   ansible.builtin.command:
     argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer"]
   loop: "{{ mon_plan.qms }}"
+  changed_when: false
+- name: Render MQ HTTP discovery service unit
+  ansible.builtin.template:
+    src: ibm-mq-discovery.service.j2
+    dest: /etc/systemd/system/ibm-mq-discovery.service
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  register: mon_discovery_unit
+- name: Reload systemd when discovery unit changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: mon_discovery_unit.changed
+- name: Validate discovery unit
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, ibm-mq-discovery.service]
   changed_when: false
