@@ -68,7 +68,7 @@
         - name: Check both survivors reach 2/3 quorum with one new active
           ansible.builtin.script:
             cmd: >-
-              check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+              {{ (playbook_dir ~ '/check-add-qm.py') | quote }} --plan {{ add_qm_plan | to_json | quote }}
               --local {{ peer | quote }} --mq-path {{ mq_install_path | quote }}
               --data-root {{ mq_data_root | quote }}
               --absent {{ isolated_initial_active | quote }} --qm-only
