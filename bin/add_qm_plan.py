@@ -77,6 +77,7 @@ def verify_certificates(p):
     check_ca(ca, now)
     require(fingerprint(ca) == p["ca_sha256"], "CA fingerprint mismatch")
     keys = set()
+    fingerprints = {}
     for node, host in p["nodes"].items():
         cert = read(state/"signed"/(node+".crt"))
         csr = x509.load_pem_x509_csr((state/"csr"/(node+".csr")).read_bytes())
@@ -86,6 +87,9 @@ def verify_certificates(p):
         require(csr.is_signature_valid and spki(cert) == spki(csr), "CSR signature or key mismatch")
         require(spki(cert) not in keys, "Reused endpoint key")
         keys.add(spki(cert))
+        fingerprints[node] = {"leaf": hashlib.sha256((state/"signed"/(node+".crt")).read_bytes()).hexdigest(),
+                              "ca": hashlib.sha256((state/"signed"/"replication-ca.crt").read_bytes()).hexdigest()}
+    return fingerprints
 
 def main():
     parser = argparse.ArgumentParser()
@@ -112,7 +116,7 @@ def main():
         csr.mkdir(mode=0o700, exist_ok=True)
         require(not csr.is_symlink() and csr.stat().st_mode & 0o077 == 0, "Unsafe CSR directory")
         if a.mode == "activate":
-            verify_certificates(p)
+            p["signed_fingerprints"] = verify_certificates(p)
     print(json.dumps({"add_qm_plan": p, "add_qm_phase": a.mode}))
 
 if __name__ == "__main__":
