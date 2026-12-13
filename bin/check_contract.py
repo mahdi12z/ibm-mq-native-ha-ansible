@@ -65,23 +65,23 @@ def validate(inventory, site):
     require(site.get('mq_install_path','/opt/mqm')=='/opt/mqm' and site.get('mq_data_root','/var/mqm')=='/var/mqm' and site.get('mq_installation','Installation1')=='Installation1', 'Only default IBM DEB installation and data layout supported')
     require(type(site.get('mq_nofile',10240)) is int and site.get('mq_nofile',10240)>=10240,'mq_nofile must be integer >=10240')
     require(site['nginx_https_port']!=80, 'NGINX HTTPS must not use HTTP port 80')
-    for key in ('nginx_status_port','nginx_exporter_port'):
-        if key in site:
-            require(type(site[key]) is int and 1024 <= site[key] <= 65535, 'Invalid NGINX monitoring port: '+key)
-            used.append(site[key])
+    status_port=site.get('nginx_status_port',18080)
+    exporter_port=site.get('nginx_exporter_port',9113)
+    for key,value in (('nginx_status_port',status_port),('nginx_exporter_port',exporter_port)):
+        require(type(value) is int and 1024 <= value <= 65535, 'Invalid NGINX monitoring port: '+key)
+        used.append(value)
     require(len(used)==len(set(used)), 'Monitoring ports collide with another configured port')
-    for key in ('nginx_status_bind_address','nginx_exporter_bind_address'):
-        if key in site:
-            require(site[key] in ('127.0.0.1','0.0.0.0'), 'Unsupported NGINX monitoring bind address: '+key)
-    if 'nginx_status_path' in site:
-        require(isinstance(site['nginx_status_path'],str) and re.fullmatch(r'/[A-Za-z0-9/_-]+',site['nginx_status_path']), 'Invalid NGINX status path')
-    if 'nginx_status_allowed_cidrs' in site:
-        require(isinstance(site['nginx_status_allowed_cidrs'],list) and all(isinstance(x,str) for x in site['nginx_status_allowed_cidrs']), 'Invalid NGINX status allowlist')
-        try:
-            status_networks=[ipaddress.ip_network(x,strict=False) for x in site['nginx_status_allowed_cidrs']]
-        except ValueError as exc:
-            raise ValueError('Invalid NGINX status CIDR') from exc
-        require(any(ipaddress.ip_address('127.0.0.1') in network for network in status_networks), 'NGINX exporter must be allowed to read stub_status over loopback')
+    for key,value in (('nginx_status_bind_address',site.get('nginx_status_bind_address','0.0.0.0')),('nginx_exporter_bind_address',site.get('nginx_exporter_bind_address','0.0.0.0'))):
+        require(value in ('127.0.0.1','0.0.0.0'), 'Unsupported NGINX monitoring bind address: '+key)
+    status_path=site.get('nginx_status_path','/stub_status')
+    require(isinstance(status_path,str) and re.fullmatch(r'/[A-Za-z0-9/_-]+',status_path), 'Invalid NGINX status path')
+    status_cidrs=site.get('nginx_status_allowed_cidrs',['127.0.0.1/32','::1/128'])
+    require(isinstance(status_cidrs,list) and all(isinstance(x,str) for x in status_cidrs), 'Invalid NGINX status allowlist')
+    try:
+        status_networks=[ipaddress.ip_network(x,strict=False) for x in status_cidrs]
+    except ValueError as exc:
+        raise ValueError('Invalid NGINX status CIDR') from exc
+    require(any(ipaddress.ip_address('127.0.0.1') in network for network in status_networks), 'NGINX exporter must be allowed to read stub_status over loopback')
     return name
 
 if __name__ == '__main__':
