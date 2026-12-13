@@ -41,7 +41,9 @@ test -r /opt/mqm/lib64/libmqm_r.so
 Clone this branch on the build/controller host (or transfer its approved source archive into airgap):
 
 ```bash
-git clone --branch feature/native-mq-monitoring https://github.com/mahdi12z/ibm-mq-native-ha-ansible.git
+read -r -p 'Approved source ref: ' SOURCE_REF
+read -r -p 'Approved repository URL: ' REPO_URL
+git clone --branch "$SOURCE_REF" "$REPO_URL"
 cd ibm-mq-native-ha-ansible
 export ARTIFACT="$HOME/approved-mq-monitoring-v6"
 bash monitoring/build-native.sh "$ARTIFACT" /opt/mqm 10.0.0.5
@@ -135,7 +137,7 @@ Restore saved configuration/unit backups only after review, then daemon-reload. 
 - Actual replica dspmq output and role parser under degraded states.
 - Three-node rollout, idempotency, local OAM after failover, HTTP scrape freshness.
 - Offline Node Exporter package closure, central firewall, Prometheus rules and delivery.
-- Additional collectors: listener, certificate, NGINX HTTP, error logs, per-application and synthetic mTLS tests.
+- Additional collectors: listener, certificate, error logs, per-application and synthetic mTLS tests.
 - Full dashboard and rules based on captured live metric definitions, not guessed names.
 
 The manually tested MQ endpoint had 208 then 214 metric families and successful restricted local authentication. Existing channels stayed intact. The Dead Letter Queue exists but QMGR DEADQ was empty; this branch deliberately does not assign it or change message routing.
@@ -154,7 +156,7 @@ The deployed scrape design uses inventory DNS names rather than embedding produc
 | NGINX stub_status | TCP 18080, /stub_status | Local input to NGINX exporter |
 | NGINX exporter | TCP 9113, /metrics | NGINX metrics for central Prometheus |
 
-monitoring/prometheus.example.yml is a scrape-profile example for an existing Prometheus server. Replace .example.invalid DNS names with the same inventory FQDNs used by the environment. The repository deploys monitoring/discovery.py as ibm-mq-discovery.service on all three MQ nodes. It reads local Native HA role/quorum state and returns a target only when that local QM is Active, in sync and has quorum. It exposes standard Prometheus HTTP-SD JSON at /discovery and health metrics at /metrics. The Ansible playbook validates both endpoints locally; remote reachability and real Prometheus ingestion still require runtime acceptance. Set monitoring_discovery_bind_address to 0.0.0.0 and provide only trusted monitoring_discovery_allowed_cidrs when central Prometheus must reach port 9160; the default is loopback-only.
+monitoring/prometheus.example.yml is a scrape-profile example for an existing Prometheus server. Replace .example.invalid DNS names with the same inventory FQDNs used by the environment. The repository deploys monitoring/discovery.py as ibm-mq-discovery.service on all three MQ nodes. It reads local Native HA role/quorum state and returns a target only when that local QM is Active, in sync and has quorum. It exposes standard Prometheus HTTP-SD JSON at /discovery and health metrics at /metrics. The Ansible playbook validates both endpoints locally; remote reachability and real Prometheus ingestion still require runtime acceptance. Set monitoring_discovery_bind_address to 0.0.0.0 and provide only trusted monitoring_discovery_allowed_cidrs (local loopback is always retained for self-verification) when central Prometheus must reach port 9160; the default is loopback-only.
 
 The NGINX exporter is configured to read http://127.0.0.1:18080/stub_status and expose its metrics on 0.0.0.0:9113. The stub_status listener in the current runtime was configured on 0.0.0.0:18080. Keep TCP 18080 restricted to the NGINX host or trusted local access; do not expose it to untrusted networks. Allow TCP 9113 only from the Prometheus scraper. The NGINX playbook installs the Ubuntu Noble prometheus-nginx-exporter package from ubuntu_nginx_deb_dir and manages a dedicated hardened systemd unit. The package-provided service is disabled to avoid competing listeners. TCP 9113 must be allowed only from the central Prometheus scraper by the external firewall.
 
@@ -175,3 +177,7 @@ bin/run monitoring inventories/production /secure/config/monitoring.yml
 ```
 
 Run Node Exporter before the MQ monitoring stage because the latter writes Native HA textfile metrics into its configured textfile directory. For a central Prometheus scraper, explicitly set the MQ exporter and Node Exporter bind addresses to the intended reachable interface, enable their remote HTTP flags, set the discovery bind address to 0.0.0.0 and populate the discovery CIDR allowlist with only the Prometheus source addresses. Apply firewall allowlists for TCP 9100, the configured per-QM exporter ports, TCP 9160 and TCP 9113. Keep NGINX stub_status TCP 18080 loopback-only; the NGINX exporter reads it locally. Do not expose TCP 18080 to Prometheus or untrusted networks.
+
+### RC4 review notes
+
+The HTTP-SD allowlist always retains loopback for local probes, even when only remote scraper CIDRs are configured. Dynamic role discovery covers **inventory-defined QMs**, not enrollment of arbitrary new QMs. The current QM name contract excludes underscores; do not use FRA_FDCS as a supported inventory example yet. Use the same private monitoring YAML in `monitoring/verify.yml` via `-e @...` so custom ports and labels are respected. In rollback, disable `ibm-mq-discovery.service` and the per-QM `ibm-mq-monitoring@<QM>.timer` / `ibm-mq-prometheus@<QM>.service` units after enumerating configured QMs; do not stop the MQ instances. The no-exporter alert uses discovery's per-QM role series as a zero-valued expected set, so a vanished HTTP-SD target is detectable while discovery itself remains reachable; independent discovery endpoint alerts cover failed discovery scrapes. All-discovery loss still prevents per-QM attribution and requires an external expected-inventory rule if needed. Validate rules with promtool on the central server. HAProxy monitoring is external and not automated by this source tree.

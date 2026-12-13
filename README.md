@@ -6,7 +6,7 @@ Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ node
 
 ## Quick start
 
-Read [the step-by-step RC3 end-to-end runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
+Read [the step-by-step RC4 end-to-end runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
 
 ```bash
 python3.12 -m venv .venv
@@ -23,6 +23,8 @@ The example uses documentation-only IPs and DNS names under `.invalid`; do not d
 | `bin/run audit "$INV" --ask-pass --ask-become-pass` | read-only target preflight |
 | `bin/run deploy "$INV" "$CFG" --ask-pass --ask-become-pass` | fresh or verified checkpoint continuation; prompts for Vault |
 | `bin/run controller-check "$INV" "$CFG"` | verify restored controller inputs and signed PKI state locally |
+| `bin/run monitoring-node "$INV" "$NODE_MON" --ask-pass --ask-become-pass` | approved offline Node Exporter on all four targets |
+| `bin/run monitoring "$INV" "$MQ_MON" --ask-pass --ask-become-pass` | role-gated MQ exporters and HTTP-SD; requires approved private vars |
 | `bin/run verify "$INV" --ask-pass --ask-become-pass` | read-only Native HA, systemd, remote definitions and NGINX |
 | `bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass` | backend TLS, frontend DNS/HTTPS, wrong Host/SNI/IP |
 | `bin/run security "$INV" "$CFG" --ask-pass --ask-become-pass` | inspect MQSC/OAM prerequisites; separate client probes required |
@@ -37,6 +39,7 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 - [Installation](docs/INSTALLATION.md), [Air-gap media and dependencies](docs/AIRGAP.md), [Inventory](docs/INVENTORY.md)
 - [Architecture](docs/ARCHITECTURE.md), [PKI](docs/PKI.md), [Security](SECURITY.md)
 - [Client connection](docs/CLIENT-CONNECTION.md), [Web console](docs/WEB-CONSOLE.md)
+- [Monitoring installation and acceptance](docs/MONITORING.md)
 - [Operations](docs/OPERATIONS.md), [Failover](docs/FAILOVER.md), [Backup/restore](docs/BACKUP-RESTORE.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [Validation](docs/VALIDATION.md), [GitHub publication](docs/GITHUB.md), [Changelog](CHANGELOG.md)
 
@@ -45,3 +48,5 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `/opt/mqm`, data `/var/mqm`, `Installation1`, exactly three MQ hosts plus one proxy, IPv4. Historical manual lab used 10.0.0.5. Other fix packs and multiple QMs need runtime qualification; commercial licensing/CA, arbitrary drift repair, certificate rotation and full disaster recovery are not implemented. Independent local storage is mandatory. Dedicated NGINX is a web SPOF. Developer licensing is not production licensing.
 
 Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit `6a73329bf4341ca347e93ad6bbd650213033b1fa`. Original MIT attribution is retained in `UPSTREAM-LICENSE.txt` and `LICENSE`; IBM binaries/trademarks remain subject to IBM terms. See [Validation](docs/VALIDATION.md) for what was actually tested.
+
+**Known RC4 limitations:** arbitrary runtime-created QMs are not automatically enrolled; the inventory is authoritative. QM names containing underscores (including FRA_FDCS) are not supported end-to-end by the current validation contract. Remote MQ Web Console behavior remains unresolved. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).

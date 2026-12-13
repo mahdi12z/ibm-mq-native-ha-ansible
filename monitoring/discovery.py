@@ -65,8 +65,8 @@ def load_config(path):
     address = data.get("advertise_address")
     if not isinstance(address, str) or not address or any(ch.isspace() for ch in address):
         raise ValueError("invalid advertise_address")
-    if not networks:
-        networks = [ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("::1/128")]
+    # Local health checks must work even when a remote scraper ACL is configured.
+    networks.extend([ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("::1/128")])
     return data, networks
 
 

@@ -17,6 +17,13 @@ class MonitoringConfiguration(unittest.TestCase):
         self.assertIn("ibmmq-node", jobs)
         self.assertIn("nginx-exporter", jobs)
 
+    def test_missing_dynamic_targets_have_discovery_fallback(self):
+        rules = yaml.safe_load((ROOT / "monitoring" / "alerts.example.yml").read_text())
+        by_name = {r["alert"]: r["expr"] for g in rules["groups"] for r in g["rules"]}
+        self.assertIn("or on(cluster,qmgr)", by_name["MQNoExporterReachable"])
+        self.assertIn("mq_http_sd_qmgr_active", by_name["MQNoExporterReachable"])
+        self.assertIn("mq_http_sd_up", by_name["MQDiscoveryEndpointDown"])
+
     def test_alert_cardinality_is_per_queue_manager(self):
         rules = yaml.safe_load((ROOT / "monitoring" / "alerts.example.yml").read_text())
         for name in ("MQNativeHAActiveCardinality", "MQNoExporterReachable", "MQMultipleExportersReachable"):

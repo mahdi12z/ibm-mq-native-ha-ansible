@@ -38,11 +38,17 @@ groups:
         annotations:
           summary: "Node monitoring endpoint unreachable"
       - alert: MQNoExporterReachable
-        expr: sum by(cluster,qmgr) (up{job="ibmmq"}) < 1
+        expr: (sum by(cluster,qmgr) (up{job="ibmmq"}) or on(cluster,qmgr) (0 * max by(cluster,qmgr) (mq_http_sd_qmgr_active{job="ibmmq-discovery-health"}))) < 1
         for: 2m
         labels: {severity: critical}
         annotations:
           summary: "No active MQ exporter reachable"
+      - alert: MQDiscoveryEndpointDown
+        expr: up{job="ibmmq-discovery-health"} == 0 or mq_http_sd_up{job="ibmmq-discovery-health"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "MQ discovery endpoint or local state collection failed"
       - alert: MQMultipleExportersReachable
         expr: sum by(cluster,qmgr) (up{job="ibmmq"}) > 1
         for: 1m

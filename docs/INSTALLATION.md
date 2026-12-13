@@ -1,13 +1,13 @@
 # Clean installation runbook
 
-Status: RC3 candidate; do not run against unrelated MQ or NGINX hosts. The previous lab's manual CA recovery is excluded. No old certificate, password, queue or state is required or reused.
+Status: RC4 candidate; do not run against unrelated MQ or NGINX hosts. The previous lab's manual CA recovery is excluded. No old certificate, password, queue or state is required or reused.
 
 ## 1. Prerequisites
 
 - One controller with Python 3.12, Ansible, OpenSSH, `dpkg-deb`, OpenSSL, curl and sufficient space for approved media. See AIRGAP for offline dependencies.
 - Four **fresh** Ubuntu 24.04 amd64 VMs. Three MQ instances on independent ext4/XFS local disks/failure domains, one dedicated NGINX proxy. Hostnames match inventory aliases. No previous MQ packages, data, NGINX config, protected deployment paths or listeners. Allocate storage and validate IOPS; preflight checks >=15 GiB per relevant filesystem, not workload sizing.
 - Verify target SSH fingerprints independently and enroll known_hosts. Never disable host key checking. Use a dedicated SSH user with reviewed sudo privileges. Install `sshpass` on controller only if using password auth.
-- Confirm DNS externally: frontend record points to proxy IPv4. Backend TLS name is an SNI/SAN identity and does not require resolving to one host because connections target inventory IPs. Required network paths in ARCHITECTURE; no firewall rules modified.
+- Confirm DNS externally: frontend record points to proxy IPv4. Set each MQ replication_address to its resolvable DNS hostname, distinct from management addressing. Verify all peer DNS names from all three MQ hosts before preparing QMs; replication certificates use DNS SANs. Backend TLS name is an SNI/SAN identity and does not require resolving to one host because connections target inventory IPs. Required network paths in ARCHITECTURE; no firewall rules modified.
 - Authorize exact IBM MQ Developer media and use lab only. Verify release digest against approved source. Do not assume a later fix pack is qualified.
 
 ## 2. Prepare controller and environment
@@ -84,3 +84,24 @@ Use `bin/run resume-tls "$INV" "$CFG" --ask-pass --ask-become-pass` when all MQ 
 Use `bin/run MODE "$INV" "$CFG" --ask-pass --ask-become-pass` at the matching checkpoint. Set `MODE` to the appropriate command above. Keep the original state and Vault. If the checkpoint check fails, inspect the current deployment stage before continuing.
 
 See [Recovery](RECOVERY.md) for automatic checkpoint selection and known limits.
+
+
+## Monitoring installation after base deployment
+
+The central Prometheus/Grafana/Alertmanager stack is external. NGINX status and its exporter are installed by the base NGINX play; MQ and Node Exporter require explicit post-deployment stages. Prepare the Node Exporter DEBs with the `node` collector and the MQ exporter build bundle using [the monitoring reference](MONITORING.md) (from the repository root). Use approved Noble amd64 dependencies for each target's package state; the NGINX bundle must contain prometheus-nginx-exporter.
+
+~~~bash
+install -m 0600 monitoring-node.example.yml "$ENV_DIR/monitoring-node.yml"
+install -m 0600 monitoring.example.yml "$ENV_DIR/monitoring.yml"
+export NODE_MON="$ENV_DIR/monitoring-node.yml" MQ_MON="$ENV_DIR/monitoring.yml"
+${EDITOR:-vi} "$NODE_MON"
+${EDITOR:-vi} "$MQ_MON"
+bin/run monitoring-node "$INV" "$NODE_MON" --ask-pass --ask-become-pass
+bin/run monitoring "$INV" "$MQ_MON" --ask-pass --ask-become-pass
+ansible-playbook -i "$INV/hosts.yml" monitoring/verify.yml -e "@$MQ_MON" --ask-pass --ask-become-pass
+~~~
+
+Set bundle paths, the cluster label, explicit unique exporter ports for multiple inventory QMs, bind addresses and the trusted Prometheus source CIDRs in private files before running. Permit remote HTTP only on protected monitoring networks with an external firewall. Discovery runs on all three MQ nodes; only an inventory-defined local Active, synchronized QM with majority quorum is advertised. This is role-aware discovery, not automatic provisioning of arbitrary new QMs. Configure DNS-based HTTP-SD URLs for all three nodes in the external Prometheus, set the actual ports and cluster labels, and include static Node Exporter and NGINX exporter targets. Validate the full central configuration with `promtool check config` and `promtool check rules` before reload. Confirm target health, one active exporter per QM, discovery health, host metrics and NGINX metrics. Run the authorized failover procedure separately and measure discovery/scrape gaps. Do not scrape NGINX stub_status directly from Prometheus.
+
+For existing manual deployments, do not run the clean installation path. Verify healthy quorum and ownership of existing service units first; enable legacy monitoring migration only after reviewing the affected units. The monitoring add-on does not resolve MQ Web Console registration or authentication issues.
+

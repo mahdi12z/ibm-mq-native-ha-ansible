@@ -10,3 +10,5 @@
 - Extend the offline DEB collector with a Node Exporter bundle kind and include prometheus-nginx-exporter in the NGINX bundle.
 - MQ Web Console Remote Queue Manager connection behavior remains unresolved and is deliberately excluded from this release's finalized scope.
 
+
+- Review: align RC4 installation and architecture documents, record external HAProxy and unsupported QM naming/runtime enrollment boundaries, preserve loopback in discovery ACLs, and detect missing HTTP-SD targets while discovery health remains available.

@@ -1,4 +1,6 @@
 import importlib.util
+import ipaddress
+import json
 import pathlib
 import tempfile
 import unittest
@@ -24,6 +26,18 @@ REPLICA = """QMNAME(FRA_FDCS) ROLE(Replica) INSTANCE(fra01) INSYNC(yes) QUORUM(3
 
 
 class Discovery(unittest.TestCase):
+    def test_remote_acl_preserves_loopback_and_rejects_other_networks(self):
+        config = {"qms": [{"name": "QM01", "port": 9157}],
+                  "advertise_address": "mq.example.invalid",
+                  "allowed_cidrs": ["192.0.2.10/32"]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "discovery.json"
+            path.write_text(json.dumps(config))
+            _, networks = MODULE.load_config(path)
+        self.assertTrue(any(ipaddress.ip_address("127.0.0.1") in n for n in networks))
+        self.assertTrue(any(ipaddress.ip_address("192.0.2.10") in n for n in networks))
+        self.assertFalse(any(ipaddress.ip_address("192.0.2.11") in n for n in networks))
+
     def test_active_role(self):
         state = MODULE.parse_nativeha(ACTIVE, "FRA_FDCS")
         self.assertEqual(state["role"], "Active")
