@@ -43,7 +43,7 @@ selected="$(python roles/mq_install/files/select-debs.py "$EXTRACT_DIR/MQServer"
 mapfile -t SELECTED < <(printf '%s' "$selected" | python -c 'import json,sys; print("\n".join(json.load(sys.stdin)))')
 test "${#SELECTED[@]}" -eq 9
 bin/collect-ubuntu-debs mq "$MQ_DEBS" "${SELECTED[@]}"
-bin/collect-ubuntu-debs nginx "$NGINX_DEBS" prometheus-nginx-exporter
+bin/collect-ubuntu-debs nginx "$NGINX_DEBS"
 ```
 
 Helper downloads only, removes copied IBM DEBs from the OS bundle, creates SHA256SUMS. APT resolution on a dirty or already-installed reference may omit needed dependencies. Simulate exact local install on clean offline clone of each target image and record complete dependency closure. Do not add a network fallback. Configure media/digest and bundle paths in deployment config. A mismatch stops the workflow; do not bypass archive, digest or package-version checks.
