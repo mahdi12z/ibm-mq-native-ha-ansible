@@ -7,6 +7,19 @@
   vars_files:
     - defaults.yml
   tasks:
+    - name: Verify discovery service is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, ibm-mq-discovery.service]
+      changed_when: false
+    - name: Verify discovery HTTP endpoints
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/{{ item }}"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      loop: [discovery, metrics]
+      register: discovery_http
+      failed_when: discovery_http.status != 200
     - name: Require all three MQ hosts
       ansible.builtin.assert:
         that:
@@ -14,7 +27,7 @@
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
     - name: Compute plan
       ansible.builtin.command:
-        argv: [python3, "{{ playbook_dir }}/plan.py", "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"]
+        argv: [python3, "{{ playbook_dir }}/plan.py", "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, monitoring_discovery_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"]
       delegate_to: localhost
       become: false
       changed_when: false
