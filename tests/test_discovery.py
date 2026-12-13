@@ -40,7 +40,7 @@ class Discovery(unittest.TestCase):
 
     def test_wrong_local_instance_is_rejected(self):
         with self.assertRaises(ValueError):
-            MODULE.parse_nativeha(ACTIVE.replace("INSTANCE(fra02)", "INSTANCE(other)"), "FRA_FDCS")
+            MODULE.parse_nativeha(ACTIVE.replace("INSTANCE(fra02) ROLE(Active)", "INSTANCE(other) ROLE(Active)"), "FRA_FDCS")
 
     def test_http_sd_publishes_only_local_active_qm(self):
         config = {
