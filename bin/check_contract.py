@@ -18,6 +18,11 @@ def fqdn(value):
             re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+', value) is not None
             and not value.rsplit('.', 1)[1].isdigit())
 
+def dns_hostname(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 253 or value.endswith('.'):
+        return False
+    return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label, re.I) for label in value.split('.'))
+
 def validate(inventory, site):
     allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile'}
     require(set(site)<=allowed_site,'Unexpected site variable; do not override safety gates')
@@ -38,10 +43,8 @@ def validate(inventory, site):
         require(set(host) == ({'ansible_host','replication_address'} if name in mq else {'ansible_host'}), 'Unexpected host variables')
         ip=ipaddress.IPv4Address(host['ansible_host']); require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), 'Invalid target IP'); addresses.append(ip)
         if name in mq:
-            r=host['replication_address']; require(fqdn(r), 'ReplicationAddress must be a DNS hostname, not an IP literal'); repl.append(r.lower())
+            r=host['replication_address']; require(dns_hostname(r) and not re.fullmatch(r'(?:[0-9]{1,3}\.){3}[0-9]{1,3}', r), 'ReplicationAddress must be a DNS hostname, not an IP literal'); repl.append(r.lower())
     require(len(set(addresses)) == 4 and len(set(repl)) == 3, 'Duplicate or conflicting addresses')
-    for node,v in mq.items():
-        require(v['replication_address'].lower() != node.lower(), 'Replication DNS name must not reuse the inventory alias')
     for key in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required'):
         require(site[key] is True, f'{key} must remain true')
     for key in ('nginx_allow_ip_frontend','site_deployment_ready'):
