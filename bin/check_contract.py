@@ -77,6 +77,11 @@ def validate(inventory, site):
         require(isinstance(site['nginx_status_path'],str) and re.fullmatch(r'/[A-Za-z0-9/_-]+',site['nginx_status_path']), 'Invalid NGINX status path')
     if 'nginx_status_allowed_cidrs' in site:
         require(isinstance(site['nginx_status_allowed_cidrs'],list) and all(isinstance(x,str) for x in site['nginx_status_allowed_cidrs']), 'Invalid NGINX status allowlist')
+        try:
+            status_networks=[ipaddress.ip_network(x,strict=False) for x in site['nginx_status_allowed_cidrs']]
+        except ValueError as exc:
+            raise ValueError('Invalid NGINX status CIDR') from exc
+        require(any(ipaddress.ip_address('127.0.0.1') in network for network in status_networks), 'NGINX exporter must be allowed to read stub_status over loopback')
     return name
 
 if __name__ == '__main__':
