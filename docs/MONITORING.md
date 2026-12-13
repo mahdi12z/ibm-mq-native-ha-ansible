@@ -159,3 +159,19 @@ monitoring/prometheus.example.yml is a scrape-profile example for an existing Pr
 The NGINX exporter is configured to read http://127.0.0.1:18080/stub_status and expose its metrics on 0.0.0.0:9113. The stub_status listener in the current runtime was configured on 0.0.0.0:18080. Keep TCP 18080 restricted to the NGINX host or trusted local access; do not expose it to untrusted networks. Allow TCP 9113 only from the Prometheus scraper. The NGINX playbook installs the Ubuntu Noble prometheus-nginx-exporter package from ubuntu_nginx_deb_dir and manages a dedicated hardened systemd unit. The package-provided service is disabled to avoid competing listeners. TCP 9113 must be allowed only from the central Prometheus scraper by the external firewall.
 
 The alert examples now aggregate active exporter reachability by both cluster and qmgr, not only by cluster. This is required when multiple independent Native HA Queue Managers share the same three hosts. Ensure the HTTP-SD endpoint attaches a stable qmgr label to each discovered target. Validate the final central configuration with promtool check config and promtool check rules before reload.
+
+
+## 10. Run the monitoring stages after the base deployment
+
+The main site playbook deploys the NGINX stub_status endpoint and NGINX exporter as part of nginx.yml. MQ exporters and the HTTP-SD agent, plus Node Exporter on MQ/NGINX nodes, are explicit post-deployment stages so their offline bundles and remote-scrape ACLs must be approved before enabling them.
+
+```bash
+# First: Node Exporter on all MQ nodes and NGINX. Use a private vars file copied from monitoring-node.example.yml.
+bin/run monitoring-node inventories/production /secure/config/monitoring-node.yml
+
+# Second: per-QM exporters, OAM and Active-aware HTTP service discovery.
+# Use a private vars file copied from monitoring.example.yml.
+bin/run monitoring inventories/production /secure/config/monitoring.yml
+```
+
+Run Node Exporter before the MQ monitoring stage because the latter writes Native HA textfile metrics into its configured textfile directory. For a central Prometheus scraper, explicitly set the MQ exporter and Node Exporter bind addresses to the intended reachable interface, enable their remote HTTP flags, set the discovery bind address to 0.0.0.0 and populate the discovery CIDR allowlist with only the Prometheus source addresses. Apply firewall allowlists for TCP 9100, the configured per-QM exporter ports, TCP 9160 and TCP 9113. Keep NGINX stub_status TCP 18080 loopback-only; the NGINX exporter reads it locally. Do not expose TCP 18080 to Prometheus or untrusted networks.
