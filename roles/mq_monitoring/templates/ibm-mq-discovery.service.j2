@@ -1,0 +1,27 @@
+[Unit]
+Description=IBM MQ Native HA Prometheus HTTP Service Discovery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mqm
+Group=mqm
+ExecStart=/usr/bin/python3 /opt/mq-exporter/discovery.py --config /etc/mq-exporter/discovery.json --bind {{ monitoring_discovery_bind_address }} --port {{ monitoring_discovery_port }}
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
