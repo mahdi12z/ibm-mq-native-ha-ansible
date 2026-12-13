@@ -2,6 +2,7 @@
 """Configure only the new active QM; fail closed on unknown or partial state."""
 import argparse
 import json
+import os
 import re
 import subprocess
 import time
@@ -54,7 +55,8 @@ def commands(p):
 
 def run(name,*args,data=None):
     r=subprocess.run(["/opt/mqm/bin/"+name,*args],input=data,text=True,
-                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60)
+                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60,
+                     env={k:v for k,v in os.environ.items() if not k.startswith('MQ') and k not in ('LD_PRELOAD','LD_LIBRARY_PATH')} | {'LC_ALL':'C'})
     if r.returncode or re.search(r"\bAMQ\d{4}E\b",r.stdout):
         raise RuntimeError(name+" failed; inspect sanitized vendor logs")
     return r.stdout
@@ -96,6 +98,14 @@ def check_fresh(qm,local):
         values=re.findall(r"\b"+key+r"\(([^)]*)\)",mqsc(qm,local,query))
         require(values and all(n.startswith("SYSTEM.") for n in values),
                 "Existing non-system object or unknown object list; no implicit adoption")
+
+    # Fresh system defaults only. Refuse pre-existing custom channel authority records.
+    raw=mqsc(qm,local,"DISPLAY CHLAUTH(*) ALL")
+    rows=[fields("CHLAUTH("+x) for x in raw.split("CHLAUTH(")[1:]]
+    require(rows and all(r.get("CHLAUTH") in {"*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN"}
+                         and r.get("TYPE") in {"ADDRESSMAP","BLOCKUSER","BLOCKADDR"} for r in rows),
+            "Unexpected existing CHLAUTH records")
+
 
 def auth_args(qm,user,queue=None):
     args=["-m",qm,"-t","queue" if queue else "qmgr","-g",user]

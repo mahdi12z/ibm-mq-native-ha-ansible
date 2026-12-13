@@ -1,0 +1,51 @@
+# Add-QM application provisioning (RC5 candidate)
+
+This is a separate, explicitly approved operation for a newly created **isolated** Native HA QM. It does not configure existing QMs, change NGINX or register mqweb. The validated implementation profile remains the dedicated IBM MQ Developer lab; do not run disruptive acceptance in production. No live MQ command execution is claimed by CI.
+
+## Inputs and sequence
+
+1. Preserve the immutable original inventory used for add-QM. Configure a unique `mq_client_connection_host` DNS FQDN on every MQ node **before** creating the add plan. The exact DNS name must resolve to that node from all peers and application clients.
+2. Run add-QM plan, prepare, external replication CA signing and activate. Verify 3/3 health. Use optional monitoring enrollment **before** exposing the application listener. Keep original state; review and promote the expanded inventory only after enrollment.
+3. Copy `add-qm-application.example.yml` to a private 0600 request outside Git. Set explicit listener/channel names, business queue names/max depths, dedicated **new** OS client identities and the per-queue authorities (put/get/browse/inq only). Use independent, approved application server and client CA SHA-256 pins, separate from replication. The current candidate accepts a direct root with a simple CN-only application client CA subject. It rejects existing OS identity adoption, privileged users, system object names, wildcard grants and CA reuse.
+4. Plan and approve:
+
+```bash
+read -r -p 'Private application request path: ' APP_CONFIG
+cp -n add-qm-application.example.yml "$APP_CONFIG"
+chmod 600 "$APP_CONFIG"
+# Edit variables, CA pins; keep authorize_application false for plan.
+bash bin/add-qm-app.sh plan "$INV" "$ADD" "$APP_CONFIG"
+# After change approval set authorize_application: true.
+bash bin/add-qm-app.sh prepare "$INV" "$ADD" "$APP_CONFIG" --ask-pass --ask-become-pass
+```
+
+Preparation checks all QMs, original add markers, all client DNS names and identity conflicts on all three nodes; it creates new locked, nologin, dedicated OS identities and unique application CMS server key/CSR per node. The wrapper fetches the public installed CCDT schemas from all three nodes. It does not open a listener.
+
+## External CA signing
+
+Create `state_dir/application/signed` with controller ownership and mode 0700. Use the approved external CA process, never place a CA private key in this repository or copy endpoint private keys between nodes.
+
+- `server-ca.crt`: approved application server root, RSA >=3072, direct-root policy.
+- `client-ca.crt`: separate approved application client root, exact simple CN-only subject.
+- `server-<node>.crt`: issued from each public `application/csr/server-<node>.csr`. CN and sole DNS SAN equal the inventory client FQDN, EKU serverAuth, correct key usage and lifetime.
+- `client-<identity>.crt`: public approved client certificate, CN exactly the identity, no other subject attributes or SANs, EKU clientAuth. The client generates and retains its own unique private key/CSR externally. Do not copy client private keys into the controller state.
+
+CA and leaf signatures, fingerprints, trust-domain separation, CSR key matching, unique key material, EKU, SAN and lifetime are validated on the controller. Existing replication leaf keys cannot be reused. Server and client certificates follow the existing direct-root policy; qualify organization-specific CA chains/rotation separately.
+
+```bash
+bash bin/add-qm-app.sh activate "$INV" "$ADD" "$APP_CONFIG" --ask-pass --ask-become-pass
+```
+
+Activation validates the identical vendor CCDT schema and writes `state_dir/application/application.ccdt.json` without overwriting conflicting files. Imports and verifies all three application CMS stores before changing MQSC. Only the synchronized Active configures persistent local queues, mTLS SVRCONN, deny-by-default CHLAUTH, exact subject+issuer mappings, per-user dedicated group OAM and a manual listener. It refuses incompatible CONNAUTH instead of weakening it. After readback and SSL refresh, listener control is switched to QMGR and the listener is started. A failed post-start check attempts to disable/stop only that new listener on the still-verified Active. All original QMs are checked again. Do not treat successful MQSC readback as evidence of actual client auth; the external firewall must restrict the approved listener network before exposure.
+
+The generated CCDT contains all three DNS endpoints and the approved channel name. Clients configure their own CMS/JKS with the approved application server CA and their own identity certificate/private key, select the appropriate certificate label and validate server identity according to the client library's supported TLS configuration. Keep server CA trust scoped to this QM. Distribute only the intended public CCDT and public CA plus the separately protected client credential using your approved process.
+
+## Retry and recovery
+
+- Repeated plan is read-only. Repeated prepare is allowed only at the identical complete pre-TLS checkpoint; existing CSR is fetched again. Do not adopt an unrelated account or QM.
+- Repeated activate on a complete checkpoint revalidates CMS public certificates, identities, MQSC, OAM and the running listener; no DEFINE/ALTER or grants are repeated. An interrupted CMS import or object creation without a complete checkpoint is not automatically repaired. Mixed checkpoints stop. Preserve state, logs and keys; review before resuming.
+- No automatic destructive rollback. Do not run original deploy/site.yml to add an application. Do not remove any existing QM, reset PKI or revoke unrelated permissions. If the controller disconnects after listener startup, recover using approved operator access and inspect the new listener before attempting anything else.
+
+## Required live acceptance
+
+Run in a dedicated idle lab with the exact installed MQ version and private config. Verify real DNS and cert chain on a separate client; test authorized PUT/GET and denied untrusted/no-cert/wrong-DN clients, denied admin command queue, denied ungranted queue. Confirm actual CHSTATUS SSLPEER, SSLCERTI and mapped nonprivileged MCAUSER from the active QM. Test persistent message survival during controlled failover and verify all QMs return to 3/3. See [production qualification checklist](PRODUCTION-QUALIFICATION.md). Source fixtures do not certify these operations.
