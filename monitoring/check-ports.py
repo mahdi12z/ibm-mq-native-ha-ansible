@@ -26,9 +26,9 @@ def main(plan, migrate, reserved=()):
     for port in reserved:
         for line in listeners:
             cols = line.split()
-            if len(cols) >= 5 and cols[3].rsplit(\":\", 1)[-1] == str(port):
-                raise RuntimeError(f\"TCP {port} is already occupied\")
-    print(\"Requested ports available or owned by matching exporters\")
+            if len(cols) >= 5 and cols[3].rsplit(":", 1)[-1] == str(port):
+                raise RuntimeError(f"TCP {port} is already occupied")
+    print("Requested ports available or owned by matching exporters")
 
 if __name__ == "__main__":
     main(json.loads(sys.argv[1]), sys.argv[2] == "yes", json.loads(sys.argv[3]) if len(sys.argv) > 3 else [])
