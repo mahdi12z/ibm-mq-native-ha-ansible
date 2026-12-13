@@ -27,6 +27,9 @@
           - monitoring_bind_address == '127.0.0.1' or monitoring_allow_remote_http | bool
           - monitoring_discovery_port | int >= 1024
           - monitoring_discovery_port | int <= 65535
+          - monitoring_discovery_bind_address in ['127.0.0.1', '0.0.0.0']
+          - monitoring_discovery_allowed_cidrs is sequence
+          - monitoring_discovery_allowed_cidrs is not string
           - monitoring_discovery_bind_address == '127.0.0.1' or monitoring_discovery_allowed_cidrs | length > 0
     - name: Validate plan on controller
       ansible.builtin.command:
