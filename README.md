@@ -1,6 +1,6 @@
 # IBM MQ Native HA Ansible
 
-**Version 1.0.0-rc.3 — offline/recovery release candidate, not runtime-certified.**
+**Version 1.0.0-rc.4 — DNS/monitoring integration candidate, not runtime-certified.**
 
 Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ nodes and one dedicated NGINX HTTPS reverse proxy. Application connections go directly to MQ through CCDT and mTLS; NGINX serves only the web console. No Kubernetes, shared storage, CRR, RDQM, Keepalived, managed firewall, external DNS changes, or runtime Internet downloads. IBM MQ binaries are not included.
 
@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt  # connected controller only
 bin/run validate inventories/example
 ```
 
-The example uses documentation-only IPs and names under `.invalid`; do not deploy it. Create a private environment directory **outside** this repository and edit its inventory, deployment and security inputs. Generate a fresh encrypted Vault using `bin/init-vault.py`. See the exact commands in the installation runbook. All actual addresses, frontend and backend names, credentials and package paths belong outside Git.
+The example uses documentation-only IPs and DNS names under `.invalid`; do not deploy it. `replication_address` must be a resolvable DNS hostname; `ansible_host` remains the SSH/management address. Create a private environment directory **outside** this repository and edit its inventory, deployment and security inputs. Generate a fresh encrypted Vault using `bin/init-vault.py`. See the exact commands in the installation runbook. All actual addresses, frontend and backend names, credentials and package paths belong outside Git.
 
 | Command | Scope |
 |---|---|
