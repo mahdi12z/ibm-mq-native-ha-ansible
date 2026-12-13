@@ -6,6 +6,7 @@
       --local {{ inventory_hostname | quote }}
       --mq-path {{ mq_install_path | quote }}
       --data-root {{ mq_data_root | quote }}
+      {{ '--allow-listener' if acceptance_application | default(false) | bool else '' }}
     executable: /usr/bin/python3
   register: isolated_health_raw
   changed_when: false

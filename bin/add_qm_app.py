@@ -122,17 +122,20 @@ def ccdt(p):
                 for h in p["base"]["nodes"].values()]},
              "transmissionSecurity":{"cipherSpecification":"ANY_TLS12"}}]}
 
-def verify_schema(p):
+def verify_schema(p, write=True):
     state=Path(p["state_dir"])
     schemas=[public_file(state/("ccdt-schema-"+n+".json")).read_bytes() for n in p["base"]["nodes"]]
     require(len({hashlib.sha256(x).hexdigest() for x in schemas})==1,"Installed CCDT schemas differ")
     data=ccdt(p)
     jsonschema.validate(data,json.loads(schemas[0]))
-    exact_json(state/"application.ccdt.json",data)
+    if not write:
+        require(public_file(state/"application.ccdt.json") and json.loads((state/"application.ccdt.json").read_text())==data,"Existing CCDT readback mismatch")
+    else:
+        exact_json(state/"application.ccdt.json",data)
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("phase",choices=["plan","prepare","activate"])
+    parser.add_argument("phase",choices=["plan","prepare","activate","verify"])
     parser.add_argument("inventory",type=Path)
     parser.add_argument("add",type=Path)
     parser.add_argument("application",type=Path)
@@ -146,12 +149,12 @@ def main():
         root=Path(base["state_dir"]);private_dir(root)
         require(json.loads(public_file(root/"add-plan.json").read_text())==base,"Original add checkpoint mismatch")
         state=Path(p["state_dir"]);private_dir(state,create=a.phase=="prepare")
-        if a.phase=="activate":
+        if a.phase in ("activate","verify"):
             require((state/"app-plan.json").is_file(),"Prepare first")
         exact_json(state/"app-plan.json",p)
         private_dir(state/"csr",create=a.phase=="prepare")
-        if a.phase=="activate":
-            validate_signed(p);verify_schema(p)
+        if a.phase in ("activate","verify"):
+            validate_signed(p);verify_schema(p,write=a.phase=="activate")
     print(json.dumps({"add_qm_plan":base,"app_plan":p,"app_phase":a.phase}))
 
 if __name__=="__main__":

@@ -63,7 +63,7 @@ This creates an expanded private inventory and monitoring config below `state_di
 
 ## 5. Independent isolated-lab runtime acceptance
 
-The existing full-install verify and failover playbooks assume remote Web Console enrollment. Use this new acceptance entrypoint before enrolling the new isolated QM. It is not a production outage test. Use the same immutable inventory snapshot and add-request used at preparation and activation.
+The existing full-install verify and failover playbooks assume remote Web Console enrollment. Use this independent acceptance entrypoint before exposing the new isolated QM; for a completed application add `--application-config "$APP_CONFIG"` (see ADD-QM-APPLICATION.md). It is not a production outage test. Use the same immutable inventory snapshot and add-request used at preparation and activation.
 
 ```bash
 bash bin/add-qm-acceptance.sh health "$INV" "$ADD" --ask-pass --ask-become-pass

@@ -81,8 +81,13 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False, allow_lis
     port = plan["qm"]["listener_port"]
     require(type(port) is int and 1024 <= port <= 65535, "Invalid application port")
     listeners = run(["ss", "-H", "-lnt"])
-    require(allow_listener or not any(len(line.split()) >= 4 and line.split()[3].rsplit(":", 1)[-1] == str(port)
-                    for line in listeners.splitlines()), "Isolated new QM application port is already listening")
+    listening=any(len(line.split()) >= 4 and line.split()[3].rsplit(":",1)[-1]==str(port)
+                  for line in listeners.splitlines())
+    if allow_listener:
+        require(listening == (result[qm][local]=="Active"),
+                "Application port must listen only on the current Active")
+    else:
+        require(not listening,"Isolated new QM application port is already listening")
     return result
 
 if __name__ == "__main__":

@@ -15,6 +15,6 @@ This source candidate is not a certified production release. The GitHub CI runne
 | Recovery | Backup controller inputs/PKI/Vault, document restore; partial unknown state must stop; no destructive reset |
 | Promotion | Independent review, commercial license and supported maintenance/PKI, operational approval and evidence for every gate |
 
-The separate add-QM acceptance wrapper can test isolated health/failover/reboot **before** application exposure. The existing full-install acceptance expects Web Console enrollment and the original deployment state; do not misuse it for an isolated new QM. Persistent-message and positive/negative client tests require an authorized real client and approved empty acceptance queue; use the actual client API with explicit persistence, syncpoint, message-ID selection, and rollback on mismatch.
+The separate add-QM acceptance wrapper tests isolated health/failover/reboot before exposure, or the completed application with `--application-config "$APP_CONFIG"` (see ADD-QM-APPLICATION.md). The existing full-install acceptance expects Web Console enrollment and the original deployment state; do not misuse it for an isolated new QM. Persistent-message and positive/negative client tests require an authorized real client and approved empty acceptance queue; use the actual client API with explicit persistence, syncpoint, message-ID selection, and rollback on mismatch.
 
 If any live gate fails or lacks evidence, keep the release candidate label and report it as unexecuted or failed. CI green is source-only.

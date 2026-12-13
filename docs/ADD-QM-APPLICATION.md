@@ -49,3 +49,19 @@ The generated CCDT contains all three DNS endpoints and the approved channel nam
 ## Required live acceptance
 
 Run in a dedicated idle lab with the exact installed MQ version and private config. Verify real DNS and cert chain on a separate client; test authorized PUT/GET and denied untrusted/no-cert/wrong-DN clients, denied admin command queue, denied ungranted queue. Confirm actual CHSTATUS SSLPEER, SSLCERTI and mapped nonprivileged MCAUSER from the active QM. Test persistent message survival during controlled failover and verify all QMs return to 3/3. See [production qualification checklist](PRODUCTION-QUALIFICATION.md). Source fixtures do not certify these operations.
+
+Read-only application verification after successful activation:
+
+```bash
+bash bin/add-qm-app.sh verify "$INV" "$ADD" "$APP_CONFIG" --ask-pass --ask-become-pass
+```
+
+Application-aware lab acceptance uses the same original inventory and completed application config:
+
+```bash
+bash bin/add-qm-acceptance.sh health "$INV" "$ADD" --application-config "$APP_CONFIG" --ask-pass --ask-become-pass
+bash bin/add-qm-acceptance.sh failover "$INV" "$ADD" --application-config "$APP_CONFIG" --ask-pass --ask-become-pass
+bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --application-config "$APP_CONFIG" --ask-pass --ask-become-pass
+```
+
+The wrapper verifies the completed application checkpoint and actual TLS/OAM/listener state before and after the lab operation. It verifies the reserved application port listens only on the elected Active. This still does not prove message delivery or persistence; run the explicit client tests with a dedicated lab queue.

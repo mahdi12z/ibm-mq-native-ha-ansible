@@ -18,7 +18,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - app_phase in ['prepare','activate']
+          - app_phase in ['prepare','activate','verify']
           - app_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
@@ -43,7 +43,8 @@
           - not app_paths.results[3].stat.exists or app_paths.results[3].stat.isreg | default(false)
           - not app_paths.results[3].stat.exists or app_paths.results[2].stat.exists
           - not app_paths.results[2].stat.exists or app_paths.results[1].stat.exists
-          - app_phase != 'activate' or app_paths.results[1].stat.exists
+          - app_phase == 'prepare' or app_paths.results[1].stat.exists
+          - app_phase != 'verify' or app_paths.results[3].stat.exists
           - app_phase != 'prepare' or not app_paths.results[2].stat.exists
     - name: Read preparation marker
       ansible.builtin.slurp:
@@ -168,7 +169,7 @@
         flat: true
       when: app_phase == 'prepare'
     - name: Activate application only after all signed public inputs are checked
-      when: app_phase == 'activate'
+      when: app_phase in ['activate','verify']
       block:
         - name: Inspect existing TLS marker
           ansible.builtin.slurp:
@@ -221,6 +222,7 @@
             group: mqm
             mode: '0600'
             force: false
+          when: app_phase == 'activate'
         - name: Mark local TLS verification complete
           ansible.builtin.set_fact:
             app_tls_verified: true
@@ -244,6 +246,7 @@
             group: mqm
             mode: '0600'
             force: false
+          when: app_phase == 'activate'
         - name: Recheck all groups and new QM ownership after application configuration
           ansible.builtin.script:
             cmd: >-
