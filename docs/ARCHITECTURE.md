@@ -25,7 +25,7 @@ Each QM has one active and two replicas; roles can change independently per QM. 
 | Controller → all VMs | SSH 22 (`ansible_port`) |
 | Browser → NGINX | 443 (`nginx_https_port`) |
 | NGINX → all mqweb | 9443 (`mqweb_port`) |
-| MQ peer ↔ peer | per QM `replication_port`, example 9501 |
+| MQ peer ↔ peer | per QM `replication_port`, example 9501; peer identities are inventory DNS names |
 | MQ client and all mqweb → MQ nodes | per QM `listener_port`, example 14101 |
 
 Network team owns reachability and restrictions; no rule, CIDR or DNS is installed automatically. Domain-only means validated TLS SNI and Host header, not proof of DNS-origin access or network isolation. Direct backend reachability remains governed by external security policy. Independent failure domains must be verified outside Ansible.
