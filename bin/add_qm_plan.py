@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Isolated add-QM contract; no existing state or secrets are edited."""
+import argparse
+import copy
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
+import yaml
+from check_contract import validate
+
+ROOT = Path(__file__).resolve().parents[1]
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+class UniqueLoader(yaml.SafeLoader):
+    pass
+
+def unique_mapping(loader, node):
+    loader.flatten_mapping(node)
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        require(key not in result, "Duplicate YAML mapping key")
+        result[key] = loader.construct_object(value_node)
+    return result
+
+UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
+
+def load(path):
+    value = yaml.load(Path(path).read_text(), Loader=UniqueLoader)
+    require(isinstance(value, dict), "Expected YAML mapping")
+    return value
+
+def plan(inv, site, request):
+    validate(inv, site)
+    require(set(request) == {"queue_manager", "state_dir", "min_free_mib", "monitoring_ports",
+                             "discovery_port", "additional_reserved_ports", "replication_ca_sha256",
+                             "authorize_add"}, "Unexpected or missing request fields")
+    qm = request["queue_manager"]
+    require(isinstance(qm, dict) and set(qm) == {"name", "replication_port", "listener_port",
+            "log_file_pages", "log_primary", "log_secondary"}, "Invalid QM fields")
+    require(isinstance(qm["name"], str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm["name"]),
+            "RC4 supports uppercase alphanumeric names only")
+    old = site["mq_queue_managers"]
+    require(qm["name"] not in [q["name"] for q in old], "QM already in base inventory; do not adopt")
+    future = copy.deepcopy(site)
+    future["mq_queue_managers"].append(qm)
+    validate(inv, future)
+    ports = request["monitoring_ports"]
+    require(isinstance(ports, dict) and set(ports) == {q["name"] for q in future["mq_queue_managers"]},
+            "Explicit monitoring port for every existing and new QM is required")
+    extra = request["additional_reserved_ports"]
+    require(isinstance(extra, list), "additional_reserved_ports must be a list")
+    reserved = [inv["all"]["vars"]["ansible_port"], site["mqweb_port"], site["nginx_https_port"],
+                site.get("nginx_status_port", 18080), site.get("nginx_exporter_port", 9113),
+                9100, request["discovery_port"]] + extra
+    allocated = reserved + list(ports.values()) + [
+        q[k] for q in future["mq_queue_managers"] for k in ("replication_port", "listener_port")]
+    require(all(type(p) is int and 1 <= p <= 65535 for p in allocated), "Invalid port")
+    require(request["discovery_port"] >= 1024 and all(p >= 1024 for p in ports.values()),
+            "Monitoring ports must be >=1024")
+    require(len(allocated) == len(set(allocated)), "Port allocation collision")
+    require(type(request["min_free_mib"]) is int and request["min_free_mib"] > 0, "Invalid free space threshold")
+    log_mib = (qm["log_file_pages"] * 4096 * (qm["log_primary"] + qm["log_secondary"]) + 1048575)//1048576
+    require(request["min_free_mib"] > log_mib, "Free-space threshold must exceed total requested log extents")
+    require(isinstance(request["replication_ca_sha256"], str) and
+            re.fullmatch(r"[0-9a-f]{64}", request["replication_ca_sha256"]), "Require approved CA fingerprint")
+    require(type(request["authorize_add"]) is bool, "authorize_add must be boolean")
+    nodes = inv["all"]["children"]["mq_nodes"]["hosts"]
+    state = Path(request["state_dir"])
+    require(state.is_absolute() and state.resolve() == state and state != ROOT and ROOT not in state.parents,
+            "State must be an absolute non-symlink path outside checkout")
+    data = {"qm": qm, "existing": old, "nodes": nodes, "version": site["mq_version"],
+            "state_dir": str(state), "min_free_mib": request["min_free_mib"],
+            "monitoring_ports": ports, "discovery_port": request["discovery_port"],
+            "additional_reserved_ports": extra, "ca_sha256": request["replication_ca_sha256"]}
+    data["fingerprint"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    return data
+
+def verify_certificates(p):
+    from cryptography import x509
+    from pki_policy import read, fingerprint, spki, check_leaf, check_ca
+    state = Path(p["state_dir"])
+    signed = state/"signed"
+    require(signed.is_dir() and not signed.is_symlink() and signed.stat().st_uid == os.getuid() and signed.stat().st_mode & 0o022 == 0, "Unsafe signed certificate directory")
+    for path in [signed/"replication-ca.crt"] + [signed/(node+".crt") for node in p["nodes"]] + [state/"csr"/(node+".csr") for node in p["nodes"]]:
+        require(path.is_file() and not path.is_symlink() and path.stat().st_uid == os.getuid() and path.stat().st_mode & 0o022 == 0, "Unsafe public certificate or CSR file")
+    ca = read(signed/"replication-ca.crt")
+    now = datetime.now(timezone.utc)
+    check_ca(ca, now)
+    require(fingerprint(ca) == p["ca_sha256"], "CA fingerprint mismatch")
+    keys = set()
+    fingerprints = {}
+    for node, host in p["nodes"].items():
+        cert = read(state/"signed"/(node+".crt"))
+        csr = x509.load_pem_x509_csr((state/"csr"/(node+".csr")).read_bytes())
+        policy = {"cn": host["replication_address"], "dns": [host["replication_address"]],
+                  "ips": [], "eku": ["serverAuth", "clientAuth"]}
+        check_leaf(cert, ca, policy, now)
+        require(csr.is_signature_valid and spki(cert) == spki(csr), "CSR signature or key mismatch")
+        require(spki(cert) not in keys, "Reused endpoint key")
+        keys.add(spki(cert))
+        fingerprints[node] = {"leaf": hashlib.sha256((state/"signed"/(node+".crt")).read_bytes()).hexdigest(),
+                              "ca": hashlib.sha256((state/"signed"/"replication-ca.crt").read_bytes()).hexdigest(),
+                              "leaf_der": fingerprint(cert), "ca_der": fingerprint(ca)}
+    return fingerprints
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["plan", "prepare", "activate"])
+    parser.add_argument("inventory", type=Path)
+    parser.add_argument("request", type=Path)
+    a = parser.parse_args()
+    inv = load(a.inventory/"hosts.yml")
+    site = load(a.inventory/"group_vars/all/site.yml")
+    req = load(a.request)
+    p = plan(inv, site, req)
+    if a.mode != "plan":
+        require(req["authorize_add"] is True, "Explicit add authorization required")
+        state = Path(p["state_dir"])
+        require(state.is_dir() and state.stat().st_uid == os.getuid() and state.stat().st_mode & 0o077 == 0,
+                "Pre-create private state directory owned by controller user (0700)")
+        stamp = state/"add-plan.json"
+        if a.mode == "prepare" and not stamp.exists():
+            with stamp.open("x") as f:
+                json.dump(p, f, sort_keys=True)
+        require(stamp.is_file() and not stamp.is_symlink() and json.loads(stamp.read_text()) == p,
+                "Missing or changed immutable add plan")
+        csr = state/"csr"
+        csr.mkdir(mode=0o700, exist_ok=True)
+        require(not csr.is_symlink() and csr.is_dir() and csr.stat().st_uid == os.getuid() and csr.stat().st_mode & 0o077 == 0, "Unsafe CSR directory")
+        if a.mode == "activate":
+            p["signed_fingerprints"] = verify_certificates(p)
+    print(json.dumps({"add_qm_plan": p, "add_qm_phase": a.mode}))
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        main()
+    except Exception as exc:
+        sys.exit("STOP: "+str(exc))
