@@ -17,8 +17,22 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+class UniqueLoader(yaml.SafeLoader):
+    pass
+
+def unique_mapping(loader, node):
+    loader.flatten_mapping(node)
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        require(key not in result, "Duplicate YAML mapping key")
+        result[key] = loader.construct_object(value_node)
+    return result
+
+UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
+
 def load(path):
-    value = yaml.safe_load(Path(path).read_text())
+    value = yaml.load(Path(path).read_text(), Loader=UniqueLoader)
     require(isinstance(value, dict), "Expected YAML mapping")
     return value
 
@@ -72,7 +86,11 @@ def verify_certificates(p):
     from cryptography import x509
     from pki_policy import read, fingerprint, spki, check_leaf, check_ca
     state = Path(p["state_dir"])
-    ca = read(state/"signed"/"replication-ca.crt")
+    signed = state/"signed"
+    require(signed.is_dir() and not signed.is_symlink() and signed.stat().st_uid == os.getuid() and signed.stat().st_mode & 0o022 == 0, "Unsafe signed certificate directory")
+    for path in [signed/"replication-ca.crt"] + [signed/(node+".crt") for node in p["nodes"]] + [state/"csr"/(node+".csr") for node in p["nodes"]]:
+        require(path.is_file() and not path.is_symlink() and path.stat().st_uid == os.getuid() and path.stat().st_mode & 0o022 == 0, "Unsafe public certificate or CSR file")
+    ca = read(signed/"replication-ca.crt")
     now = datetime.now(timezone.utc)
     check_ca(ca, now)
     require(fingerprint(ca) == p["ca_sha256"], "CA fingerprint mismatch")
@@ -88,7 +106,8 @@ def verify_certificates(p):
         require(spki(cert) not in keys, "Reused endpoint key")
         keys.add(spki(cert))
         fingerprints[node] = {"leaf": hashlib.sha256((state/"signed"/(node+".crt")).read_bytes()).hexdigest(),
-                              "ca": hashlib.sha256((state/"signed"/"replication-ca.crt").read_bytes()).hexdigest()}
+                              "ca": hashlib.sha256((state/"signed"/"replication-ca.crt").read_bytes()).hexdigest(),
+                              "leaf_der": fingerprint(cert), "ca_der": fingerprint(ca)}
     return fingerprints
 
 def main():
@@ -114,7 +133,7 @@ def main():
                 "Missing or changed immutable add plan")
         csr = state/"csr"
         csr.mkdir(mode=0o700, exist_ok=True)
-        require(not csr.is_symlink() and csr.stat().st_mode & 0o077 == 0, "Unsafe CSR directory")
+        require(not csr.is_symlink() and csr.is_dir() and csr.stat().st_uid == os.getuid() and csr.stat().st_mode & 0o077 == 0, "Unsafe CSR directory")
         if a.mode == "activate":
             p["signed_fingerprints"] = verify_certificates(p)
     print(json.dumps({"add_qm_plan": p, "add_qm_phase": a.mode}))
