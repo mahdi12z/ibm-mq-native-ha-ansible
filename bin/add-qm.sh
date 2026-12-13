@@ -14,4 +14,4 @@ exec 9>"$inv/.add-qm.lock"
 flock -n 9 || { echo 'STOP: another add-QM operation is using this inventory'; exit 2; }
 extra=$(python bin/add_qm_plan.py "$mode" "$inv" "$req")
 if [[ $mode == plan ]]; then printf '%s\n' "$extra"; exit 0; fi
-ansible-playbook -i "$inv/hosts.yml" add-queue-manager.yml -e "$extra" "$@"
+ansible-playbook --forks 5 -i "$inv/hosts.yml" add-queue-manager.yml -e "$extra" "$@"
