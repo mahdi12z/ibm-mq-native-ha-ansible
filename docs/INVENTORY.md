@@ -1,6 +1,6 @@
 # Inventory and variables
 
-Copy `inventories/example/` to a new private environment directory. Its two required files are `hosts.yml` and `group_vars/all/site.yml`. Only `mq_nodes` (exactly 3) and `nginx_nodes` (exactly 1) are allowed. Each alias equals actual OS hostname; all IPv4 addresses unique. Each MQ node has `ansible_host` (management and app/web address) and `replication_address` (may equal its own management IP or use an independent interface, never another node IP). Global `ansible_user`/`ansible_port` are the SSH settings. No credentials in inventory. Use SSH agent or interactive passwords. No inventory plugins or arbitrary extra vars.
+Copy `inventories/example/` to a new private environment directory. Its two required files are `hosts.yml` and `group_vars/all/site.yml`. Only `mq_nodes` (exactly 3) and `nginx_nodes` (exactly 1) are allowed. Each alias equals actual OS hostname; all IPv4 addresses unique. Each MQ node has `ansible_host` (management and app/web address) and `replication_address` (DNS hostname used by `NativeHAInstance.ReplicationAddress`; IP literals are rejected). The replication hostname must resolve from all three MQ nodes before QM creation. Keep DNS names and management IPs separate; DNS is not written to external DNS by this project. Global `ansible_user`/`ansible_port` are the SSH settings. No credentials in inventory. Use SSH agent or interactive passwords. No inventory plugins or arbitrary extra vars.
 
 | Site variable | Meaning |
 |---|---|
