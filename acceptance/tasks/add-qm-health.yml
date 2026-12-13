@@ -2,7 +2,7 @@
 - name: Read local Native HA status and isolated QM checkpoints
   ansible.builtin.script:
     cmd: >-
-      check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+      {{ (playbook_dir ~ '/check-add-qm.py') | quote }} --plan {{ add_qm_plan | to_json | quote }}
       --local {{ inventory_hostname | quote }}
       --mq-path {{ mq_install_path | quote }}
       --data-root {{ mq_data_root | quote }}
