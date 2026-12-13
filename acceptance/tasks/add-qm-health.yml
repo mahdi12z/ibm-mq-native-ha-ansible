@@ -1,0 +1,22 @@
+---
+- name: Read local Native HA status and isolated QM checkpoints
+  ansible.builtin.script:
+    cmd: >-
+      check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+      --local {{ inventory_hostname | quote }}
+      --mq-path {{ mq_install_path | quote }}
+      --data-root {{ mq_data_root | quote }}
+    executable: /usr/bin/python3
+  register: isolated_health_raw
+  changed_when: false
+  until: isolated_health_raw.rc == 0
+  retries: 90
+  delay: 5
+- name: Record local and peer roles
+  ansible.builtin.set_fact:
+    isolated_health: "{{ isolated_health_raw.stdout | trim | from_json }}"
+- name: Require identical complete role maps from all three nodes
+  ansible.builtin.assert:
+    that:
+      - groups.mq_nodes | map('extract', hostvars, 'isolated_health') | unique | list | length == 1
+  run_once: true
