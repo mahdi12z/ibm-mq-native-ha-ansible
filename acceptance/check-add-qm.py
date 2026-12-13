@@ -88,7 +88,7 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--plan", required=True)
-    p.add_argument("--local", required=True)
+    p.add_argument("--local", dest="node_alias", required=True)
     p.add_argument("--mq-path", required=True)
     p.add_argument("--data-root", required=True)
     p.add_argument("--absent")
@@ -96,7 +96,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     try:
         require(not a.absent or a.qm_only, "Degraded check must target only the new QM")
-        print(json.dumps(check(json.loads(a.plan), a.local, a.mq_path, a.data_root,
+        print(json.dumps(check(json.loads(a.plan), a.node_alias, a.mq_path, a.data_root,
                                a.absent, a.qm_only), sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
         # Never print command output or private key material.
