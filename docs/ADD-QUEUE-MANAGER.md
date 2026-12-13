@@ -1,6 +1,6 @@
 # Add a Native HA queue manager (RC4 extension candidate)
 
-This independent operation provisions exactly one additional Native HA QM on the three existing MQ VMs. It never runs site.yml, package installation, clean recovery, NGINX, mqweb registration, or existing QM configuration. It does not expose a client listener or enroll monitoring automatically. The new QM remains isolated until separately approved application security and monitoring changes. Developer media is not production licensing; qualify commercial MQ Advanced, supported maintenance, capacity, and organizational PKI first. No live VM test is claimed.
+This independent operation provisions exactly one additional Native HA QM on the three existing MQ VMs. It never runs site.yml, package installation, clean recovery, NGINX, mqweb registration, or existing QM configuration. It does not expose a client listener. An optional, separately approved enrollment command prepares an expanded private inventory and runs the existing monitoring workflow. The new QM remains isolated until separately approved application security and monitoring changes. Developer media is not production licensing; qualify commercial MQ Advanced, supported maintenance, capacity, and organizational PKI first. No live VM test is claimed.
 
 ## Prerequisites and boundaries
 
@@ -44,7 +44,13 @@ Activation verifies the certificate/CSR key match, chain, pin, SAN, EKU and uniq
 
 This branch deliberately does not implement application mTLS, client identities/OAM, business queues, listener, CCDT generation or remote mqweb registration. Use a reviewed new-QM-only security change with independent application trust, explicit client certificate mapping and least-privilege OAM. Start the new listener only after positive and negative client TLS/authorization probes. Do not run original deploy/site.yml to achieve this.
 
-After application/security approval, append the exact new QM definition to a **new copy** of the authoritative private inventory; retain the immutable add snapshot and original state for audit. Extend private monitoring_ports with the same explicit port for each QM and review shared discovery config impact. Use the existing monitoring workflow documented in MONITORING.md; it reconciles all inventory QMs, so this is not a guaranteed no-impact operation. Verify HTTP-SD shows the new QM only on its Active and existing targets remain healthy. Web Console registration remains unresolved and is not included. External HAProxy and firewall changes remain separate.
+Before opening the application listener, run the separately approved enrollment command from the original immutable inventory and approved monitoring config:
+
+```bash
+bash bin/add-qm-enroll.sh "$INV" "$ADD" "$MONITORING_CONFIG" --ask-pass --ask-become-pass
+```
+
+This creates an expanded private inventory and monitoring config below `state_dir/enrollment`, verifies the new QM health and checkpoints, and reconciles monitoring using the existing workflow. Existing port assignments are preserved; legacy migration cannot be combined. Review and promote the expanded inventory only after successful validation. It reconciles all inventory QMs, so this is not a guaranteed no-impact operation. Verify HTTP-SD shows the new QM only on its Active and existing targets remain healthy. Web Console registration remains unresolved and is not included. External HAProxy and firewall changes remain separate.
 
 ## 4. Acceptance and recovery
 
