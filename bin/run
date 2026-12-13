@@ -9,7 +9,10 @@ inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
 cfg=; target=
 case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|monitoring-node|monitoring|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
-case "$mode" in web-failover|reboot|native-failover) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2; esac
+case "$mode" in
+  web-failover|reboot) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2;;
+  native-failover) target=${1:?QM required}; shift; [[ $target =~ ^[A-Z][A-Z0-9_]{0,47}$ ]] || exit 2;;
+esac
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) echo 'STOP: unsupported option'; exit 2;; esac; done
 cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
