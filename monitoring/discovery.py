@@ -8,10 +8,9 @@ import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import RLock
 
 
-FIELD = re.compile(r"([A-Z]+)\\(([^)]*)\\)")
+FIELD = re.compile(r"([A-Z]+)\(([^)]*)\)")
 
 
 def parse_nativeha(output, qm):
@@ -20,7 +19,7 @@ def parse_nativeha(output, qm):
     fields = dict(FIELD.findall(header))
     if fields.get("QMNAME") != qm or fields.get("ROLE") not in {"Active", "Replica"}:
         raise ValueError("unrecognized queue manager state")
-    quorum = re.fullmatch(r"(\\d+)/(\\d+)", fields.get("QUORUM", ""))
+    quorum = re.fullmatch(r"(\d+)/(\d+)", fields.get("QUORUM", ""))
     if not quorum:
         raise ValueError("missing quorum state")
     members, total = map(int, quorum.groups())
@@ -92,7 +91,7 @@ def collect(config):
         f"mq_http_sd_up {1 if success else 0}",
         f"mq_http_sd_last_refresh_timestamp_seconds {now}",
     ])
-    return groups, "\\n".join(metrics) + "\\n"
+    return groups, "\n".join(metrics) + "\n"
 
 
 def make_handler(config, networks):
