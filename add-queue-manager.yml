@@ -126,6 +126,199 @@
     - name: Require distinct resolved peer addresses
       ansible.builtin.assert:
         that: (add_dns.results | map(attribute='stdout_lines') | map('first') | map('regex_replace','\\s.*$','') | unique | list | length) == 3
+    - name: Record resolved peer addresses
+      ansible.builtin.set_fact:
+        add_peer_addresses: "{{ add_dns.results | map(attribute='stdout_lines') | map('first') | map('regex_replace','\\s.*
+      ansible.builtin.command:
+        argv: [df, -Pm, "{{ item }}"]
+      loop: ["{{ mq_data_root }}", "{{ mq_data_root }}/log"]
+      register: add_disk
+      changed_when: false
+      when: not add_present
+    - name: Enforce operator-approved free capacity
+      ansible.builtin.assert:
+        that: item.stdout_lines[-1].split()[3] | int >= add_qm_plan.min_free_mib
+      loop: "{{ add_disk.results }}"
+      when: not add_present
+    - name: Inspect TCP listeners on every MQ node before creating a new QM
+      ansible.builtin.command:
+        argv: [ss, -H, -lnt]
+      register: add_ports
+      changed_when: false
+      when: not add_present
+    - name: Reject occupied new replication, application and monitoring ports
+      ansible.builtin.assert:
+        that: not (add_ports.stdout is search(':' ~ (item | string) ~ '\\s'))
+      loop: ["{{ qm.replication_port }}", "{{ qm.listener_port }}", "{{ add_qm_plan.monitoring_ports[qm.name] }}"]
+      when: not add_present
+    - name: Create only selected stopped QM using existing nativeha role
+      ansible.builtin.include_role:
+        name: nativeha_prepare
+      when: add_qm_phase == 'prepare' and not add_present
+    - name: Create per-instance replication key and CSR locally
+      ansible.builtin.include_tasks: tasks/cms-csr.yml
+      vars:
+        endpoint_dir: "{{ tls_dir }}"
+        endpoint_label: qm-replication
+        endpoint:
+          key: "{{ inventory_hostname }}"
+          value:
+            cn: "{{ replication_address }}"
+      when: add_qm_phase == 'prepare' and not add_present
+    - name: Record prepared checkpoint
+      ansible.builtin.copy:
+        dest: "{{ marker }}"
+        owner: mqm
+        group: mqm
+        mode: '0600'
+        force: false
+        content: "{{ add_qm_plan.fingerprint }}\n"
+      when: add_qm_phase == 'prepare' and not add_present
+    - name: Fetch existing public CSR on repeated preparation
+      ansible.builtin.fetch:
+        src: "{{ tls_dir }}/request.csr"
+        dest: "{{ release_state_dir }}/csr/{{ inventory_hostname }}.csr"
+        flat: true
+      when: add_qm_phase == 'prepare' and add_present
+    - name: Inspect TLS checkpoint
+      ansible.builtin.stat:
+        path: "{{ tls_marker }}"
+        follow: false
+      register: add_tls_stamp
+      when: add_qm_phase == 'activate'
+    - name: Activate only after public certificates passed controller validation
+      when: add_qm_phase == 'activate'
+      block:
+        - name: Require valid TLS checkpoint type
+          ansible.builtin.assert:
+            that: not add_tls_stamp.stat.exists or (add_tls_stamp.stat.isreg | default(false))
+        - name: Read TLS checkpoint
+          ansible.builtin.slurp:
+            src: "{{ tls_marker }}"
+          register: add_tls_contents
+          when: add_tls_stamp.stat.exists
+        - name: Require matching TLS checkpoint
+          ansible.builtin.assert:
+            that: (add_tls_contents.content | b64decode | from_json) == {'plan': add_qm_plan.fingerprint, 'certs': add_qm_plan.signed_fingerprints[inventory_hostname]}
+          when: add_tls_stamp.stat.exists
+        - name: Require stopped QM before first TLS import
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ qm.name }}"]
+          become_user: mqm
+          register: add_stopped
+          changed_when: false
+          failed_when: add_stopped.rc != 0 or not (add_stopped.stdout is search('STATUS\\(Ended[^)]*\\)'))
+          when: not add_tls_stamp.stat.exists
+        - name: Recheck port availability immediately before first TLS configuration
+          ansible.builtin.command:
+            argv: [ss, -H, -lnt]
+          register: add_activate_ports
+          changed_when: false
+          when: not add_tls_stamp.stat.exists
+        - name: Reject port conflicts introduced since preparation
+          ansible.builtin.assert:
+            that: not (add_activate_ports.stdout is search(':' ~ (item | string) ~ '\\s'))
+          loop: ["{{ qm.replication_port }}", "{{ qm.listener_port }}", "{{ add_qm_plan.monitoring_ports[qm.name] }}"]
+          when: not add_tls_stamp.stat.exists
+        - name: Distribute public replication CA and signed reply
+          ansible.builtin.copy:
+            src: "{{ release_state_dir }}/signed/{{ item.src }}"
+            dest: "{{ tls_dir }}/{{ item.dest }}"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+          loop:
+            - {src: replication-ca.crt, dest: ca.crt}
+            - {src: "{{ inventory_hostname }}.crt", dest: leaf.crt}
+          when: not add_tls_stamp.stat.exists
+        - name: Check public replication files against approved hashes
+          ansible.builtin.stat:
+            path: "{{ tls_dir }}/{{ item.path }}"
+            checksum_algorithm: sha256
+            follow: false
+          loop:
+            - {path: ca.crt, key: ca}
+            - {path: leaf.crt, key: leaf}
+          register: add_cert_files
+        - name: Require approved public files
+          ansible.builtin.assert:
+            that:
+              - item.stat.isreg | default(false)
+              - item.stat.checksum == add_qm_plan.signed_fingerprints[inventory_hostname][item.item.key]
+          loop: "{{ add_cert_files.results }}"
+        - name: Import replication signer
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -add, -db, "{{ tls_dir }}/keystore.kdb", -stashed, -label, site-ca, -file, "{{ tls_dir }}/ca.crt", -format, ascii]
+          become_user: mqm
+          when: not add_tls_stamp.stat.exists
+        - name: Receive signed personal certificate
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -receive, -db, "{{ tls_dir }}/keystore.kdb", -stashed, -file, "{{ tls_dir }}/leaf.crt", -format, ascii]
+          become_user: mqm
+          when: not add_tls_stamp.stat.exists
+        - name: Validate local replication certificate chain
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -validate, -db, "{{ tls_dir }}/keystore.kdb", -stashed, -label, qm-replication]
+          become_user: mqm
+          changed_when: false
+        - name: Configure replication TLS before any start
+          ansible.builtin.script:
+            cmd: "bin/apply-nativeha-tls.py {{ qm_dir }}/qm.ini {{ inventory_hostname }} {{ tls_dir }}/keystore"
+            executable: /usr/bin/python3
+          become_user: mqm
+          when: not add_tls_stamp.stat.exists
+        - name: Validate exact local TLS and DNS peer configuration without mutation
+          ansible.builtin.script:
+            cmd: "bin/add_qm_verify_ini.py {{ qm_dir }}/qm.ini {{ inventory_hostname }} {{ tls_dir }}/keystore {{ add_qm_plan.nodes | to_json | quote }} {{ qm.replication_port }}"
+            executable: /usr/bin/python3
+          become_user: mqm
+          changed_when: false
+        - name: Record verified TLS checkpoint
+          ansible.builtin.copy:
+            dest: "{{ tls_marker }}"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+            force: false
+            content: "{{ {'plan': add_qm_plan.fingerprint, 'certs': add_qm_plan.signed_fingerprints[inventory_hostname]} | to_json }}\n"
+        - name: Set local readiness after TLS verification
+          ansible.builtin.set_fact:
+            add_tls_ready: true
+        - name: Require all three TLS-ready before any start
+          ansible.builtin.assert:
+            that: hostvars[item].add_tls_ready | default(false) | bool
+          loop: "{{ groups.mq_nodes }}"
+        - name: Start only selected QM and wait for quorum
+          ansible.builtin.include_tasks: tasks/start-qm.yml
+        - name: Require one Active and two Replicas
+          ansible.builtin.include_tasks: tasks/cluster-gate.yml
+        - name: Verify expanded Native HA state
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ qm.name }}", "-o", nativeha, "-x"]
+          become_user: mqm
+          register: add_final
+          changed_when: false
+          until: add_final.rc == 0 and 'QUORUM(3/3)' in add_final.stdout and (add_final.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and (add_final.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3)
+          retries: 60
+          delay: 5
+        - name: Enable only new QM monitor after verified quorum
+          ansible.builtin.systemd_service:
+            name: "mqmonitor@{{ qm.name }}.service"
+            enabled: true
+    - name: Recheck original QMs after operation
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", nativeha, "-x"]
+      become_user: mqm
+      loop: "{{ mq_queue_managers }}"
+      register: add_post
+      changed_when: false
+      failed_when: add_post.rc != 0 or 'QUORUM(3/3)' not in add_post.stdout or 'INSYNC(yes)' not in add_post.stdout
+,'') | list }}"
+    - name: Require consistent DNS from all MQ nodes and local ownership
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract', hostvars, 'add_peer_addresses') | unique | list | length == 1
+          - add_peer_addresses[(groups.mq_nodes | sort).index(inventory_hostname)] in ansible_facts.all_ipv4_addresses
     - name: Check local disk free space before new creation
       ansible.builtin.command:
         argv: [df, -Pm, "{{ item }}"]
