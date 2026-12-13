@@ -52,13 +52,13 @@ def parse_view(text, qm, local, nodes, absent=None):
 def run(argv):
     return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=30).stdout
 
-def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
+def check(plan, local, mq_path, data_root, absent=None, qm_only=False, allow_listener=False):
     require(mq_path == "/opt/mqm" and data_root == "/var/mqm", "Unsupported vendor layout")
     require(len(plan["nodes"]) == 3 and all(NAME.fullmatch(n) for n in plan["nodes"]),
             "Invalid inventory node set")
     require(local in plan["nodes"], "Unknown local node")
     qm = plan["qm"]["name"]
-    require(re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm), "Invalid new QM name")
+    require(re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", qm), "Invalid new QM name")
     require(re.fullmatch(r"[a-f0-9]{64}", plan["fingerprint"]), "Invalid plan fingerprint")
     qm_dir = Path(data_root)/"qmgrs"/qm
     require(qm_dir.is_dir() and not qm_dir.is_symlink(), "Invalid new QM directory")
@@ -72,7 +72,7 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
     require(len(set(qms)) == len(qms), "Duplicate QM")
     result = {}
     for name in qms:
-        require(re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", name), "Unsupported QM name")
+        require(re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", name), "Unsupported QM name")
         output = run(["runuser", "-u", "mqm", "--", mq_path+"/bin/dspmq",
                       "-m", name, "-o", "nativeha", "-x"])
         result[name] = parse_view(output, name, local, plan["nodes"], absent)
@@ -81,8 +81,13 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
     port = plan["qm"]["listener_port"]
     require(type(port) is int and 1024 <= port <= 65535, "Invalid application port")
     listeners = run(["ss", "-H", "-lnt"])
-    require(not any(len(line.split()) >= 4 and line.split()[3].rsplit(":", 1)[-1] == str(port)
-                    for line in listeners.splitlines()), "Isolated new QM application port is already listening")
+    listening=any(len(line.split()) >= 4 and line.split()[3].rsplit(":",1)[-1]==str(port)
+                  for line in listeners.splitlines())
+    if allow_listener:
+        require(listening == (result[qm][local]=="Active"),
+                "Application port must listen only on the current Active")
+    else:
+        require(not listening,"Isolated new QM application port is already listening")
     return result
 
 if __name__ == "__main__":
@@ -93,11 +98,12 @@ if __name__ == "__main__":
     p.add_argument("--data-root", required=True)
     p.add_argument("--absent")
     p.add_argument("--qm-only", action="store_true")
+    p.add_argument("--allow-listener", action="store_true")
     a = p.parse_args()
     try:
         require(not a.absent or a.qm_only, "Degraded check must target only the new QM")
         print(json.dumps(check(json.loads(a.plan), a.node_alias, a.mq_path, a.data_root,
-                               a.absent, a.qm_only), sort_keys=True))
+                               a.absent, a.qm_only, a.allow_listener), sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
         # Never print command output or private key material.
         p.exit(1, "STOP: "+str(exc)+"\n")

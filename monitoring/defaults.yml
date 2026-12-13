@@ -19,3 +19,6 @@ monitoring_migrate_legacy: false
 monitoring_discovery_bind_address: "127.0.0.1"
 monitoring_discovery_port: 9160
 monitoring_discovery_allowed_cidrs: []
+
+# Opt in to scrape loopback exporters through the source-restricted discovery gateway.
+monitoring_discovery_proxy_exporters: false

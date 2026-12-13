@@ -44,8 +44,8 @@ def plan(inv, site, request):
     qm = request["queue_manager"]
     require(isinstance(qm, dict) and set(qm) == {"name", "replication_port", "listener_port",
             "log_file_pages", "log_primary", "log_secondary"}, "Invalid QM fields")
-    require(isinstance(qm["name"], str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm["name"]),
-            "RC4 supports uppercase alphanumeric names only")
+    require(isinstance(qm["name"], str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", qm["name"]),
+            "Use uppercase letters, digits and underscore; first character must be a letter")
     old = site["mq_queue_managers"]
     require(qm["name"] not in [q["name"] for q in old], "QM already in base inventory; do not adopt")
     future = copy.deepcopy(site)

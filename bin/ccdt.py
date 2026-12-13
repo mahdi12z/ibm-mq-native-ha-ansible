@@ -10,7 +10,7 @@ if len(sys.argv)>3:
     schema=json.loads(paths[0].read_text())
 for qm in site['mq_queue_managers']:
     for suffix,channel in (('.ccdt.json','FOURVM.APP.SVRCONN'),('.web.ccdt.json','FOURVM.WEB.SVRCONN')):
-        c={'channel':[{'name':channel,'type':'clientConnection','clientConnection':{'queueManager':qm['name'],'connection':[{'host':v['ansible_host'],'port':qm['listener_port']} for v in hosts.values()]},'transmissionSecurity':{'cipherSpecification':'ANY_TLS12'}}]}
+        c={'channel':[{'name':channel,'type':'clientConnection','clientConnection':{'queueManager':qm['name'],'connection':[{'host':v.get('mq_client_connection_host',v['ansible_host']),'port':qm['listener_port']} for v in hosts.values()]},'transmissionSecurity':{'cipherSpecification':'ANY_TLS12'}}]}
         if schema is not None: jsonschema.validate(c,schema)
         path=s/(qm['name']+suffix)
         if path.exists() or path.is_symlink():

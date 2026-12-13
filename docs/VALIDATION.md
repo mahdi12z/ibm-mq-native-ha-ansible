@@ -1,6 +1,6 @@
 # Validation status
 
-RC4 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC4 installer. New four-VM runtime qualification remains mandatory.
+RC5 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC4 installer. New four-VM runtime qualification remains mandatory.
 
 | Gate | Required result |
 |---|---|
@@ -28,6 +28,10 @@ No commercial license approval, live failover/reboot, installed MQ schema, actua
 | Discovery | Trusted scraper and local probes succeed; untrusted remote access denied; only healthy local active QMs advertised |
 | Monitoring | Explicit Node Exporter and MQ monitoring stages, NGINX exporter from offline bundle; independent QM labels and no-target alert |
 | Central rules | promtool checks, actual target ingestion and controlled failover scrape-gap measurement |
-| Known open gaps | FRA_FDCS underscore support across the contract, remote web behavior, arbitrary runtime QM enrollment and external HAProxy topology are not qualified |
+| Known open gaps | Underscore QM name support has source fixtures, not runtime qualification; remote web behavior, arbitrary runtime QM enrollment and external HAProxy topology are not qualified |
 
 Do not infer full production parity from passing static fixtures. No clean four-VM run or external HAProxy validation was performed during this review.
+
+## RC5 new-QM gates
+
+See [production qualification](PRODUCTION-QUALIFICATION.md) and [application provisioning](ADD-QM-APPLICATION.md). GitHub CI runs fixtures and syntax checks, not a live IBM MQ cluster. The old release SHA256SUMS and VALIDATION-LOCAL.txt are historical package evidence, not a checksum of the current Git tree. Git commit identity identifies current source. Media and offline DEB integrity checks remain mandatory.

@@ -1,6 +1,8 @@
 {
   "mq_bin": "{{ mq_install_path }}/bin",
-  "advertise_address": "{{ monitoring_advertise_address | default(ansible_host) }}",
+  "advertise_address": {{ (monitoring_advertise_address | default(mq_client_connection_host | default(ansible_host))) | to_json }},
+  "proxy_exporters": {{ monitoring_discovery_proxy_exporters | to_json }},
+  "discovery_port": {{ monitoring_discovery_port }},
   "cluster": "{{ monitoring_cluster }}",
   "allowed_cidrs": {{ monitoring_discovery_allowed_cidrs | to_json }},
   "qms": [

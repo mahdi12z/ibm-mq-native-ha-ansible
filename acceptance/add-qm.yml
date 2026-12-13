@@ -21,6 +21,20 @@
           - mq_data_root == '/var/mqm'
           - mq_license_profile == 'developer_lab'
           - acceptance_mode != 'reboot' or acceptance_target in groups.mq_nodes
+    - name: Require explicit completed application checkpoint for application-aware test
+      ansible.builtin.assert:
+        that:
+          - acceptance_application_fingerprint is match('^[a-f0-9]{64}$')
+      when: acceptance_application | default(false) | bool
+    - name: Read local completed application marker
+      ansible.builtin.slurp:
+        src: "{{ mq_data_root }}/qmgrs/{{ new_qm }}/ssl/application/.app-complete"
+      register: app_acceptance_stamp
+      when: acceptance_application | default(false) | bool
+    - name: Require same completed application request on all three nodes
+      ansible.builtin.assert:
+        that: app_acceptance_stamp.content | b64decode | trim == acceptance_application_fingerprint
+      when: acceptance_application | default(false) | bool
     - name: Inspect baseline and new QM
       ansible.builtin.include_tasks: tasks/add-qm-health.yml
     - name: Pin agreed active member before disruption
@@ -72,6 +86,7 @@
               --local {{ peer | quote }} --mq-path {{ mq_install_path | quote }}
               --data-root {{ mq_data_root | quote }}
               --absent {{ isolated_initial_active | quote }} --qm-only
+              {{ '--allow-listener' if acceptance_application | default(false) | bool else '' }}
             executable: /usr/bin/python3
           delegate_to: "{{ peer }}"
           loop: "{{ groups.mq_nodes | reject('equalto', isolated_initial_active) | list }}"
@@ -105,5 +120,5 @@
       when: acceptance_mode != 'health'
     - name: Report scope of completed live acceptance
       ansible.builtin.debug:
-        msg: "PASS: isolated lab {{ acceptance_mode }} and full role readback; application, data survival, monitoring enrollment and mqweb are not certified by this test."
+        msg: "PASS: isolated lab {{ acceptance_mode }} and full role readback. This is not a persistent-message, client authorization, monitoring or mqweb certification."
       run_once: true

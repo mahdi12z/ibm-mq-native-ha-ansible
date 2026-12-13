@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.5 — new-QM automation candidate
+
+- Allow uppercase QM names containing underscores across the existing contract, add-QM, monitoring and remote registration checks; reject unsafe paths and privileged identities.
+- Optional explicit per-node client FQDNs in CCDT and application certificate SANs; preserve legacy inventory compatibility.
+- Add isolated Native HA preparation/activation, independent acceptance, approved monitoring enrollment and dedicated application PKI/MQSC/OAM/CCDT workflow; no existing QM changes by the add workflow.
+- Integrate selected Monitoring V2 behavior into the newer monitoring engine: exact preempted-state handling and optional source-restricted loopback exporter proxy. Retain the stable explicit port map and existing direct-mode behavior.
+- Document qualification and recoverability. External CA, actual MQ/Prometheus/client runtime, persistent message survival and mqweb issue remain unverified; do not publish as stable.
+
 ## 1.0.0-rc.4 — DNS replication and monitoring integration candidate
 
 - Require DNS hostnames for Native HA `ReplicationAddress`; resolve all three peer names from every MQ node before creating a Queue Manager. Keep SSH/application management addresses separate.

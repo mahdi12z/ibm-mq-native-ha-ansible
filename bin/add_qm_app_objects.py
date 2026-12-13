@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Configure only the new active QM; fail closed on unknown or partial state."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+def require(ok,msg):
+    if not ok: raise ValueError(msg)
+
+def safe_object(value,limit):
+    return isinstance(value,str) and re.fullmatch(r"[A-Z][A-Z0-9_.]{0,"+str(limit-1)+r"}",value) and not value.startswith(("SYSTEM.","AMQ."))
+
+def validated(p):
+    cfg=p["config"]; q=p["base"]["qm"]
+    require(re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}",q["name"])
+            and type(q["listener_port"]) is int and 1024<=q["listener_port"]<=65535,
+            "Invalid QM or listener port")
+    require(safe_object(cfg["channel_name"],20) and safe_object(cfg["listener_name"],48),"Invalid MQ object")
+    queues=set()
+    for entry in cfg["queues"]:
+        require(safe_object(entry["name"],48) and entry["name"] not in queues
+                and type(entry["max_depth"]) is int and 1<=entry["max_depth"]<=999999999,"Invalid queue")
+        queues.add(entry["name"])
+    users=set()
+    for user in cfg["clients"]:
+        name=user["name"]
+        require(re.fullmatch(r"[a-z][a-z0-9_-]{0,11}",name)
+                and name not in users|{"mqm","root","sudo","nobody","mqmetrics","mqrweb1","mqrweb2","mqrweb3"}
+                and user["permissions"] and set(user["permissions"])<=queues,"Invalid identity")
+        users.add(name)
+        require(all(rights and set(rights)<={"put","get","browse","inq"} for rights in user["permissions"].values()),
+                "Invalid OAM grant")
+    require(queues and users and re.fullmatch(r"CN=[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}",p["client_issuer"]),
+            "Missing queue, identity or approved issuer")
+    return cfg,q
+
+def commands(p):
+    cfg,q=validated(p); channel=cfg["channel_name"]; listener=cfg["listener_name"]
+    repo=f"/var/mqm/qmgrs/{q['name']}/ssl/application/keystore"
+    # Deny unspecified and default admin channels, then allow only approved certificate DN+issuer.
+    deny_names=["*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel]
+    out=[f"ALTER QMGR CHLAUTH(ENABLED) SSLKEYR('{repo}') CERTLABL('qm-application')",
+         f"DEFINE CHANNEL('{channel}') CHLTYPE(SVRCONN) TRPTYPE(TCP) SSLCIPH('ANY_TLS12') SSLCAUTH(REQUIRED) MCAUSER('nobody')"]
+    out += [f"SET CHLAUTH('{name}') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS) ACTION(REPLACE)" for name in deny_names]
+    for user in cfg["clients"]:
+        name=user["name"]
+        out += [f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={name}') SSLCERTI('{p['client_issuer']}') USERSRC(MAP) MCAUSER('{name}') CHCKCLNT(ASQMGR) ACTION(ADD)"]
+    out += [f"DEFINE QLOCAL('{x['name']}') DEFPSIST(YES) MAXDEPTH({x['max_depth']})" for x in cfg["queues"]]
+    out += [f"DEFINE LISTENER('{listener}') TRPTYPE(TCP) PORT({q['listener_port']}) CONTROL(MANUAL)"]
+    return out
+
+def run(name,*args,data=None):
+    r=subprocess.run(["/opt/mqm/bin/"+name,*args],input=data,text=True,
+                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60,
+                     env={k:v for k,v in os.environ.items() if not k.startswith('MQ') and k not in ('LD_PRELOAD','LD_LIBRARY_PATH')} | {'LC_ALL':'C'})
+    if r.returncode or re.search(r"\bAMQ\d{4}E\b",r.stdout):
+        raise RuntimeError(name+" failed; inspect sanitized vendor logs")
+    return r.stdout
+
+def active(qm,local):
+    raw=run("dspmq","-m",qm,"-o","nativeha","-x")
+    first=next((x for x in raw.splitlines() if x.startswith("QMNAME(")),"")
+    require(f"QMNAME({qm})" in first and f"INSTANCE({local})" in first and
+            "ROLE(Active)" in first and "QUORUM(3/3)" in first and "INSYNC(yes)" in first and
+            raw.count("BACKLOG(0)")==3 and raw.count("HASTATUS(Normal)")==3,
+            "Selected node is no longer the synchronized Active")
+
+def mqsc(qm,local,command):
+    active(qm,local)
+    output=run("runmqsc",qm,data=command+"\n")
+    require("All valid MQSC commands were processed." in output and
+            not re.search(r"\b(?:AMQ8405|AMQ8426)\b",output),"MQSC not fully successful")
+    return "\n".join(line for line in output.splitlines() if not re.match(r"^\s*\d+\s*:",line))
+
+def fields(text):
+    return dict(re.findall(r"([A-Z]+)\(([^)]*)\)",text))
+
+def require_attrs(text,expected):
+    got=fields(text)
+    require(all(got.get(k)==str(v) for k,v in expected.items()),"MQSC readback mismatch")
+
+def check_conn_auth(qm,local):
+    raw=mqsc(qm,local,"DISPLAY QMGR CONNAUTH")
+    auth=fields(raw).get("CONNAUTH","")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,48}",auth),"Unrecognized CONNAUTH; do not weaken")
+    info=fields(mqsc(qm,local,f"DISPLAY AUTHINFO('{auth}') AUTHTYPE CHCKCLNT"))
+    require(info.get("AUTHTYPE")=="IDPWOS" and info.get("CHCKCLNT") in {"OPTIONAL","REQDADM"},
+            "Existing authentication policy is not compatible with certificate-only nonprivileged client; no weakening")
+
+def check_fresh(qm,local):
+    for query,key in (("DISPLAY CHANNEL(*) CHLTYPE","CHANNEL"),
+                      ("DISPLAY LISTENER(*) TRPTYPE","LISTENER")):
+        values=re.findall(r"\b"+key+r"\(([^)]*)\)",mqsc(qm,local,query))
+        require(values and all(n.startswith("SYSTEM.") for n in values),
+                "Existing non-system object or unknown object list; no implicit adoption")
+
+    # The approved local monitoring exporter can have temporary model reply queues.
+    raw=mqsc(qm,local,"DISPLAY QLOCAL(*) DEFTYPE")
+    rows=[fields("QUEUE("+x) for x in raw.split("QUEUE(")[1:]]
+    require(rows and all(r.get("QUEUE","").startswith("SYSTEM.") or
+                         (r.get("QUEUE","").startswith("AMQ.") and r.get("DEFTYPE")=="TEMPDYN")
+                         for r in rows),"Existing non-system queue; no implicit adoption")
+    # Fresh system defaults only. Refuse pre-existing custom channel authority records.
+    raw=mqsc(qm,local,"DISPLAY CHLAUTH(*) ALL")
+    rows=[fields("CHLAUTH("+x) for x in raw.split("CHLAUTH(")[1:]]
+    require(rows and all(r.get("CHLAUTH") in {"*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN"}
+                         and r.get("TYPE") in {"ADDRESSMAP","BLOCKUSER","BLOCKADDR"} for r in rows),
+            "Unexpected existing CHLAUTH records")
+
+
+def auth_args(qm,user,queue=None):
+    args=["-m",qm,"-t","queue" if queue else "qmgr","-g",user]
+    if queue: args += ["-n",queue]
+    return args
+
+def grant_or_verify(p,local,apply):
+    cfg,q=validated(p);qm=q["name"]
+    for user in cfg["clients"]:
+        name=user["name"]
+        entries=[(None,["connect","inq"])]+list(user["permissions"].items())
+        for queue,rights in entries:
+            active(qm,local)
+            args=auth_args(qm,name,queue)
+            if apply: run("setmqaut",*args,*["+"+x for x in rights])
+            readback=run("dspmqaut",*args)
+            got=set(re.findall(r"(?m)^\s+([a-z]+)\s*$",readback))
+            require(got==set(rights),"OAM readback differs from explicit least privilege")
+
+def verify(p,local,control):
+    cfg,q=validated(p);qm=q["name"];channel=cfg["channel_name"];listener=cfg["listener_name"]
+    check_conn_auth(qm,local)
+    require_attrs(mqsc(qm,local,"DISPLAY QMGR CHLAUTH SSLKEYR CERTLABL"),
+                  {"CHLAUTH":"ENABLED","SSLKEYR":f"/var/mqm/qmgrs/{qm}/ssl/application/keystore",
+                   "CERTLABL":"qm-application"})
+    require_attrs(mqsc(qm,local,f"DISPLAY CHANNEL('{channel}') CHLTYPE TRPTYPE SSLCIPH SSLCAUTH MCAUSER"),
+                  {"CHANNEL":channel,"CHLTYPE":"SVRCONN","TRPTYPE":"TCP","SSLCIPH":"ANY_TLS12",
+                   "SSLCAUTH":"REQUIRED","MCAUSER":"nobody"})
+    # Read exact rule sets. Unexpected mappings are a stop condition.
+    for name in ("*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel):
+        text=mqsc(qm,local,f"DISPLAY CHLAUTH('{name}') ALL")
+        records=[fields("CHLAUTH("+x) for x in text.split("CHLAUTH(")[1:]]
+        exact=[r for r in records if r.get("CHLAUTH")==name]
+        require(any(r.get("TYPE")=="ADDRESSMAP" and r.get("ADDRESS")=="*" and r.get("USERSRC")=="NOACCESS"
+                    for r in exact),"Missing explicit deny rule")
+        if name==channel:
+            maps=[r for r in exact if r.get("TYPE")=="SSLPEERMAP"]
+            require(len(maps)==len(cfg["clients"]),"Unexpected TLS mapping count")
+            for u in cfg["clients"]:
+                expected={"SSLPEER":"CN="+u["name"],"SSLCERTI":p["client_issuer"],"USERSRC":"MAP","MCAUSER":u["name"],"CHCKCLNT":"ASQMGR"}
+                require(sum(all(r.get(k)==v for k,v in expected.items()) for r in maps)==1,"TLS mapping readback mismatch")
+            require(all(r.get("TYPE") in {"SSLPEERMAP","ADDRESSMAP","BLOCKUSER"} for r in exact)
+                    and all(r.get("USERSRC")=="NOACCESS" for r in exact if r.get("TYPE")=="ADDRESSMAP"),
+                    "Unexpected application channel allow rule")
+    for qdef in cfg["queues"]:
+        require_attrs(mqsc(qm,local,f"DISPLAY QLOCAL('{qdef['name']}') DEFPSIST MAXDEPTH"),
+                      {"QUEUE":qdef["name"],"DEFPSIST":"YES","MAXDEPTH":qdef["max_depth"]})
+    require_attrs(mqsc(qm,local,f"DISPLAY LISTENER('{listener}') TRPTYPE PORT CONTROL"),
+                  {"LISTENER":listener,"TRPTYPE":"TCP","PORT":q["listener_port"],"CONTROL":control})
+    grant_or_verify(p,local,False)
+
+def running(p,local):
+    cfg,q=validated(p);listener=cfg["listener_name"]
+    require_attrs(mqsc(q["name"],local,f"DISPLAY LSSTATUS('{listener}') STATUS PORT"),
+                  {"LISTENER":listener,"STATUS":"RUNNING","PORT":q["listener_port"]})
+
+def configure(p,local,mode):
+    cfg,q=validated(p);qm=q["name"];listener=cfg["listener_name"]
+    require(local in p["base"]["nodes"],"Unknown node")
+    if mode=="verify":
+        verify(p,local,"QMGR");running(p,local)
+        print("UNCHANGED: application readback verified");return
+    require(mode=="apply","Invalid application operation")
+    active(qm,local);check_conn_auth(qm,local);check_fresh(qm,local)
+    for statement in commands(p): mqsc(qm,local,statement)
+    grant_or_verify(p,local,True)
+    verify(p,local,"MANUAL")
+    mqsc(qm,local,"REFRESH SECURITY TYPE(SSL)")
+    try:
+        # Only now permit startup, including after future role changes.
+        mqsc(qm,local,f"ALTER LISTENER('{listener}') CONTROL(QMGR)")
+        mqsc(qm,local,f"START LISTENER('{listener}')")
+        for attempt in range(15):
+            try: running(p,local);break
+            except (ValueError,RuntimeError):
+                if attempt==14: raise
+                time.sleep(2)
+        verify(p,local,"QMGR")
+    except Exception:
+        # Best effort for this new listener only; preserve all objects/certificates for inspection.
+        try:
+            mqsc(qm,local,f"ALTER LISTENER('{listener}') CONTROL(MANUAL)")
+            mqsc(qm,local,f"STOP LISTENER('{listener}')")
+        except Exception:
+            pass
+        raise
+    print("CHANGED: new application listener and security configured")
+
+if __name__=="__main__":
+    a=argparse.ArgumentParser()
+    a.add_argument("plan");a.add_argument("node");a.add_argument("mode",choices=["apply","verify"])
+    args=a.parse_args()
+    try: configure(json.loads(args.plan),args.node,args.mode)
+    except Exception as exc: raise SystemExit("STOP: "+str(exc))

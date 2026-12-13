@@ -1,6 +1,6 @@
 # IBM MQ Native HA Ansible
 
-**Version 1.0.0-rc.4 — DNS/monitoring integration candidate, not runtime-certified.**
+**Version 1.0.0-rc.5 — new-QM automation and monitoring integration candidate, not runtime-certified.**
 
 Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ nodes and one dedicated NGINX HTTPS reverse proxy. Application connections go directly to MQ through CCDT and mTLS; NGINX serves only the web console. No Kubernetes, shared storage, CRR, RDQM, Keepalived, managed firewall, external DNS changes, or runtime Internet downloads. IBM MQ binaries are not included.
 
@@ -36,7 +36,7 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 
 ## Add an additional Native HA QM (isolated candidate)
 
-Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/add-qm.sh {plan|prepare|activate} INVENTORY_DIR PRIVATE_REQUEST.yml` for a new isolated TLS-protected Native HA group on already installed MQ nodes. This is not a clean deployment, and it does not expose a client listener or automatically enroll monitoring/mqweb. Runtime and commercial production qualification remain mandatory.
+Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/add-qm.sh {plan|prepare|activate} INVENTORY_DIR PRIVATE_REQUEST.yml` for a new isolated TLS-protected Native HA group on already installed MQ nodes. This is not a clean deployment. Run the independent isolated acceptance, optional `bin/add-qm-enroll.sh` monitoring enrollment and [application provisioning](docs/ADD-QM-APPLICATION.md) stages under separate approval. Application provisioning includes DNS CCDT and mTLS with external CA signing. The core add-QM stage stays isolated. Runtime and commercial production qualification remain mandatory.
 
 ## Documentation
 
@@ -44,6 +44,7 @@ Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/ad
 - [Architecture](docs/ARCHITECTURE.md), [PKI](docs/PKI.md), [Security](SECURITY.md)
 - [Client connection](docs/CLIENT-CONNECTION.md), [Web console](docs/WEB-CONSOLE.md)
 - [Monitoring installation and acceptance](docs/MONITORING.md)
+- [Production qualification](docs/PRODUCTION-QUALIFICATION.md), [Add-QM application](docs/ADD-QM-APPLICATION.md)
 - [Operations](docs/OPERATIONS.md), [Failover](docs/FAILOVER.md), [Backup/restore](docs/BACKUP-RESTORE.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [Validation](docs/VALIDATION.md), [GitHub publication](docs/GITHUB.md), [Changelog](CHANGELOG.md)
 
@@ -53,4 +54,4 @@ Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `
 
 Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit `6a73329bf4341ca347e93ad6bbd650213033b1fa`. Original MIT attribution is retained in `UPSTREAM-LICENSE.txt` and `LICENSE`; IBM binaries/trademarks remain subject to IBM terms. See [Validation](docs/VALIDATION.md) for what was actually tested.
 
-**Known RC4 limitations:** arbitrary runtime-created QMs are not automatically enrolled; the inventory is authoritative. QM names containing underscores (including FRA_FDCS) are not supported end-to-end by the current validation contract. Remote MQ Web Console behavior remains unresolved. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).
+**Known RC5 limitations:** arbitrary runtime-created QMs are not automatically granted monitoring privileges; the inventory is authoritative. Underscore QM names are supported by the source contract but require actual MQ runtime validation. Remote MQ Web Console behavior remains unresolved. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).

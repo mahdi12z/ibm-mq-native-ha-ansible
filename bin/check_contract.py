@@ -37,14 +37,19 @@ def validate(inventory, site):
     require(isinstance(a['vars']['ansible_user'],str) and re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',a['vars']['ansible_user']), 'SSH user missing or invalid')
     require(type(a['vars']['ansible_port']) is int and 1 <= a['vars']['ansible_port'] <= 65535, 'Invalid SSH port')
     require(len({x.lower() for x in mq | proxy}) == 4, 'Aliases must be case-insensitively distinct')
-    addresses=[]; repl=[]
+    addresses=[]; repl=[]; client=[]
     for name, host in (mq | proxy).items():
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,62}',name) is not None and name.lower() not in ('localhost','controller'), 'Invalid host alias')
-        require(set(host) == ({'ansible_host','replication_address'} if name in mq else {'ansible_host'}), 'Unexpected host variables')
+        required={'ansible_host','replication_address'} if name in mq else {'ansible_host'}
+        allowed=required | ({'mq_client_connection_host'} if name in mq else set())
+        require(required <= set(host) <= allowed, 'Unexpected host variables')
         ip=ipaddress.IPv4Address(host['ansible_host']); require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), 'Invalid target IP'); addresses.append(ip)
         if name in mq:
             r=host['replication_address']; require(dns_hostname(r) and not re.fullmatch(r'(?:[0-9]{1,3}\.){3}[0-9]{1,3}', r), 'ReplicationAddress must be a DNS hostname, not an IP literal'); repl.append(r.lower())
+            if 'mq_client_connection_host' in host:
+                h=host['mq_client_connection_host']; require(fqdn(h), 'Client endpoint must be a DNS FQDN'); client.append(h)
     require(len(set(addresses)) == 4 and len(set(repl)) == 3, 'Duplicate or conflicting addresses')
+    require(len(client) in (0,3) and len(set(client)) == len(client), 'Configure unique client DNS for all three MQ nodes or retain legacy IP mode')
     for key in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required'):
         require(site[key] is True, f'{key} must remain true')
     for key in ('nginx_allow_ip_frontend','site_deployment_ready'):
@@ -57,7 +62,7 @@ def validate(inventory, site):
     used=[site['mqweb_port'],site['nginx_https_port'],a['vars']['ansible_port']]; names=set()
     require(bool(site['mq_queue_managers']), 'At least one queue manager required')
     for qm in site['mq_queue_managers']:
-        require(re.fullmatch(r'[A-Z][A-Z0-9]{0,47}',qm['name']) is not None and qm['name'] not in names,'Invalid or duplicate QM name'); names.add(qm['name'])
+        require(re.fullmatch(r'[A-Z][A-Z0-9_]{0,47}',qm['name']) is not None and qm['name'] not in names,'Invalid or duplicate QM name'); names.add(qm['name'])
         used += [qm['replication_port'],qm['listener_port']]
         require(all(type(qm[k]) is int and qm[k]>=1024 for k in ('replication_port','listener_port')), 'MQ ports must be >=1024')
         require(all(type(qm[k]) is int and qm[k]>0 for k in ('log_file_pages','log_primary','log_secondary')), 'Invalid log parameters')
