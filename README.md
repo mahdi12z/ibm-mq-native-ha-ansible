@@ -34,6 +34,10 @@ The example uses documentation-only IPs and DNS names under `.invalid`; do not d
 
 Omit password flags only when SSH keys and sudo are already configured and verified. Do not pass passwords on command lines. Do not invoke internal tasks with tags/limits or execute `syntax-all.yml` normally. Do not adopt unrelated MQ/NGINX systems. Deploy classifies private state and verifies supported checkpoints. Preserve original State and Vault; unknown partial states stop. See [Recovery](docs/RECOVERY.md). The backup runbook covers controller replacement.
 
+## Add an additional Native HA QM (isolated candidate)
+
+Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/add-qm.sh {plan|prepare|activate} INVENTORY_DIR PRIVATE_REQUEST.yml` for a new isolated TLS-protected Native HA group on already installed MQ nodes. This is not a clean deployment, and it does not expose a client listener or automatically enroll monitoring/mqweb. Runtime and commercial production qualification remain mandatory.
+
 ## Documentation
 
 - [Installation](docs/INSTALLATION.md), [Air-gap media and dependencies](docs/AIRGAP.md), [Inventory](docs/INVENTORY.md)
