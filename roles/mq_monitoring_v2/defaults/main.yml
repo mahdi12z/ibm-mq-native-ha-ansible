@@ -1,0 +1,26 @@
+---
+monitoring_v2_enabled: false
+monitoring_v2_user: mqmetrics
+monitoring_v2_group: mqmetrics
+monitoring_v2_mq_bin: /opt/mqm/bin/dspmq
+monitoring_v2_exporter_bin: /opt/mq-exporter/mq_prometheus
+monitoring_v2_script_path: /opt/mq-exporter/reconcile-mq.py
+monitoring_v2_textfile_dir: /var/lib/ibm-mq-monitoring/textfile
+monitoring_v2_state_dir: /var/lib/ibm-mq-monitoring/discovery
+monitoring_v2_discovery_bind: "0.0.0.0"
+monitoring_v2_discovery_port: 9160
+monitoring_v2_interval_seconds: 15
+monitoring_v2_max_age_seconds: 90
+monitoring_v2_reconcile_timeout: 60s
+monitoring_v2_dynamic_port_first: 19157
+monitoring_v2_dynamic_port_last: 20156
+monitoring_v2_allowed_sources: []
+monitoring_v2_legacy_ports: {}
+monitoring_v2_include_legacy: false
+monitoring_v2_queues: "*,!SYSTEM.*"
+monitoring_v2_channels: "*"
+monitoring_v2_migrate_legacy_timers: false
+monitoring_v2_prometheus_jobs_output: ""
+monitoring_nginx_status_enabled: true
+monitoring_nginx_status_bind: "0.0.0.0"
+monitoring_nginx_status_port: 18080

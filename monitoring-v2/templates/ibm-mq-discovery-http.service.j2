@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only IBM MQ monitoring discovery and metrics gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ monitoring_v2_user }}
+Group={{ monitoring_v2_group }}
+EnvironmentFile=/etc/default/ibm-mq-discovery
+ExecStart=/usr/bin/python3 /opt/mq-exporter/reconcile-mq.py --serve
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths={{ monitoring_v2_state_dir }}
+ReadWritePaths={{ monitoring_v2_textfile_dir }}
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

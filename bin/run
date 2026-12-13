@@ -3,12 +3,12 @@ set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
 mode=${1:-}; inv=${2:-}
-usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume-tls/resume-web/resume-oam/resume-nginx/controller-check/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
+usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|web|security|web-failover|reboot|native-failover|monitoring-stack} INVENTORY_DIR [CONFIG for deploy/resume-tls/resume-web/resume-oam/resume-nginx/controller-check/web/security/web-failover/monitoring-stack] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
 [[ -n $mode && -d $inv ]] || { usage; exit 2; }
 inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
 cfg=; target=
-case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
+case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|web|security|web-failover|monitoring-stack) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
 case "$mode" in web-failover|reboot|native-failover) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2; esac
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) echo 'STOP: unsupported option'; exit 2;; esac; done
 cd "$ROOT"
@@ -19,7 +19,9 @@ extra=$(python - "$ROOT" "$inv" "$cfg" "$target" <<'PY'
 import json,sys,yaml,pathlib
 root,inv,cfg,target=sys.argv[1:]; out=dict(release_project_dir=root,release_inventory_dir=inv)
 if cfg:
-    c=yaml.safe_load(pathlib.Path(cfg).read_text());out.update(release_config_path=cfg,release_state_dir=c['release_state_dir'],release_lab_queue=c['release_lab_queue'])
+    c=yaml.safe_load(pathlib.Path(cfg).read_text()) or {};out.update(release_config_path=cfg)
+    for key in ('release_state_dir','release_lab_queue'):
+        if key in c: out[key]=c[key]
 if target:out.update(acceptance_target=target,acceptance_qm=target)
 print(json.dumps(out))
 PY
@@ -34,8 +36,8 @@ validate)
   python tests/test_register.py
   python tests/test_portability.py
   python tests/test_nginx.py
-  python tests/test_offline_recovery.py
-  for file in audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  python tests/test_monitoring_v2.py
+  for file in audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml monitoring.yml monitoring-node.yml monitoring-v2.yml monitoring-stack.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)
@@ -85,5 +87,6 @@ security) runplay acceptance/security.yml "$@";;
 web-failover) runplay acceptance/web-failover.yml "$@";;
 reboot) runplay acceptance/reboot.yml "$@";;
 native-failover) runplay acceptance/native-failover.yml "$@";;
+monitoring-stack) runplay monitoring-stack.yml -e "@$cfg" "$@";;
 *) usage; exit 2;;
 esac

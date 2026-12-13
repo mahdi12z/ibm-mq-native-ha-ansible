@@ -51,3 +51,16 @@ Helper downloads only, removes copied IBM DEBs from the OS bundle, creates SHA25
 ## Target-aware resolution (RC3)
 
 Fetch each approved target's /var/lib/dpkg/status using Ansible fetch before building its bundle. Resolve on Ubuntu 24.04 amd64 with the approved Noble indices, even if the physical download machine is 22.04 (use a Noble VM/container). Pass `--status-file /absolute/path/to/status` after the destination and before the selected IBM package paths. Build per-target bundles, merge DEBs by filename only when identical, regenerate SHA256SUMS and test on exact target images. The target uses a private, digest-verified file-only APT index, installs missing roots instead of forcing all archives, rejects removal/downgrade, and never enables a network repository. The approved IBM media is installed using that same dependency resolver. Source manifests are not a validation gate; media and DEB checksums remain required.
+
+
+## Monitoring packages (Ubuntu 24.04 amd64)
+
+On a representative connected Ubuntu 24.04 amd64 reference host with the approved APT sources, download Node Exporter and its dependency closure without installing packages:
+
+```bash
+sudo bin/collect-ubuntu-debs monitoring /absolute/new/node-exporter-debs
+cd /absolute/new/node-exporter-debs
+sha256sum -c SHA256SUMS
+```
+
+Transfer this verified directory to the offline controller using the approved transfer procedure and set `monitoring_node_deb_dir` in the private monitoring configuration. The MQ exporter binary bundle is separate and is supplied through `monitoring_bundle_dir`. The monitoring workflow is documented in [Monitoring v2](MONITORING-V2.md).

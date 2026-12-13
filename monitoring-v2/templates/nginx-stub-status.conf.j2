@@ -1,0 +1,18 @@
+# Dedicated, source-restricted NGINX status endpoint. Managed by Ansible.
+server {
+    listen {{ monitoring_nginx_status_bind }}:{{ monitoring_nginx_status_port }};
+    server_name _;
+
+    location = /stub_status {
+        stub_status;
+        access_log off;
+{% for source in monitoring_v2_allowed_sources %}
+        allow {{ source }};
+{% endfor %}
+        deny all;
+    }
+
+    location / {
+        return 404;
+    }
+}

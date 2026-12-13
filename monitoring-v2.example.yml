@@ -1,0 +1,42 @@
+---
+# Copy outside Git and replace placeholders with approved environment values.
+monitoring_v2_enabled: true
+
+# Approved MQ exporter binary bundle consumed by monitoring.yml.
+monitoring_bundle_dir: /absolute/path/to/approved/ibm-mq-exporter-bundle
+monitoring_migrate_legacy: true
+monitoring_ports:
+  QM01: 9157
+
+# Approved offline Ubuntu 24.04 amd64 Node Exporter package bundle.
+monitoring_node_deb_dir: /absolute/path/to/approved/node-exporter-debs
+monitoring_node_bind: "0.0.0.0:9100"
+monitoring_node_allow_remote_http: true
+
+# Actual Prometheus scraper source IPs/CIDRs. Never use 0.0.0.0/0.
+monitoring_v2_allowed_sources: []
+
+# Existing validated direct exporter endpoint(s); values must match monitoring_ports.
+monitoring_v2_legacy_ports:
+  QM01: 9157
+monitoring_v2_include_legacy: false
+monitoring_v2_migrate_legacy_timers: true
+
+monitoring_v2_discovery_bind: "0.0.0.0"
+monitoring_v2_discovery_port: 9160
+monitoring_v2_interval_seconds: 15
+monitoring_v2_max_age_seconds: 90
+monitoring_v2_dynamic_port_first: 19157
+monitoring_v2_dynamic_port_last: 20156
+monitoring_v2_queues: "*,!SYSTEM.*"
+monitoring_v2_channels: "*"
+
+# Optional per-host variable; defaults to the Ansible inventory hostname.
+# monitoring_v2_advertise_host: mq-node-01.example.internal
+
+monitoring_nginx_status_enabled: true
+monitoring_nginx_status_bind: "0.0.0.0"
+monitoring_nginx_status_port: 18080
+
+# Absolute controller-side path for the generated Prometheus job fragment.
+monitoring_v2_prometheus_jobs_output: /absolute/path/to/generated/ibm-mq-monitoring-jobs.yml
