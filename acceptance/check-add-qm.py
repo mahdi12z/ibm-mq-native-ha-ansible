@@ -52,7 +52,7 @@ def parse_view(text, qm, local, nodes, absent=None):
 def run(argv):
     return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=30).stdout
 
-def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
+def check(plan, local, mq_path, data_root, absent=None, qm_only=False, allow_listener=False):
     require(mq_path == "/opt/mqm" and data_root == "/var/mqm", "Unsupported vendor layout")
     require(len(plan["nodes"]) == 3 and all(NAME.fullmatch(n) for n in plan["nodes"]),
             "Invalid inventory node set")
@@ -81,7 +81,7 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
     port = plan["qm"]["listener_port"]
     require(type(port) is int and 1024 <= port <= 65535, "Invalid application port")
     listeners = run(["ss", "-H", "-lnt"])
-    require(not any(len(line.split()) >= 4 and line.split()[3].rsplit(":", 1)[-1] == str(port)
+    require(allow_listener or not any(len(line.split()) >= 4 and line.split()[3].rsplit(":", 1)[-1] == str(port)
                     for line in listeners.splitlines()), "Isolated new QM application port is already listening")
     return result
 
@@ -93,11 +93,12 @@ if __name__ == "__main__":
     p.add_argument("--data-root", required=True)
     p.add_argument("--absent")
     p.add_argument("--qm-only", action="store_true")
+    p.add_argument("--allow-listener", action="store_true")
     a = p.parse_args()
     try:
         require(not a.absent or a.qm_only, "Degraded check must target only the new QM")
         print(json.dumps(check(json.loads(a.plan), a.node_alias, a.mq_path, a.data_root,
-                               a.absent, a.qm_only), sort_keys=True))
+                               a.absent, a.qm_only, a.allow_listener), sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
         # Never print command output or private key material.
         p.exit(1, "STOP: "+str(exc)+"\n")

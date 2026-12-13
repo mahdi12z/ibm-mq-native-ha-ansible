@@ -15,7 +15,7 @@ def fingerprint(path):
         raise ValueError("Expected exactly one public certificate")
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem.strip())).hexdigest()
 
-def verify(binary, directory, expected):
+def verify(binary, directory, expected, application=False):
     directory = Path(directory)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Unexpected CMS directory")
@@ -24,7 +24,8 @@ def verify(binary, directory, expected):
         if path.is_symlink() or not path.is_file():
             raise ValueError("Missing or unsafe CMS file")
     with tempfile.TemporaryDirectory(prefix="mq-public-cert-") as work:
-        for label, key in (("site-ca", "ca_der"), ("qm-replication", "leaf_der")):
+        labels = (("site-ca","site-ca"),("client-ca","client-ca"),("qm-application","qm-application")) if application else (("site-ca","ca_der"),("qm-replication","leaf_der"))
+        for label, key in labels:
             pin = expected[key]
             if not isinstance(pin, str) or not re.fullmatch(r"[a-f0-9]{64}", pin):
                 raise ValueError("Invalid expected certificate fingerprint")
@@ -37,7 +38,7 @@ def verify(binary, directory, expected):
 
 if __name__ == "__main__":
     try:
-        verify(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]))
+        verify(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), len(sys.argv)==5 and sys.argv[4]=='--application')
         print("CMS PUBLIC CERTIFICATE PINS VERIFIED")
     except Exception as exc:
         sys.exit("STOP: "+str(exc))

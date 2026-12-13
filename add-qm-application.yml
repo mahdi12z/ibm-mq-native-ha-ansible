@@ -1,0 +1,262 @@
+---
+- name: Provision application TLS and objects only for the new Native HA QM
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    qm: "{{ add_qm_plan.qm }}"
+    qm_dir: "{{ mq_data_root }}/qmgrs/{{ qm.name }}"
+    app_dir: "{{ qm_dir }}/ssl/application"
+    prepared: "{{ app_dir }}/.app-prepared"
+    tls_stamp: "{{ app_dir }}/.app-tls"
+    complete_stamp: "{{ app_dir }}/.app-complete"
+    release_state_dir: "{{ app_plan.state_dir }}"
+  tasks:
+    - name: Require immutable topology and approved lab profile
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - app_phase in ['prepare','activate']
+          - app_plan.base == add_qm_plan
+          - groups.mq_nodes | length == 3
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - app_plan.base.nodes.keys() | list | sort == groups.mq_nodes | sort
+          - mq_queue_managers == add_qm_plan.existing
+          - mq_license_profile == 'developer_lab'
+          - mq_install_path == '/opt/mqm'
+          - mq_data_root == '/var/mqm'
+    - name: Inspect application folder and ownership markers
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop: ["{{ app_dir }}","{{ prepared }}","{{ tls_stamp }}","{{ complete_stamp }}"]
+      register: app_paths
+    - name: Reject unknown or incomplete local application state
+      ansible.builtin.assert:
+        that:
+          - app_paths.results[0].stat.exists == app_paths.results[1].stat.exists
+          - not app_paths.results[0].stat.exists or app_paths.results[0].stat.isdir | default(false)
+          - not app_paths.results[1].stat.exists or app_paths.results[1].stat.isreg | default(false)
+          - not app_paths.results[2].stat.exists or app_paths.results[2].stat.isreg | default(false)
+          - not app_paths.results[3].stat.exists or app_paths.results[3].stat.isreg | default(false)
+          - not app_paths.results[3].stat.exists or app_paths.results[2].stat.exists
+          - not app_paths.results[2].stat.exists or app_paths.results[1].stat.exists
+          - app_phase != 'activate' or app_paths.results[1].stat.exists
+          - app_phase != 'prepare' or not app_paths.results[2].stat.exists
+    - name: Read preparation marker
+      ansible.builtin.slurp:
+        src: "{{ prepared }}"
+      register: app_prepared_marker
+      when: app_paths.results[1].stat.exists
+    - name: Verify preparation marker belongs to this request
+      ansible.builtin.assert:
+        that: app_prepared_marker.content | b64decode | trim == app_plan.fingerprint
+      when: app_paths.results[1].stat.exists
+    - name: Record local app checkpoint presence
+      ansible.builtin.set_fact:
+        app_prepared: "{{ app_paths.results[1].stat.exists }}"
+        app_tls_ready: "{{ app_paths.results[2].stat.exists }}"
+        app_complete: "{{ app_paths.results[3].stat.exists }}"
+    - name: Reject mixed application checkpoints across the cluster
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract',hostvars,'app_prepared') | unique | list | length == 1
+          - groups.mq_nodes | map('extract',hostvars,'app_tls_ready') | unique | list | length == 1
+          - groups.mq_nodes | map('extract',hostvars,'app_complete') | unique | list | length == 1
+      run_once: true
+    - name: Verify complete marker
+      ansible.builtin.slurp:
+        src: "{{ complete_stamp }}"
+      register: app_completion
+      when: app_complete
+    - name: Reject changed completion checkpoint
+      ansible.builtin.assert:
+        that: app_completion.content | b64decode | trim == app_plan.fingerprint
+      when: app_complete
+    - name: Validate full cluster health and new QM ownership
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+          --data-root {{ mq_data_root | quote }} {{ '--allow-listener' if app_complete else '' }}
+        executable: /usr/bin/python3
+      register: app_health
+      changed_when: false
+    - name: Record full role map
+      ansible.builtin.set_fact:
+        app_roles: "{{ app_health.stdout | trim | from_json }}"
+    - name: Require all three views agree before any application changes
+      ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract',hostvars,'app_roles') | unique | list | length == 1
+      run_once: true
+    - name: Validate dedicated identity state before mutation
+      ansible.builtin.script:
+        cmd: "bin/add_qm_app_users.py {{ item.name }} {{ 'verify' if app_prepared else 'fresh' }}"
+        executable: /usr/bin/python3
+      loop: "{{ app_plan.config.clients }}"
+      changed_when: false
+    - name: Resolve all explicit application DNS names on each MQ VM
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, "{{ app_plan.base.nodes[item].mq_client_connection_host }}"]
+      loop: "{{ groups.mq_nodes | sort }}"
+      register: app_dns
+      changed_when: false
+    - name: Require distinct client DNS and local endpoint ownership
+      ansible.builtin.set_fact:
+        app_dns_addresses: "{{ app_dns.results | map(attribute='stdout_lines') | map('first') | map('regex_replace','\\s.*$','') | list }}"
+    - name: Gather only network facts
+      ansible.builtin.setup:
+        gather_subset: [network]
+    - name: Require consistent DNS and local address
+      ansible.builtin.assert:
+        that:
+          - app_dns_addresses | unique | list | length == 3
+          - groups.mq_nodes | map('extract',hostvars,'app_dns_addresses') | unique | list | length == 1
+          - app_dns_addresses[(groups.mq_nodes | sort).index(inventory_hostname)] in ansible_facts.all_ipv4_addresses
+    - name: Prepare dedicated locked identity and independent server CSR
+      when: app_phase == 'prepare' and not app_prepared
+      block:
+        - name: Create new dedicated group
+          ansible.builtin.group:
+            name: "{{ item.name }}"
+            system: true
+          loop: "{{ app_plan.config.clients }}"
+        - name: Create new locked non-interactive user
+          ansible.builtin.user:
+            name: "{{ item.name }}"
+            group: "{{ item.name }}"
+            system: true
+            shell: /usr/sbin/nologin
+            create_home: false
+            password_lock: true
+          loop: "{{ app_plan.config.clients }}"
+        - name: Verify locked identity
+          ansible.builtin.script:
+            cmd: "bin/add_qm_app_users.py {{ item.name }} verify"
+            executable: /usr/bin/python3
+          loop: "{{ app_plan.config.clients }}"
+          changed_when: false
+        - name: Generate per-instance application key and public CSR
+          ansible.builtin.include_tasks: tasks/cms-csr.yml
+          vars:
+            endpoint_dir: "{{ app_dir }}"
+            endpoint_label: qm-application
+            endpoint:
+              key: "server-{{ inventory_hostname }}"
+              value:
+                cn: "{{ app_plan.base.nodes[inventory_hostname].mq_client_connection_host }}"
+        - name: Record application preparation ownership
+          ansible.builtin.copy:
+            dest: "{{ prepared }}"
+            content: "{{ app_plan.fingerprint }}\n"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+            force: false
+    - name: Retrieve public CSR on prepare retry
+      ansible.builtin.fetch:
+        src: "{{ app_dir }}/request.csr"
+        dest: "{{ release_state_dir }}/csr/server-{{ inventory_hostname }}.csr"
+        flat: true
+      when: app_phase == 'prepare' and app_prepared
+    - name: Retrieve public CCDT schema from exact installed MQ
+      ansible.builtin.fetch:
+        src: "{{ mq_install_path }}/lib/ccdt_schema.json"
+        dest: "{{ release_state_dir }}/ccdt-schema-{{ inventory_hostname }}.json"
+        flat: true
+      when: app_phase == 'prepare'
+    - name: Activate application only after all signed public inputs are checked
+      when: app_phase == 'activate'
+      block:
+        - name: Inspect existing TLS marker
+          ansible.builtin.slurp:
+            src: "{{ tls_stamp }}"
+          register: app_tls_marker
+          when: app_tls_ready
+        - name: Verify immutable signed certificate pins
+          ansible.builtin.assert:
+            that: (app_tls_marker.content | b64decode | from_json) == {'plan':app_plan.fingerprint,'pins':app_plan.pins[inventory_hostname]}
+          when: app_tls_ready
+        - name: Copy only approved public certificates
+          ansible.builtin.copy:
+            src: "{{ release_state_dir }}/signed/{{ item.src }}"
+            dest: "{{ app_dir }}/{{ item.dest }}"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+          loop:
+            - {src: server-ca.crt, dest: server-ca.crt}
+            - {src: client-ca.crt, dest: client-ca.crt}
+            - {src: "server-{{ inventory_hostname }}.crt", dest: leaf.crt}
+          when: not app_tls_ready
+        - name: Import independent server and client signers
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -add, -db, "{{ app_dir }}/keystore.kdb", -stashed, -label, "{{ item.label }}", -file, "{{ app_dir }}/{{ item.file }}", -format, ascii]
+          become_user: mqm
+          loop: [{label: site-ca, file: server-ca.crt}, {label: client-ca, file: client-ca.crt}]
+          when: not app_tls_ready
+        - name: Receive signed application server certificate
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -receive, -db, "{{ app_dir }}/keystore.kdb", -stashed, -file, "{{ app_dir }}/leaf.crt", -format, ascii]
+          become_user: mqm
+          when: not app_tls_ready
+        - name: Validate application server certificate chain
+          ansible.builtin.command:
+            argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -validate, -db, "{{ app_dir }}/keystore.kdb", -stashed, -label, qm-application]
+          become_user: mqm
+          changed_when: false
+        - name: Verify actual public CMS certificate pins
+          ansible.builtin.script:
+            cmd: "bin/add_qm_verify_cms.py {{ mq_install_path }}/bin/runmqakm {{ app_dir }} {{ app_plan.pins[inventory_hostname] | to_json | quote }} --application"
+            executable: /usr/bin/python3
+          become_user: mqm
+          changed_when: false
+        - name: Record application TLS checkpoint
+          ansible.builtin.copy:
+            dest: "{{ tls_stamp }}"
+            content: "{{ {'plan':app_plan.fingerprint,'pins':app_plan.pins[inventory_hostname]} | to_json }}\n"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+            force: false
+        - name: Mark local TLS verification complete
+          ansible.builtin.set_fact:
+            app_tls_verified: true
+        - name: Require all nodes are TLS ready before any MQSC
+          ansible.builtin.assert:
+            that: hostvars[item].app_tls_verified | default(false) | bool
+          loop: "{{ groups.mq_nodes }}"
+        - name: Configure or verify only the selected new Active
+          ansible.builtin.script:
+            cmd: "bin/add_qm_app_objects.py {{ app_plan | to_json | quote }} {{ inventory_hostname | quote }} {{ 'verify' if app_complete else 'apply' }}"
+            executable: /usr/bin/python3
+          become_user: mqm
+          register: app_configure
+          changed_when: "'CHANGED:' in app_configure.stdout"
+          when: app_roles[qm.name][inventory_hostname] == 'Active'
+        - name: Record application completion after successful readback
+          ansible.builtin.copy:
+            dest: "{{ complete_stamp }}"
+            content: "{{ app_plan.fingerprint }}\n"
+            owner: mqm
+            group: mqm
+            mode: '0600'
+            force: false
+        - name: Recheck all groups and new QM ownership after application configuration
+          ansible.builtin.script:
+            cmd: >-
+              acceptance/check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+              --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+              --data-root {{ mq_data_root | quote }} --allow-listener
+            executable: /usr/bin/python3
+          register: app_final
+          changed_when: false
+        - name: Record final full role maps
+          ansible.builtin.set_fact:
+            app_final_roles: "{{ app_final.stdout | trim | from_json }}"
+        - name: Require agreement after activation
+          ansible.builtin.assert:
+            that: groups.mq_nodes | map('extract',hostvars,'app_final_roles') | unique | list | length == 1
+          run_once: true

@@ -81,7 +81,7 @@ def main(mq,qm):
             if not known_preempted(raw,status,qm):
                 raise
             state={"active":0,"in_sync":0,"quorum_members":0,"quorum_total":3,
-                   "backlog_kilobytes":0,"normal":0}
+                   "normal":0}
     except Exception as exc:
         publish(qm, {"collection_success":0,"last_collection_timestamp_seconds":int(time.time())})
         command(["/usr/bin/systemctl","--no-block","stop",unit],5)
