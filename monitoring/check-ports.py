@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-def main(plan, migrate):
+def main(plan, migrate, reserved=()):
     listeners = subprocess.check_output(["ss", "-H", "-lntp"], text=True).splitlines()
     for q in plan:
         units = [f"ibm-mq-prometheus@{q['name']}.service"]
@@ -23,7 +23,12 @@ def main(plan, migrate):
             pids = {int(p) for p in re.findall(r"pid=(\d+)", line)}
             if not pids or not pids <= allowed:
                 raise RuntimeError(f"TCP {q['port']} already used by another process")
-    print("Requested ports available or owned by matching exporters")
+    for port in reserved:
+        for line in listeners:
+            cols = line.split()
+            if len(cols) >= 5 and cols[3].rsplit(\":\", 1)[-1] == str(port):
+                raise RuntimeError(f\"TCP {port} is already occupied\")
+    print(\"Requested ports available or owned by matching exporters\")
 
 if __name__ == "__main__":
-    main(json.loads(sys.argv[1]), sys.argv[2] == "yes")
+    main(json.loads(sys.argv[1]), sys.argv[2] == "yes", json.loads(sys.argv[3]) if len(sys.argv) > 3 else [])
