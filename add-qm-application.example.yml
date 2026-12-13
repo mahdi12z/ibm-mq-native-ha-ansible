@@ -1,0 +1,13 @@
+# Private input. Use a new dedicated identity and independently approved CAs.
+authorize_application: false
+listener_name: APP.LISTENER
+channel_name: APP.SVRCONN
+queues:
+  - name: APP.REQUEST
+    max_depth: 10000
+clients:
+  - name: orderapp
+    permissions:
+      APP.REQUEST: [put, get, inq]
+server_ca_sha256: REPLACE_WITH_APPROVED_SHA256
+client_ca_sha256: REPLACE_WITH_APPROVED_SHA256
