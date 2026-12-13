@@ -27,5 +27,9 @@ Each QM has one active and two replicas; roles can change independently per QM. 
 | NGINX → all mqweb | 9443 (`mqweb_port`) |
 | MQ peer ↔ peer | per QM `replication_port`, example 9501; peer identities are inventory DNS names |
 | MQ client and all mqweb → MQ nodes | per QM `listener_port`, example 14101 |
+| Prometheus → MQ HTTP discovery | `monitoring_discovery_port`, default 9160 |
+| Prometheus → MQ exporter | per-QM `monitoring_ports` (example 9157/9158) |
+| Prometheus → Node Exporter | TCP 9100 |
+| Prometheus → NGINX exporter | TCP 9113; local NGINX status source TCP 18080 |
 
 Network team owns reachability and restrictions; no rule, CIDR or DNS is installed automatically. Domain-only means validated TLS SNI and Host header, not proof of DNS-origin access or network isolation. Direct backend reachability remains governed by external security policy. Independent failure domains must be verified outside Ansible.
