@@ -38,10 +38,10 @@ def validate(inventory, site):
         require(set(host) == ({'ansible_host','replication_address'} if name in mq else {'ansible_host'}), 'Unexpected host variables')
         ip=ipaddress.IPv4Address(host['ansible_host']); require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), 'Invalid target IP'); addresses.append(ip)
         if name in mq:
-            r=ipaddress.IPv4Address(host['replication_address']); require(not (r.is_loopback or r.is_unspecified or r.is_multicast), 'Invalid replication address'); repl.append(r)
-    require(len(set(addresses)) == 4 and len(set(repl)) == 3 and addresses[-1] not in repl, 'Duplicate or conflicting addresses')
+            r=host['replication_address']; require(fqdn(r), 'ReplicationAddress must be a DNS hostname, not an IP literal'); repl.append(r.lower())
+    require(len(set(addresses)) == 4 and len(set(repl)) == 3, 'Duplicate or conflicting addresses')
     for node,v in mq.items():
-        require(v['replication_address'] not in {x['ansible_host'] for n,x in (mq|proxy).items() if n!=node}, 'Replication IP collides with another host')
+        require(v['replication_address'].lower() != node.lower(), 'Replication DNS name must not reuse the inventory alias')
     for key in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required'):
         require(site[key] is True, f'{key} must remain true')
     for key in ('nginx_allow_ip_frontend','site_deployment_ready'):
