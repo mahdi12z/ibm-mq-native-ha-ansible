@@ -24,7 +24,7 @@ def plan(inv,site,security):
         add('web-'+node,node,node,[node.lower(),site['mqweb_backend_tls_name']],[v['ansible_host']],['serverAuth'],'web-backend','JKS')
         for q in site['mq_queue_managers']:
             n=q['name']; require(re.fullmatch('[A-Z][A-Z0-9]{0,47}',n),'Unsupported QM name')
-            add(f'repl-{n}-{node}',node,f'{n}-rep-{node}',[node.lower()],[v['replication_address']],['serverAuth','clientAuth'],f'replication-{n}','CMS/KDB')
+            add(f'repl-{n}-{node}',node,f'{n}-rep-{node}',[v['replication_address']],[],['serverAuth','clientAuth'],f'replication-{n}','CMS/KDB')
             add(f'app-{n}-{node}',node,f'{n}-app-{node}',[node.lower()],[v['ansible_host']],['serverAuth'],f'application-server-{n}','CMS/KDB')
             add(f'remote-{n}-{node}',node,svc,[],[],['clientAuth'],f'remote-admin-{n}','JKS')
     names=set(q['name'] for q in site['mq_queue_managers']); used=set()
@@ -57,7 +57,9 @@ def prepare(invdir,cfg):
     documentation_nets=[ipaddress.ip_network(x) for x in ('192.0.2.0/24','198.51.100.0/24','203.0.113.0/24')]
     for group in inv['all']['children'].values():
         for host in group['hosts'].values():
-            require(not any(ipaddress.ip_address(v) in n for v in host.values() for n in documentation_nets),'Replace documentation-only addresses before deployment')
+            require(not any(ipaddress.ip_address(host['ansible_host']) in n for n in documentation_nets),'Replace documentation-only management addresses before deployment')
+    for node in inv['all']['children']['mq_nodes']['hosts'].values():
+        require(not node['replication_address'].endswith(('.invalid','.example')),'Replace documentation-only replication DNS before deployment')
     require(site['mq_install_path']=='/opt/mqm' and site['mq_data_root']=='/var/mqm' and site['mq_installation']=='Installation1','Default MQ layout required')
     require(cfg['release_authorize_clean_install'] is True and cfg['mq_license_accept'] is True and cfg['release_lab_ca'] is True and cfg['release_app_oam_approved'] is True and cfg['release_remote_console_oam_approved'] is True,'Explicit clean install, license, lab CA and OAM approvals required')
     require(cfg['mq_environment']=='lab' and site['mq_license_profile']=='developer_lab','This candidate supports developer lab only')
