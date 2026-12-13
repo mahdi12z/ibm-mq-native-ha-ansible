@@ -1,0 +1,17 @@
+# Copy outside Git; values below are illustrative and cannot be deployed unchanged.
+queue_manager:
+  name: QM02
+  replication_port: 9502
+  listener_port: 14102
+  log_file_pages: 8192
+  log_primary: 10
+  log_secondary: 10
+state_dir: /secure/example/add-QM02
+min_free_mib: 10240
+monitoring_ports:
+  QM01: 9157
+  QM02: 9158
+discovery_port: 9160
+additional_reserved_ports: []
+replication_ca_sha256: "REPLACE_WITH_APPROVED_LOWERCASE_SHA256_FINGERPRINT"
+authorize_add: false
