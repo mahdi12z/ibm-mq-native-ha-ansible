@@ -1,0 +1,11 @@
+{
+  "mq_bin": "{{ mq_install_path }}/bin",
+  "advertise_address": "{{ monitoring_advertise_address | default(ansible_host) }}",
+  "cluster": "{{ monitoring_cluster }}",
+  "allowed_cidrs": {{ monitoring_discovery_allowed_cidrs | to_json }},
+  "qms": [
+{% for qm in mon_plan.qms %}
+    {"name": "{{ qm.name }}", "port": {{ qm.port }}}{{ "," if not loop.last else "" }}
+{% endfor %}
+  ]
+}
