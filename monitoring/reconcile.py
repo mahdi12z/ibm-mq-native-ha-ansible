@@ -11,7 +11,7 @@ from pathlib import Path
 TEXTDIR = Path("/var/lib/ibm-mq-monitoring/textfile")
 
 def valid_qm(qm):
-    if not re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm):
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", qm):
         raise ValueError("Invalid QM name")
     return qm
 

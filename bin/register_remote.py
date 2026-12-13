@@ -187,7 +187,7 @@ def main():
     parser.add_argument('--qm', required=True)
     parser.add_argument('--check-existing', action='store_true')
     args = parser.parse_args()
-    if not re.fullmatch(r'[A-Z][A-Z0-9]{0,47}', args.qm) or not all(p.is_absolute() for p in (args.bin_dir,args.remote_dir,args.config,args.keyfile)):
+    if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,47}', args.qm) or not all(p.is_absolute() for p in (args.bin_dir,args.remote_dir,args.config,args.keyfile)):
         return 2
     args.name = args.qm + '-remote'
     state = verify_existing(args)

@@ -9,7 +9,7 @@ from pathlib import Path
 def plan(qms, ports, reserved=()):
     names = [q["name"] for q in qms]
     if not names or len(set(names)) != len(names) or any(
-        not isinstance(n, str) or not re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", n) for n in names
+        not isinstance(n, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", n) for n in names
     ):
         raise ValueError("Invalid or duplicate queue manager names")
     if not ports and len(names) == 1:

@@ -22,7 +22,7 @@
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
           - add_qm_plan.nodes.keys() | list | sort == groups.mq_nodes | sort
           - mq_queue_managers == add_qm_plan.existing
-          - qm.name is match('^[A-Z][A-Z0-9]{0,47}$')
+          - qm.name is match('^[A-Z][A-Z0-9_]{0,47}$')
           - ansible_facts.distribution == 'Ubuntu'
           - ansible_facts.distribution_version == '24.04'
           - ansible_facts.architecture == 'x86_64'

@@ -7,7 +7,7 @@ This independent operation provisions exactly one additional Native HA QM on the
 - Current private inventory must describe **all existing QMs** and exactly three healthy MQ nodes, with DNS replication names. Existing installed release and layout must match RC4.
 - Schedule an exclusive maintenance/change window for all tools and operators; the local wrapper lock is not distributed and does not lock the original deploy or monitoring commands.
 - Ensure dedicated free log/data capacity on each independent local filesystem, correct DNS on every node, and externally approved replication firewall reachability. Reserve all TCP ports, including exporter ports and any external allocations.
-- RC4 supports only uppercase alphanumeric QM names up to 48 characters. FRA_FDCS remains outside the validated contract. Do not edit the regex alone.
+- QM names may start with A-Z and contain uppercase letters, digits and underscores (up to 48 characters). The full-install PKI plan may impose additional length limits for generated certificate names.
 - Obtain a dedicated, approved direct-root replication CA; verify its SHA256 fingerprint independently. This workflow does not transfer CA or endpoint private keys.
 - Use an immutable private inventory snapshot during both phases. Do not add the new QM to that snapshot until activation is complete. Do not reuse deployment state.
 - Only a fully prepared three-node checkpoint can be retried automatically. Partial creation/import, unknown ownership, drift, or mixed presence must stop for manual review. No automated deletion, force reset, rollback or failover.

@@ -57,7 +57,7 @@ def load_config(path):
     names = set()
     for item in data["qms"]:
         name, port = item.get("name"), item.get("port")
-        if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", name) or name in names:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", name) or name in names:
             raise ValueError("invalid or duplicate queue manager")
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("invalid exporter port")

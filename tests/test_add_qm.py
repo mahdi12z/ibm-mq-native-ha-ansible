@@ -26,6 +26,12 @@ class AddQM(unittest.TestCase):
         self.assertEqual(self.site, before)
         self.assertEqual(p, plan(self.inv, self.site, self.req))
         self.assertEqual(p["qm"]["name"], "QM02")
+    def test_underscore_qm(self):
+        self.req["queue_manager"]["name"]="ORDER_QM"
+        self.req["monitoring_ports"]["ORDER_QM"]=self.req["monitoring_ports"].pop("QM02")
+        self.assertEqual(plan(self.inv,self.site,self.req)["qm"]["name"],"ORDER_QM")
+        self.req["queue_manager"]["name"]="../QM"
+        with self.assertRaises(ValueError):plan(self.inv,self.site,self.req)
     def test_collision(self):
         self.req["queue_manager"]["listener_port"] = self.site["mq_queue_managers"][0]["listener_port"]
         with self.assertRaises(ValueError):

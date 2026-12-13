@@ -21,6 +21,22 @@ class Portability(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d=Path(d);(d/'inventory/group_vars/all').mkdir(parents=True);(d/'state').mkdir();(d/'inventory/hosts.yml').write_text(yaml.safe_dump(self.inv));(d/'inventory/group_vars/all/site.yml').write_text(yaml.safe_dump(self.site));subprocess.run([sys.executable,str(ROOT/'bin/ccdt.py'),str(d/'inventory'),str(d/'state')],check=True,capture_output=True)
             c=json.loads((d/'state/ORDERQM.ccdt.json').read_text());self.assertEqual(c['channel'][0]['clientConnection']['connection'][0],{'host':'198.51.100.1','port':15151});self.assertTrue((d/'state/BILLQM.web.ccdt.json').is_file())
+    def test_client_dns_and_underscore(self):
+        for i,v in enumerate(self.inv['all']['children']['mq_nodes']['hosts'].values(),1):
+            v['mq_client_connection_host']=f'client-{i}.example.net'
+        self.site['mq_queue_managers'][0]['name']='ORDER_QM'
+        self.sec['client_identities'][0]['queue_manager']='ORDER_QM'
+        result=plan(self.inv,self.site,self.sec)
+        self.assertIn('client-1.example.net', result['endpoints']['app-ORDER_QM-ibmmq1']['dns'])
+        with tempfile.TemporaryDirectory() as d:
+            d=Path(d); (d/'inventory/group_vars/all').mkdir(parents=True); (d/'state').mkdir()
+            (d/'inventory/hosts.yml').write_text(yaml.safe_dump(self.inv))
+            (d/'inventory/group_vars/all/site.yml').write_text(yaml.safe_dump(self.site))
+            subprocess.run([sys.executable,str(ROOT/'bin/ccdt.py'),str(d/'inventory'),str(d/'state')],check=True,capture_output=True)
+            data=json.loads((d/'state/ORDER_QM.ccdt.json').read_text())
+            self.assertEqual(data['channel'][0]['clientConnection']['connection'][0]['host'],'client-1.example.net')
+        self.inv['all']['children']['mq_nodes']['hosts']['ibmmq1']['mq_client_connection_host']='192.0.2.1'
+        with self.assertRaises(ValueError):validate(self.inv,self.site)
     def test_collision(self):
         self.inv['all']['children']['mq_nodes']['hosts']['ibmmq1']['replication_address']='ibmmq2.example.invalid'
         with self.assertRaises(ValueError):validate(self.inv,self.site)

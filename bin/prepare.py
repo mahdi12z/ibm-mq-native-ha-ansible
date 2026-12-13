@@ -23,9 +23,9 @@ def plan(inv,site,security):
         svc='mqrweb'+str(sorted(nodes).index(node)+1)
         add('web-'+node,node,node,[node.lower(),site['mqweb_backend_tls_name']],[v['ansible_host']],['serverAuth'],'web-backend','JKS')
         for q in site['mq_queue_managers']:
-            n=q['name']; require(re.fullmatch('[A-Z][A-Z0-9]{0,47}',n),'Unsupported QM name')
+            n=q['name']; require(re.fullmatch('[A-Z][A-Z0-9_]{0,47}',n),'Unsupported QM name')
             add(f'repl-{n}-{node}',node,f'{n}-rep-{node}',[v['replication_address']],[],['serverAuth','clientAuth'],f'replication-{n}','CMS/KDB')
-            add(f'app-{n}-{node}',node,f'{n}-app-{node}',[node.lower()],[v['ansible_host']],['serverAuth'],f'application-server-{n}','CMS/KDB')
+            add(f'app-{n}-{node}',node,f'{n}-app-{node}',sorted(set([node.lower()] + ([v['mq_client_connection_host']] if 'mq_client_connection_host' in v else []))),[v['ansible_host']],['serverAuth'],f'application-server-{n}','CMS/KDB')
             add(f'remote-{n}-{node}',node,svc,[],[],['clientAuth'],f'remote-admin-{n}','JKS')
     names=set(q['name'] for q in site['mq_queue_managers']); used=set()
     for a in security['client_identities']:

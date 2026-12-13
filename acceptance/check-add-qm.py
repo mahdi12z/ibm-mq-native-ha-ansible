@@ -58,7 +58,7 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
             "Invalid inventory node set")
     require(local in plan["nodes"], "Unknown local node")
     qm = plan["qm"]["name"]
-    require(re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", qm), "Invalid new QM name")
+    require(re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", qm), "Invalid new QM name")
     require(re.fullmatch(r"[a-f0-9]{64}", plan["fingerprint"]), "Invalid plan fingerprint")
     qm_dir = Path(data_root)/"qmgrs"/qm
     require(qm_dir.is_dir() and not qm_dir.is_symlink(), "Invalid new QM directory")
@@ -72,7 +72,7 @@ def check(plan, local, mq_path, data_root, absent=None, qm_only=False):
     require(len(set(qms)) == len(qms), "Duplicate QM")
     result = {}
     for name in qms:
-        require(re.fullmatch(r"[A-Z][A-Z0-9]{0,47}", name), "Unsupported QM name")
+        require(re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", name), "Unsupported QM name")
         output = run(["runuser", "-u", "mqm", "--", mq_path+"/bin/dspmq",
                       "-m", name, "-o", "nativeha", "-x"])
         result[name] = parse_view(output, name, local, plan["nodes"], absent)
