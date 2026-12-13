@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+mode=${1:?health, failover or reboot}
+inv=$(realpath -e "${2:?immutable base inventory directory}")
+request=$(realpath -e "${3:?private add request YAML}")
+shift 3
+target=
+case "$mode" in
+  health|failover) ;;
+  reboot) target=${1:?approved replica hostname}; shift ;;
+  *) exit 2 ;;
+esac
+for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) exit 2;; esac; done
+cd "$ROOT"
+export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
+unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
+exec 9>"$inv/.add-qm.lock"
+flock -n 9 || { echo 'STOP: another add-QM operation is using this inventory'; exit 2; }
+extra=$(python bin/add_qm_plan.py plan "$inv" "$request" | python -c '
+import json,sys
+data=json.load(sys.stdin)
+mode,target=sys.argv[1:]
+if mode=="reboot" and target not in data["add_qm_plan"]["nodes"]:
+    raise SystemExit("STOP: unknown reboot target")
+data.update(acceptance_mode=mode,acceptance_target=target)
+print(json.dumps(data))
+' "$mode" "$target")
+ansible-playbook --forks 5 -i "$inv/hosts.yml" acceptance/add-qm.yml -e "$extra" "$@"

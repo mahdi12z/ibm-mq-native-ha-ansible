@@ -54,3 +54,18 @@ After application/security approval, append the exact new QM definition to a **n
 - In staging, test repeated prepare before activation, repeated activate, port collision, wrong CA, DNS failure, interrupted creation and interrupted import, and planned failover/reboot of only new QM. Verify monitoring and client negative probes after separate enrollment.
 - On failure retain controller state, CMS files, qm.ini and logs; inspect exact checkpoint. Never issue dltmqm, endmqm against existing QMs, or reinitialize PKI. No rollback that deletes a QM is authorized. The wrapper must use the original inventory snapshot for activation retries.
 - Source/CI results are not a production certificate. Complete live three-node tests before promoting this candidate.
+
+## 5. Independent isolated-lab runtime acceptance
+
+The existing full-install verify and failover playbooks assume remote Web Console enrollment. Use this new acceptance entrypoint before enrolling the new isolated QM. It is not a production outage test. Use the same immutable inventory snapshot and add-request used at preparation and activation.
+
+```bash
+bash bin/add-qm-acceptance.sh health "$INV" "$ADD" --ask-pass --ask-become-pass
+bash bin/add-qm-acceptance.sh failover "$INV" "$ADD" --ask-pass --ask-become-pass
+# Set TARGET to an actual MQ node alias that is Replica for every QM.
+bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --ask-pass --ask-become-pass
+```
+
+Health checks include full role maps independently from all three VMs, exact checkpoint ownership, monitor enabled/running, and confirmation that the reserved application port is not listening. Failover requires interactive ISOLATED-LAB approval, stops only the new active monitor, checks both survivors agree on the new Active with 2/3 quorum, attempts restoration in always, and checks all groups return to 3/3. Reboot is separately approved and requires a common replica for every QM; if none exists, stop instead of disrupting an existing active group. Never run these disruptive tests against production or without independent recovery access. If the controller disconnects, always cannot guarantee restoration; use the approved manual recovery procedure in FAILOVER.md. No second node is stopped. Collect sanitized actual logs and record the precise Git commit, MQ version, topology, test start/end, and result.
+
+The fixture suite exercises role election, synchronized recovery, missing peers, wrong identity, duplicate status, backlog, quorum loss and multiple active rejection. It does not execute IBM MQ. Persistent message survival, application mTLS/CCDT, HTTP-SD enrollment, web console and production integration remain separate acceptance gates. Do not mark those passed using these fixtures. Live test status remains unexecuted until a dedicated lab and installed MQ media are available.

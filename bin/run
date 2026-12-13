@@ -53,8 +53,10 @@ validate)
   python tests/test_monitoring_config.py
   python tests/test_discovery.py
   python tests/test_add_qm.py
+  python tests/test_add_qm_acceptance.py
+  bash -n bin/add-qm-acceptance.sh
   bash -n bin/add-qm.sh
-  for file in add-queue-manager.yml audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  for file in acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)
