@@ -93,12 +93,17 @@ def check_conn_auth(qm,local):
 
 def check_fresh(qm,local):
     for query,key in (("DISPLAY CHANNEL(*) CHLTYPE","CHANNEL"),
-                      ("DISPLAY LISTENER(*) TRPTYPE","LISTENER"),
-                      ("DISPLAY QLOCAL(*) DEFPSIST","QUEUE")):
+                      ("DISPLAY LISTENER(*) TRPTYPE","LISTENER")):
         values=re.findall(r"\b"+key+r"\(([^)]*)\)",mqsc(qm,local,query))
         require(values and all(n.startswith("SYSTEM.") for n in values),
                 "Existing non-system object or unknown object list; no implicit adoption")
 
+    # The approved local monitoring exporter can have temporary model reply queues.
+    raw=mqsc(qm,local,"DISPLAY QLOCAL(*) DEFTYPE")
+    rows=[fields("QUEUE("+x) for x in raw.split("QUEUE(")[1:]]
+    require(rows and all(r.get("QUEUE","").startswith("SYSTEM.") or
+                         (r.get("QUEUE","").startswith("AMQ.") and r.get("DEFTYPE")=="TEMPDYN")
+                         for r in rows),"Existing non-system queue; no implicit adoption")
     # Fresh system defaults only. Refuse pre-existing custom channel authority records.
     raw=mqsc(qm,local,"DISPLAY CHLAUTH(*) ALL")
     rows=[fields("CHLAUTH("+x) for x in raw.split("CHLAUTH(")[1:]]

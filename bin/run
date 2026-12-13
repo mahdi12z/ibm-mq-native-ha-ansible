@@ -56,6 +56,7 @@ validate)
   python tests/test_add_qm_acceptance.py
   python tests/test_add_qm_enroll.py
   python tests/test_add_qm_application.py
+  python tests/test_mqweb_diagnostics.py
   bash -n bin/add-qm-app.sh
   bash -n bin/add-qm-enroll.sh
   bash -n bin/add-qm-acceptance.sh
