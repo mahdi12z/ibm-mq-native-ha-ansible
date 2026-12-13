@@ -139,3 +139,23 @@ Restore saved configuration/unit backups only after review, then daemon-reload. 
 - Full dashboard and rules based on captured live metric definitions, not guessed names.
 
 The manually tested MQ endpoint had 208 then 214 metric families and successful restricted local authentication. Existing channels stayed intact. The Dead Letter Queue exists but QMGR DEADQ was empty; this branch deliberately does not assign it or change message routing.
+
+
+## 9. Operational Prometheus scrape profile (December 2026)
+
+The deployed scrape design uses inventory DNS names rather than embedding production IPs:
+
+| Component | Endpoint | Purpose |
+|---|---:|---|
+| MQ exporter | per-QM configured port (for example 9157/9158) | Metrics from the current Active instance |
+| MQ HTTP service discovery | TCP 9160, /discovery | Returns current exporter target groups; refreshed every 30 seconds |
+| Discovery health | TCP 9160, /metrics | Health of the local discovery endpoint; scraped every 15 seconds |
+| Node Exporter | TCP 9100 | Host and Native HA textfile metrics on all three MQ nodes and NGINX |
+| NGINX stub_status | TCP 18080, /stub_status | Local input to NGINX exporter |
+| NGINX exporter | TCP 9113, /metrics | NGINX metrics for central Prometheus |
+
+monitoring/prometheus.example.yml is a scrape-profile example for an existing Prometheus server. Replace .example.invalid DNS names with the same inventory FQDNs used by the environment. The MQ HTTP-SD service is expected to return standard Prometheus HTTP service-discovery JSON and select currently active QM exporter endpoints. Its runtime source code and systemd deployment are not yet part of this repository, so this file does not claim to install or validate that service. Do not deploy the HTTP-SD jobs until /discovery returns valid target groups and /metrics returns HTTP 200 on all three nodes.
+
+The NGINX exporter is configured to read http://127.0.0.1:18080/stub_status and expose its metrics on 0.0.0.0:9113. The stub_status listener in the current runtime was configured on 0.0.0.0:18080. Keep TCP 18080 restricted to the NGINX host or trusted local access; do not expose it to untrusted networks. Allow TCP 9113 only from the Prometheus scraper. The exact offline exporter package and systemd unit used in the live environment have not been captured in the repository source, so automated installation is not claimed by this candidate.
+
+The alert examples now aggregate active exporter reachability by both cluster and qmgr, not only by cluster. This is required when multiple independent Native HA Queue Managers share the same three hosts. Ensure the HTTP-SD endpoint attaches a stable qmgr label to each discovered target. Validate the final central configuration with promtool check config and promtool check rules before reload.
