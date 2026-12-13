@@ -180,6 +180,24 @@
         force: false
         content: "{{ add_qm_plan.fingerprint }}\n"
       when: add_qm_phase == 'prepare' and not add_present
+    - name: Require stopped and not TLS-activated instance when retrying preparation
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ qm.name }}"]
+      become_user: mqm
+      register: add_prepare_status
+      changed_when: false
+      failed_when: add_prepare_status.rc != 0 or not (add_prepare_status.stdout is search('STATUS\\(Ended[^)]*\\)'))
+      when: add_qm_phase == 'prepare' and add_present
+    - name: Inspect activation marker before repeated preparation
+      ansible.builtin.stat:
+        path: "{{ tls_marker }}"
+        follow: false
+      register: add_prepare_tls
+      when: add_qm_phase == 'prepare' and add_present
+    - name: Reject preparation after TLS activation
+      ansible.builtin.assert:
+        that: not add_prepare_tls.stat.exists
+      when: add_qm_phase == 'prepare' and add_present
     - name: Fetch existing public CSR on repeated preparation
       ansible.builtin.fetch:
         src: "{{ tls_dir }}/request.csr"
@@ -268,6 +286,12 @@
             argv: ["{{ mq_install_path }}/bin/runmqakm", -cert, -validate, -db, "{{ tls_dir }}/keystore.kdb", -stashed, -label, qm-replication]
           become_user: mqm
           changed_when: false
+        - name: Verify actual CMS certificate pins including on activation retry
+          ansible.builtin.script:
+            cmd: "bin/add_qm_verify_cms.py {{ mq_install_path }}/bin/runmqakm {{ tls_dir }} {{ add_qm_plan.signed_fingerprints[inventory_hostname] | to_json | quote }}"
+            executable: /usr/bin/python3
+          become_user: mqm
+          changed_when: false
         - name: Configure replication TLS before any start
           ansible.builtin.script:
             cmd: "bin/apply-nativeha-tls.py {{ qm_dir }}/qm.ini {{ inventory_hostname }} {{ tls_dir }}/keystore"
@@ -308,6 +332,22 @@
           until: add_final.rc == 0 and 'QUORUM(3/3)' in add_final.stdout and (add_final.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and (add_final.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3)
           retries: 60
           delay: 5
+        - name: Require each local and peer instance synchronized on final readback
+          ansible.builtin.assert:
+            that:
+              - "'QUORUM(3/3)' in add_final.stdout_lines[0]"
+              - add_final.stdout | regex_findall('(?i)INSYNC\\(yes\\)') | length == 4
+              - add_final.stdout_lines[0] is search('ROLE\\((Active|Replica)\\)')
+              - add_final.stdout_lines[0] is search('INSTANCE\\(' ~ inventory_hostname ~ '\\)')
+        - name: Record final local role
+          ansible.builtin.set_fact:
+            add_final_role: "{{ 'Active' if 'ROLE(Active)' in add_final.stdout_lines[0] else 'Replica' }}"
+        - name: Require one Active and two Replicas at final readback
+          ansible.builtin.assert:
+            that:
+              - groups.mq_nodes | map('extract', hostvars, 'add_final_role') | select('equalto','Active') | list | length == 1
+              - groups.mq_nodes | map('extract', hostvars, 'add_final_role') | select('equalto','Replica') | list | length == 2
+          run_once: true
         - name: Enable only new QM monitor after verified quorum
           ansible.builtin.systemd_service:
             name: "mqmonitor@{{ qm.name }}.service"
@@ -319,4 +359,15 @@
       loop: "{{ mq_queue_managers }}"
       register: add_post
       changed_when: false
-      failed_when: add_post.rc != 0 or 'QUORUM(3/3)' not in add_post.stdout or 'INSYNC(yes)' not in add_post.stdout
+      failed_when: add_post.rc != 0 or 'QUORUM(3/3)' not in add_post.stdout_lines[0]
+    - name: Verify unchanged original QM health after operation
+      ansible.builtin.assert:
+        that:
+          - "'QUORUM(3/3)' in item.stdout_lines[0]"
+          - item.stdout | regex_findall('(?i)INSYNC\\(yes\\)') | length == 4
+          - item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
+          - item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
+          - item.stdout_lines[0] is search('ROLE\\((Active|Replica)\\)')
+      loop: "{{ add_post.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
