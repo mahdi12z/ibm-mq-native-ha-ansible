@@ -1,0 +1,109 @@
+---
+- name: Isolated new QM runtime acceptance (no application or web enrollment)
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    new_qm: "{{ add_qm_plan.qm.name }}"
+  tasks:
+    - name: Require full inventory and safe supported operation
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - acceptance_mode in ['health', 'failover', 'reboot']
+          - groups.mq_nodes | length == 3
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - add_qm_plan.nodes.keys() | list | sort == groups.mq_nodes | sort
+          - mq_queue_managers == add_qm_plan.existing
+          - mq_install_path == '/opt/mqm'
+          - mq_data_root == '/var/mqm'
+          - mq_license_profile == 'developer_lab'
+          - acceptance_mode != 'reboot' or acceptance_target in groups.mq_nodes
+    - name: Inspect baseline and new QM
+      ansible.builtin.include_tasks: tasks/add-qm-health.yml
+    - name: Pin agreed active member before disruption
+      ansible.builtin.set_fact:
+        isolated_initial_active: "{{ (isolated_health[new_qm] | dict2items | selectattr('value','equalto','Active') | first).key }}"
+    - name: Require reboot target is Replica for every QM, including existing QMs
+      ansible.builtin.assert:
+        that: item.value[acceptance_target] == 'Replica'
+      loop: "{{ isolated_health | dict2items }}"
+      when: acceptance_mode == 'reboot'
+      run_once: true
+    - name: Require explicit isolated lab approval before disruption
+      ansible.builtin.pause:
+        prompt: 'Dedicated idle lab only. Verify independent recovery access; no concurrent operations. Type ISOLATED-LAB to proceed'
+      register: isolated_approval
+      when: acceptance_mode != 'health'
+      run_once: true
+    - name: Require approval phrase
+      ansible.builtin.assert:
+        that: isolated_approval.user_input | trim == 'ISOLATED-LAB'
+      when: acceptance_mode != 'health'
+      run_once: true
+    - name: Recheck all groups and roles after approval
+      ansible.builtin.include_tasks: tasks/add-qm-health.yml
+      when: acceptance_mode != 'health'
+    - name: Reject active migration since initial health read
+      ansible.builtin.assert:
+        that: isolated_health[new_qm][isolated_initial_active] == 'Active'
+      when: acceptance_mode == 'failover'
+    - name: Recheck reboot target is still Replica for all QMs
+      ansible.builtin.assert:
+        that: item.value[acceptance_target] == 'Replica'
+      loop: "{{ isolated_health | dict2items }}"
+      when: acceptance_mode == 'reboot'
+      run_once: true
+    - name: Controlled new-QM active monitor outage only
+      when:
+        - acceptance_mode == 'failover'
+        - inventory_hostname == isolated_initial_active
+      block:
+        - name: Stop monitor for only the new active QM
+          ansible.builtin.systemd_service:
+            name: "mqmonitor@{{ new_qm }}.service"
+            state: stopped
+        - name: Check both survivors reach 2/3 quorum with one new active
+          ansible.builtin.script:
+            cmd: >-
+              check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+              --local {{ peer | quote }} --mq-path {{ mq_install_path | quote }}
+              --data-root {{ mq_data_root | quote }}
+              --absent {{ isolated_initial_active | quote }} --qm-only
+            executable: /usr/bin/python3
+          delegate_to: "{{ peer }}"
+          loop: "{{ groups.mq_nodes | reject('equalto', isolated_initial_active) | list }}"
+          loop_control:
+            loop_var: peer
+          register: isolated_survivors
+          changed_when: false
+          until: isolated_survivors.rc == 0
+          retries: 90
+          delay: 5
+        - name: Require both survivors agree on roles
+          ansible.builtin.assert:
+            that:
+              - isolated_survivors.results | length == 2
+              - (isolated_survivors.results[0].stdout | trim | from_json) == (isolated_survivors.results[1].stdout | trim | from_json)
+      always:
+        - name: Attempt restoration of original active monitor, even after a failed check
+          ansible.builtin.systemd_service:
+            name: "mqmonitor@{{ new_qm }}.service"
+            state: started
+    - name: Reboot only the approved common replica host in the dedicated lab
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+        post_reboot_delay: 10
+        test_command: /usr/bin/true
+      when:
+        - acceptance_mode == 'reboot'
+        - inventory_hostname == acceptance_target
+    - name: Verify recovered full quorum and all monitors across original and new QMs
+      ansible.builtin.include_tasks: tasks/add-qm-health.yml
+      when: acceptance_mode != 'health'
+    - name: Report scope of completed live acceptance
+      ansible.builtin.debug:
+        msg: "PASS: isolated lab {{ acceptance_mode }} and full role readback; application, data survival, monitoring enrollment and mqweb are not certified by this test."
+      run_once: true
