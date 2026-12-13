@@ -11,15 +11,22 @@
       ansible.builtin.command:
         argv: [systemctl, is-active, ibm-mq-discovery.service]
       changed_when: false
-    - name: Verify discovery HTTP endpoints
+    - name: Verify discovery JSON endpoint
       ansible.builtin.uri:
-        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/{{ item }}"
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/discovery"
         use_proxy: false
         return_content: true
         status_code: 200
-      loop: [discovery, metrics]
-      register: discovery_http
-      failed_when: discovery_http.status != 200
+      register: discovery_json
+      failed_when: discovery_json.status != 200 or discovery_json.json is not defined
+    - name: Verify discovery health metrics endpoint
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/metrics"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: discovery_metrics
+      failed_when: discovery_metrics.status != 200 or 'mq_http_sd_up' not in discovery_metrics.content
     - name: Require all three MQ hosts
       ansible.builtin.assert:
         that:
