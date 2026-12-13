@@ -69,6 +69,24 @@ class Discovery(unittest.TestCase):
         self.assertEqual(groups[0]["labels"]["qmgr"], "FRA_FDCS")
         self.assertIn("mq_http_sd_qmgr_active{qmgr=\"FRA_FDCS\"} 1", metrics)
 
+    def test_proxy_targets_and_nonactive_denial(self):
+        config={"mq_bin":"/opt/mqm/bin","advertise_address":"mq02.example.net",
+                "cluster":"test-cluster","qms":[{"name":"FRA_FDCS","port":9157}],
+                "proxy_exporters":True,"discovery_port":9160}
+        with patch.object(MODULE,"read_state",return_value={"role":"Active","healthy":True}):
+            groups,_=MODULE.collect(config)
+        self.assertEqual(groups[0]["targets"],["mq02.example.net:9160"])
+        self.assertEqual(groups[0]["labels"]["__metrics_path__"],"/qmgr/FRA_FDCS/metrics")
+        self.assertEqual(groups[0]["labels"]["instance"],"mq02.example.net:9157")
+        with patch.object(MODULE,"read_state",return_value={"role":"Replica","healthy":True}):
+            with self.assertRaises(ValueError):MODULE.proxy_metrics(config,"FRA_FDCS")
+        with self.assertRaises(KeyError):MODULE.proxy_metrics(config,"OTHER")
+    def test_exact_preempted(self):
+        raw="QMNAME(FRA_FDCS) ROLE(Unknown) INSTANCE(fra01) INSYNC(no) QUORUM(0/3)"
+        status="QMNAME(FRA_FDCS) STATUS(Ended preemptively)"
+        self.assertTrue(MODULE.known_preempted(raw,status,"FRA_FDCS"))
+        self.assertFalse(MODULE.known_preempted(raw,status.replace("preemptively","unexpectedly"),"FRA_FDCS"))
+        self.assertFalse(MODULE.known_preempted(raw.replace("0/3","1/3"),status,"FRA_FDCS"))
     def test_replica_returns_empty_target_groups(self):
         config = {
             "mq_bin": "/opt/mqm/bin",

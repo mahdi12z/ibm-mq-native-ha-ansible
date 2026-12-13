@@ -38,6 +38,17 @@ def parse(text, qm):
             "quorum_members": n, "quorum_total": total, "backlog_kilobytes": int(l["BACKLOG"]),
             "normal": int(l.get("HASTATUS")=="Normal")}
 
+def known_preempted(raw, status, qm):
+    def first(text):
+        rows = [dict(re.findall(r"([A-Z]+)\(([^)]*)\)", line)) for line in text.splitlines()
+                if line.strip().startswith("QMNAME(")]
+        return rows[0] if len(rows) == 1 else {}
+    h, s = first(raw), first(status)
+    return (h.get("QMNAME") == s.get("QMNAME") == qm and h.get("ROLE") == "Unknown"
+            and h.get("QUORUM") == "0/3" and h.get("INSYNC") == "no"
+            and s.get("STATUS") == "Ended preemptively")
+
+
 def command(argv, timeout):
     return subprocess.run(argv, text=True, capture_output=True, timeout=timeout, check=True).stdout
 
@@ -63,7 +74,14 @@ def main(mq,qm):
     unit = f"ibm-mq-prometheus@{valid_qm(qm)}.service"
     try:
         raw = command(["/usr/sbin/runuser","-u","mqm","--",f"{mq}/bin/dspmq","-m",qm,"-o","nativeha","-x"],8)
-        state=parse(raw,qm)
+        try:
+            state=parse(raw,qm)
+        except ValueError:
+            status=command(["/usr/sbin/runuser","-u","mqm","--",f"{mq}/bin/dspmq","-m",qm,"-o","status"],8)
+            if not known_preempted(raw,status,qm):
+                raise
+            state={"active":0,"in_sync":0,"quorum_members":0,"quorum_total":3,
+                   "backlog_kilobytes":0,"normal":0}
     except Exception as exc:
         publish(qm, {"collection_success":0,"last_collection_timestamp_seconds":int(time.time())})
         command(["/usr/bin/systemctl","--no-block","stop",unit],5)

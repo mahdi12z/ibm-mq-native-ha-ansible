@@ -5,7 +5,6 @@ import copy
 import json
 import os
 from pathlib import Path
-import tempfile
 import yaml
 from add_qm_plan import load, plan, require, ROOT
 from check_contract import validate
@@ -22,7 +21,7 @@ def enrollment(inv, site, request, config):
                "monitoring_subscriptions", "monitoring_hide_jobname", "monitoring_ports",
                "monitoring_cluster", "monitoring_migrate_legacy",
                "monitoring_discovery_bind_address", "monitoring_discovery_port",
-               "monitoring_discovery_allowed_cidrs"}
+               "monitoring_discovery_allowed_cidrs", "monitoring_discovery_proxy_exporters"}
     require(not set(config)-allowed, "Unexpected monitoring configuration fields")
     require(isinstance(config.get("monitoring_bundle_dir"), str)
             and Path(config["monitoring_bundle_dir"]).is_absolute(), "Approved monitoring bundle required")

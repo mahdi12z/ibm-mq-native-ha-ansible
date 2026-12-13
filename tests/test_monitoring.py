@@ -28,6 +28,11 @@ class NativeHA(unittest.TestCase):
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
                     mod.parse(raw,"TESTQM")
+    def test_exact_preempted_state(self):
+        raw="QMNAME(TESTQM) ROLE(Unknown) INSTANCE(node-a) INSYNC(no) QUORUM(0/3)"
+        status="QMNAME(TESTQM) STATUS(Ended preemptively)"
+        self.assertTrue(mod.known_preempted(raw,status,"TESTQM"))
+        self.assertFalse(mod.known_preempted(raw,status.replace("preemptively","normally"),"TESTQM"))
     def test_wrong_qm(self):
         with self.assertRaises(ValueError):
             mod.parse(sample(),"OTHER")
