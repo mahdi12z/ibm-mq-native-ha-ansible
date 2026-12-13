@@ -113,7 +113,7 @@
         name: ibm-mq-discovery.service
         daemon_reload: true
         enabled: true
-        state: started
+        state: "{{ 'restarted' if mon_discovery_config.changed or mon_units.changed else 'started' }}"
     - name: Verify local HTTP discovery JSON endpoint
       ansible.builtin.uri:
         url: "http://127.0.0.1:{{ monitoring_discovery_port }}/discovery"
