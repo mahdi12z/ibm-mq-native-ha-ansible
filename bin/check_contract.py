@@ -15,7 +15,7 @@ def require(condition, message):
 def fqdn(value):
     return (isinstance(value, str) and len(value) <= 253 and
             '.' in value and not value.endswith('.') and
-            re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+', value) is not None
+            re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+', value, re.IGNORECASE) is not None
             and not value.rsplit('.', 1)[1].isdigit())
 
 def validate(inventory, site):
@@ -32,13 +32,18 @@ def validate(inventory, site):
     require(isinstance(a['vars']['ansible_user'],str) and re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',a['vars']['ansible_user']), 'SSH user missing or invalid')
     require(type(a['vars']['ansible_port']) is int and 1 <= a['vars']['ansible_port'] <= 65535, 'Invalid SSH port')
     require(len({x.lower() for x in mq | proxy}) == 4, 'Aliases must be case-insensitively distinct')
-    addresses=[]; repl=[]
+    addresses=[]; repl=[]; client_hosts=[]
     for name, host in (mq | proxy).items():
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,62}',name) is not None and name.lower() not in ('localhost','controller'), 'Invalid host alias')
-        require(set(host) == ({'ansible_host','replication_address'} if name in mq else {'ansible_host'}), 'Unexpected host variables')
+        expected = ({'ansible_host','replication_address','mq_client_connection_host'} if name in mq else {'ansible_host'})
+        require(set(host) == expected, 'Unexpected or missing host variables; MQ CCDT endpoints require DNS FQDNs')
         ip=ipaddress.IPv4Address(host['ansible_host']); require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast), 'Invalid target IP'); addresses.append(ip)
         if name in mq:
             r=ipaddress.IPv4Address(host['replication_address']); require(not (r.is_loopback or r.is_unspecified or r.is_multicast), 'Invalid replication address'); repl.append(r)
+            client_host=host['mq_client_connection_host']
+            require(fqdn(client_host), f'Invalid mq_client_connection_host for {name}; use DNS FQDN, not an IP')
+            require(client_host.lower() not in {x.lower() for x in client_hosts}, 'Duplicate MQ client DNS endpoint')
+            client_hosts.append(client_host)
     require(len(set(addresses)) == 4 and len(set(repl)) == 3 and addresses[-1] not in repl, 'Duplicate or conflicting addresses')
     for node,v in mq.items():
         require(v['replication_address'] not in {x['ansible_host'] for n,x in (mq|proxy).items() if n!=node}, 'Replication IP collides with another host')
@@ -74,4 +79,5 @@ if __name__ == '__main__':
         sys.exit(f'STOP: {e}')
     print('TOPOLOGY / SECURITY CONTRACT: PASS')
     print('NGINX FRONTEND:', name or 'PENDING (FQDN not supplied)')
+    print('MQ CCDT endpoints: inventory-defined DNS FQDNs')
     print('Read-only contract check; not deployment approval')

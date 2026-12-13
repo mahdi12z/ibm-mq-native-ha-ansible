@@ -1,0 +1,8 @@
+---
+# Complete offline monitoring sequence:
+# - install the MQ exporter and apply OAM only to inventory-approved QMs
+# - install Node Exporter from local DEBs
+# - deploy Native HA discovery and NGINX stub_status
+- ansible.builtin.import_playbook: monitoring.yml
+- ansible.builtin.import_playbook: monitoring-node.yml
+- ansible.builtin.import_playbook: monitoring-v2.yml

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-rc.4 — DNS CCDT and Native HA monitoring integration candidate
+
+- Require a unique per-MQ-node `mq_client_connection_host` DNS FQDN and generate application/web CCDTs with DNS endpoints rather than management IPs. SSH and Native HA replication addresses remain separate.
+- Add unified Native HA monitoring v2 reconciliation, HTTP service discovery, per-QM Active-only exporters, a persistent loopback port ledger and Ansible deployment.
+- Treat the observed local `Ended preemptively` plus `ROLE(Unknown)`/`QUORUM(0/3)` state as non-running and non-active; stop the local exporter and continue reconciliation for other healthy QMs. Other unknown states remain fail-closed.
+- Add source-restricted NGINX `stub_status`, Prometheus HTTP service-discovery job generation, DNS-advertised scrape targets and offline Node Exporter package collection.
+- Apply `mqmetrics` OAM only to Queue Managers explicitly approved in private inventory; discovery does not grant authorization to arbitrary QMs.
+- Keep the unresolved `FRA_FDCS` mqweb Remote Console connection issue unchanged; no web fix is claimed.
+
+Validation: 10 new mocked Python tests are included. Full repository tests and Ansible syntax checks must pass in GitHub Actions. Live MQ OAM, installed exporter compatibility, Prometheus runtime configuration, NGINX reload and Native HA failover remain pending target-environment acceptance.
+
 ## 1.0.0-rc.3 — offline and recovery candidate
 
 - Issue all private lab roots and signed endpoint certificates for ten calendar years. Keep validation compatible with existing shorter-lived deployments.

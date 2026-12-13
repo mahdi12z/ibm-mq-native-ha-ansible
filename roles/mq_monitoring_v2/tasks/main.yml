@@ -1,0 +1,165 @@
+---
+- name: Validate monitoring v2 inputs and topology
+  ansible.builtin.assert:
+    that:
+      - groups['mq_nodes'] | length == 3
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '24.04'
+      - ansible_facts.architecture == 'x86_64'
+      - monitoring_v2_enabled | bool
+      - monitoring_v2_allowed_sources | length > 0
+      - monitoring_v2_discovery_port | int >= 1024
+      - monitoring_v2_discovery_port | int <= 65535
+      - monitoring_v2_dynamic_port_first | int >= 1024
+      - monitoring_v2_dynamic_port_last | int <= 65535
+      - monitoring_v2_dynamic_port_first | int <= monitoring_v2_dynamic_port_last | int
+      - monitoring_v2_discovery_port | int < monitoring_v2_dynamic_port_first | int or monitoring_v2_discovery_port | int > monitoring_v2_dynamic_port_last | int
+      - monitoring_v2_legacy_ports is mapping
+      - monitoring_v2_user != 'root'
+      - monitoring_v2_group != 'root'
+    fail_msg: Monitoring v2 needs exactly three Ubuntu 24.04 amd64 MQ nodes, explicit scraper CIDRs, valid port ranges and a dedicated exporter identity.
+
+- name: Verify approved MQ exporter binary from monitoring.yml
+  ansible.builtin.stat:
+    path: "{{ monitoring_v2_exporter_bin }}"
+  register: monitoring_v2_exporter_stat
+
+- name: Require exporter binary and monitoring account
+  ansible.builtin.assert:
+    that:
+      - monitoring_v2_exporter_stat.stat.exists
+      - monitoring_v2_exporter_stat.stat.isreg
+      - monitoring_v2_exporter_stat.stat.executable
+
+- name: Verify monitoring account exists
+  ansible.builtin.command:
+    argv: [id, "{{ monitoring_v2_user }}"]
+  changed_when: false
+
+- name: Create state and textfile directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ monitoring_v2_textfile_dir }}", group: root, mode: '0755'}
+    - {path: "{{ monitoring_v2_state_dir }}", group: "{{ monitoring_v2_group }}", mode: '0750'}
+
+- name: Install unified Native HA discovery reconciler
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/monitoring-v2/reconcile-mq.py"
+    dest: "{{ monitoring_v2_script_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+    backup: true
+  register: monitoring_v2_script
+
+- name: Render discovery environment without secrets
+  ansible.builtin.template:
+    src: monitoring-v2/templates/ibm-mq-discovery.env.j2
+    dest: /etc/default/ibm-mq-discovery
+    owner: root
+    group: root
+    mode: '0640'
+    backup: true
+  register: monitoring_v2_environment
+
+- name: Render discovery systemd units
+  ansible.builtin.template:
+    src: "monitoring-v2/templates/{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  loop:
+    - {src: ibm-mq-discovery.service.j2, dest: ibm-mq-discovery.service}
+    - {src: ibm-mq-discovery.timer.j2, dest: ibm-mq-discovery.timer}
+    - {src: ibm-mq-discovery-http.service.j2, dest: ibm-mq-discovery-http.service}
+    - {src: ibm-mq-prometheus-auto@.service.j2, dest: ibm-mq-prometheus-auto@.service}
+  register: monitoring_v2_units
+
+- name: Validate generated systemd units
+  ansible.builtin.command:
+    argv:
+      - systemd-analyze
+      - verify
+      - /etc/systemd/system/ibm-mq-discovery.service
+      - /etc/systemd/system/ibm-mq-discovery.timer
+      - /etc/systemd/system/ibm-mq-discovery-http.service
+      - /etc/systemd/system/ibm-mq-prometheus-auto@.service
+  changed_when: false
+
+- name: Reload systemd if unit files changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: monitoring_v2_units.changed
+
+- name: Disable legacy timers for QMs now managed dynamically
+  ansible.builtin.systemd_service:
+    name: "ibm-mq-monitoring@{{ item.name }}.timer"
+    state: stopped
+    enabled: false
+  loop: "{{ mq_queue_managers }}"
+  when:
+    - monitoring_v2_migrate_legacy_timers | bool
+    - item.name not in monitoring_v2_legacy_ports
+
+- name: Stop legacy per-QM exporters for dynamically managed QMs
+  ansible.builtin.systemd_service:
+    name: "ibm-mq-prometheus@{{ item.name }}.service"
+    state: stopped
+    enabled: false
+  loop: "{{ mq_queue_managers }}"
+  when:
+    - monitoring_v2_migrate_legacy_timers | bool
+    - item.name not in monitoring_v2_legacy_ports
+
+- name: Enable read-only HTTP discovery gateway
+  ansible.builtin.systemd_service:
+    name: ibm-mq-discovery-http.service
+    state: "{{ 'restarted' if monitoring_v2_script.changed or monitoring_v2_environment.changed or monitoring_v2_units.changed else 'started' }}"
+    enabled: true
+
+- name: Enable periodic all-QM reconciliation
+  ansible.builtin.systemd_service:
+    name: ibm-mq-discovery.timer
+    state: started
+    enabled: true
+
+- name: Run initial all-QM reconciliation
+  ansible.builtin.systemd_service:
+    name: ibm-mq-discovery.service
+    state: started
+
+- name: Verify HTTP discovery endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ monitoring_v2_discovery_port }}/discovery"
+    use_proxy: false
+    return_content: true
+    status_code: 200
+  register: monitoring_v2_discovery_http
+  retries: 3
+  delay: 2
+  until: monitoring_v2_discovery_http.status == 200
+
+- name: Verify discovery health metrics endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ monitoring_v2_discovery_port }}/metrics"
+    use_proxy: false
+    return_content: true
+    status_code: 200
+  register: monitoring_v2_metrics_http
+  failed_when: monitoring_v2_metrics_http.status != 200 or 'mq_discovery_success' not in monitoring_v2_metrics_http.content
+
+- name: Verify Node Exporter and textfile collector
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9100/metrics
+    use_proxy: false
+    return_content: true
+    status_code: 200
+  register: monitoring_v2_node_metrics
+  failed_when: monitoring_v2_node_metrics.status != 200 or 'node_uname_info' not in monitoring_v2_node_metrics.content

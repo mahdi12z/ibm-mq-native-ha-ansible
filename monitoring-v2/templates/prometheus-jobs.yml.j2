@@ -1,0 +1,18 @@
+# Merge these jobs into existing Prometheus scrape_configs; do not replace other jobs.
+- job_name: ibmmq-discovery-health
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  static_configs:
+    - targets:
+{% for host in groups['mq_nodes'] %}
+        - '{{ hostvars[host].monitoring_v2_advertise_host | default(host) }}:{{ monitoring_v2_discovery_port }}'
+{% endfor %}
+
+- job_name: ibmmq-auto-discovery
+  scrape_interval: 30s
+  scrape_timeout: 15s
+  http_sd_configs:
+{% for host in groups['mq_nodes'] %}
+    - url: 'http://{{ hostvars[host].monitoring_v2_advertise_host | default(host) }}:{{ monitoring_v2_discovery_port }}/discovery'
+      refresh_interval: 30s
+{% endfor %}

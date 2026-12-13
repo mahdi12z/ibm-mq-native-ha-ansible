@@ -57,6 +57,13 @@
       become: false
       changed_when: false
       run_once: true
+    - name: Read local registered QM status before interpreting Native HA role
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", status]
+      loop: "{{ mon_plan.qms }}"
+      register: mon_status
+      changed_when: false
     - name: Read each Native HA group
       become_user: mqm
       ansible.builtin.command:
@@ -64,14 +71,19 @@
       loop: "{{ mon_plan.qms }}"
       register: mon_ha
       changed_when: false
-    - name: Require healthy groups on each node
+    - name: Record queue managers locally ended preemptively
+      ansible.builtin.set_fact:
+        mon_ended_preemptively: "{{ mon_status.results | selectattr('stdout','search','STATUS\\(Ended preemptively\\)') | map(attribute='item.name') | list }}"
+    - name: Require healthy active/replica groups or explicitly ended-preemptively local instances
       ansible.builtin.assert:
         that:
-          - "'QUORUM(3/3)' in item.stdout_lines[0]"
-          - "'INSYNC(yes)' in item.stdout_lines[0]"
-          - item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3
-          - item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3
-          - "'ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]"
+          - >-
+            (item.item.name in mon_ended_preemptively and 'ROLE(Unknown)' in item.stdout_lines[0] and 'QUORUM(0/3)' in item.stdout_lines[0])
+            or
+            ('QUORUM(3/3)' in item.stdout_lines[0] and 'INSYNC(yes)' in item.stdout_lines[0] and
+             ('ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]) and
+             (item.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and
+             (item.stdout | regex_findall('HASTATUS\\(Normal\\)') | length == 3))
       loop: "{{ mon_ha.results }}"
       loop_control:
         label: "{{ item.item.name }}"
@@ -105,18 +117,38 @@
     - name: Stage shared account, binary and templates
       ansible.builtin.include_role:
         name: mq_monitoring
-    - name: Recheck each role immediately before configuring OAM
+    - name: Recheck local registered QM status immediately before configuring OAM
+      become_user: mqm
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", status]
+      loop: "{{ mon_plan.qms }}"
+      register: mon_current_status
+      changed_when: false
+    - name: Recheck each Native HA role immediately before configuring OAM
       become_user: mqm
       ansible.builtin.command:
         argv: ["{{ mq_install_path }}/bin/dspmq", "-m", "{{ item.name }}", "-o", nativeha, "-x"]
       loop: "{{ mon_plan.qms }}"
       register: mon_current
       changed_when: false
-    - name: Abort on role or quorum changes
+    - name: Record current ended-preemptively and active sets
+      ansible.builtin.set_fact:
+        mon_current_ended_preemptively: "{{ mon_current_status.results | selectattr('stdout','search','STATUS\\(Ended preemptively\\)') | map(attribute='item.name') | list }}"
+        mon_current_active: "{{ mon_current.results | selectattr('stdout','search','(?m)^QMNAME\\([^)]*\\).*ROLE\\(Active\\)') | map(attribute='item.name') | list }}"
+    - name: Abort if any node's local role or stopped state changed during OAM preflight
       ansible.builtin.assert:
         that:
-          - "'QUORUM(3/3)' in item.stdout_lines[0]"
-          - "('ROLE(Active)' in item.stdout_lines[0]) == (item.item.name in mon_active)"
+          - (groups.mq_nodes | map('extract', hostvars, 'mon_current_active') | list) == (groups.mq_nodes | map('extract', hostvars, 'mon_active') | list)
+          - (groups.mq_nodes | map('extract', hostvars, 'mon_current_ended_preemptively') | list) == (groups.mq_nodes | map('extract', hostvars, 'mon_ended_preemptively') | list)
+      run_once: true
+    - name: Require each current local HA result to remain healthy or explicitly ended preemptively
+      ansible.builtin.assert:
+        that:
+          - >-
+            (item.item.name in mon_current_ended_preemptively and 'ROLE(Unknown)' in item.stdout_lines[0] and 'QUORUM(0/3)' in item.stdout_lines[0])
+            or
+            (item.item.name not in mon_current_ended_preemptively and 'QUORUM(3/3)' in item.stdout_lines[0] and 'INSYNC(yes)' in item.stdout_lines[0] and
+             ('ROLE(Active)' in item.stdout_lines[0] or 'ROLE(Replica)' in item.stdout_lines[0]))
       loop: "{{ mon_current.results }}"
     - name: Apply OAM and online monitoring on each current active only
       become_user: mqm
@@ -164,17 +196,20 @@
         state: started
         enabled: true
       loop: "{{ mon_plan.qms }}"
+      when: not (monitoring_v2_enabled | default(false) | bool and item.name not in (monitoring_v2_legacy_ports | default({})))
     - name: Reconcile every configured QM now
       ansible.builtin.systemd_service:
         name: "ibm-mq-monitoring@{{ item.name }}.service"
         state: started
       loop: "{{ mon_plan.qms }}"
       changed_when: false
+      when: not (monitoring_v2_enabled | default(false) | bool and item.name not in (monitoring_v2_legacy_ports | default({})))
     - name: Verify role and HTTP readiness
       ansible.builtin.include_tasks: monitoring/verify-one.yml
       loop: "{{ mon_plan.qms }}"
       loop_control:
         loop_var: mon_qm
+      when: not (monitoring_v2_enabled | default(false) | bool and mon_qm.name not in (monitoring_v2_legacy_ports | default({})))
     - name: Print central Prometheus file SD targets (copy into trusted scraper configuration)
       ansible.builtin.debug:
         var: mon_plan.targets

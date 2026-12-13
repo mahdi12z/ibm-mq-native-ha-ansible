@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically reconcile all local IBM MQ Native HA queue managers
+
+[Timer]
+OnBootSec={{ monitoring_v2_interval_seconds }}s
+OnUnitActiveSec={{ monitoring_v2_interval_seconds }}s
+AccuracySec=1s
+Persistent=true
+Unit=ibm-mq-discovery.service
+
+[Install]
+WantedBy=timers.target

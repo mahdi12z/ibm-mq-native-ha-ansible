@@ -1,0 +1,68 @@
+---
+- name: Deploy variable-driven Native HA discovery to MQ nodes
+  hosts: mq_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - role: mq_monitoring_v2
+
+- name: Configure source-restricted NGINX stub_status
+  hosts: nginx_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - monitoring-v2/defaults.yml
+  tasks:
+    - name: Require explicit monitoring allowlist
+      ansible.builtin.assert:
+        that:
+          - monitoring_nginx_status_enabled | bool
+          - monitoring_v2_allowed_sources | length > 0
+          - monitoring_nginx_status_port | int >= 1024
+          - monitoring_nginx_status_port | int <= 65535
+          - monitoring_nginx_status_bind is match('^[0-9.]+$')
+    - name: Install dedicated NGINX status endpoint
+      ansible.builtin.template:
+        src: monitoring-v2/templates/nginx-stub-status.conf.j2
+        dest: /etc/nginx/conf.d/ibm-mq-stub-status.conf
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+      register: monitoring_nginx_status_config
+    - name: Validate NGINX before reload
+      ansible.builtin.command: nginx -t
+      changed_when: false
+    - name: Reload NGINX only when status config changed
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+      when: monitoring_nginx_status_config.changed
+    - name: Verify local stub_status endpoint
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_nginx_status_port }}/stub_status"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: monitoring_nginx_status_http
+      failed_when: monitoring_nginx_status_http.status != 200 or 'Active connections:' not in monitoring_nginx_status_http.content
+
+- name: Generate Prometheus HTTP service-discovery jobs on controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - monitoring-v2/defaults.yml
+  tasks:
+    - name: Require an absolute output path
+      ansible.builtin.assert:
+        that:
+          - monitoring_v2_prometheus_jobs_output | length > 0
+          - monitoring_v2_prometheus_jobs_output is match('^/')
+    - name: Render Prometheus scrape job fragment
+      ansible.builtin.template:
+        src: monitoring-v2/templates/prometheus-jobs.yml.j2
+        dest: "{{ monitoring_v2_prometheus_jobs_output }}"
+        mode: '0600'

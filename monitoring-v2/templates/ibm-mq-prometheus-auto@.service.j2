@@ -1,0 +1,24 @@
+[Unit]
+Description=IBM MQ local-binding exporter for Native HA queue manager %i
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ monitoring_v2_user }}
+Group={{ monitoring_v2_group }}
+EnvironmentFile=/etc/default/ibm-mq-discovery
+ExecStart=/usr/bin/python3 /opt/mq-exporter/reconcile-mq.py --exporter %i
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/mq-exporter
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal

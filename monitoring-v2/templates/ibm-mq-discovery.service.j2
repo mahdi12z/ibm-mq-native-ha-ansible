@@ -1,0 +1,20 @@
+[Unit]
+Description=Reconcile discovered IBM MQ Native HA monitoring
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/default/ibm-mq-discovery
+ExecStart=/usr/bin/python3 /opt/mq-exporter/reconcile-mq.py --all
+TimeoutStartSec={{ monitoring_v2_reconcile_timeout }}
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{ monitoring_v2_textfile_dir }} {{ monitoring_v2_state_dir }}
+StandardOutput=journal
+StandardError=journal
