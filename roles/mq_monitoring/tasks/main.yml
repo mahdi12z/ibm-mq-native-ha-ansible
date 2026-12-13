@@ -108,22 +108,9 @@
   when: mon_units.changed
 - name: Validate concrete unit instances
   ansible.builtin.command:
-    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer"]
+    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer", ibm-mq-discovery.service]
   loop: "{{ mon_plan.qms }}"
   changed_when: false
-- name: Render MQ HTTP discovery service unit
-  ansible.builtin.template:
-    src: ibm-mq-discovery.service.j2
-    dest: /etc/systemd/system/ibm-mq-discovery.service
-    owner: root
-    group: root
-    mode: '0644'
-    backup: true
-  register: mon_discovery_unit
-- name: Reload systemd when discovery unit changes
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when: mon_discovery_unit.changed
 - name: Validate discovery unit
   ansible.builtin.command:
     argv: [systemd-analyze, verify, ibm-mq-discovery.service]
