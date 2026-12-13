@@ -39,7 +39,7 @@
     mode: "{{ item.mode }}"
   loop:
     - {path: /opt/mq-exporter, group: root, mode: '0755'}
-    - {path: /etc/mq-exporter, group: "{{ monitoring_group }}", mode: '0750'}
+    - {path: /etc/mq-exporter, group: root, mode: '0755'}
     - {path: /var/lib/ibm-mq-monitoring, group: root, mode: '0755'}
     - {path: /var/lib/ibm-mq-monitoring/textfile, group: root, mode: '0755'}
 - name: Install approved native binary
@@ -73,6 +73,7 @@
     owner: root
     group: root
     mode: '0755'
+  register: mon_discovery_script
 - name: Render per-node discovery configuration
   ansible.builtin.template:
     src: mq-discovery.json.j2
