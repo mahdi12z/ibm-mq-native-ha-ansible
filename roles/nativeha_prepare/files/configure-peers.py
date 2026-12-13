@@ -13,7 +13,7 @@ def expected_peers(peers, local):
             raise ValueError('Invalid instance name')
         match=re.fullmatch(r'([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)\(([0-9]+)\)',address)
         if not match or not 1024<=int(match[2])<=65535:
-            raise ValueError('Invalid replication address')
+            raise ValueError('Invalid DNS replication address or port')
         host=match[1]
         if len(host)>253 or any(not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?',label) for label in host.split('.')):
             raise ValueError('ReplicationAddress must be a valid DNS hostname')
