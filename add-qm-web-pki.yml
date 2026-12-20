@@ -74,9 +74,9 @@
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
           - groups.mq_nodes | length == 3
           - qm.name is match('^[A-Z][A-Z0-9_]{0,47}$')
-          - mq_install_path is string and mq_install_path.startswith('/')
-          - mq_data_root is string and mq_data_root.startswith('/')
-          - mq_installation is string and mq_installation | length > 0
+          - mq_install_path == '/opt/mqm'
+          - mq_data_root == '/var/mqm'
+          - mq_installation == 'Installation1'
           - web_bridge_identity in ['mqrweb1', 'mqrweb2', 'mqrweb3']
     - name: Verify the selected new QM is healthy and owned by the immutable add plan
       ansible.builtin.script:

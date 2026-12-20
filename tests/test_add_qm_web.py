@@ -177,8 +177,11 @@ class RemotePKIImportValidation(unittest.TestCase):
         self.assertEqual(playbook[1]["hosts"], "mq_nodes")
         self.assertIn("remote_pki_validate.py", str(playbook[0]["tasks"][validation]))
         source = (ROOT / "add-qm-web-pki.yml").read_text()
-        for literal in ("/opt/mqm", "/var/mqm", "Installation1"):
-            self.assertNotIn(literal, source)
+        for literal in ("mq_install_path == '/opt/mqm'", "mq_data_root == '/var/mqm'", "mq_installation == 'Installation1'"):
+            self.assertIn(literal, source)
+        contract = (ROOT / "bin/check_contract.py").read_text()
+        for literal in ("mq_install_path", "mq_data_root", "mq_installation"):
+            self.assertIn(literal, contract)
 
 
 class RegistrationLock(unittest.TestCase):
