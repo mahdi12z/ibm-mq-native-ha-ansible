@@ -80,7 +80,7 @@
       - monitoring_autodiscovery_poll_interval is integer
       - monitoring_autodiscovery_poll_interval >= 10
       - monitoring_autodiscovery_poll_interval <= 300
-    fail_msg: Autodiscovery poll interval and approved QM allowlist are invalid.
+    fail_msg: Autodiscovery poll interval must be an integer from 10 through 300 seconds.
   when: monitoring_autodiscovery_enabled | bool
 - name: Install read-only Native HA autodiscovery agent
   ansible.builtin.copy:
@@ -151,9 +151,6 @@
   ansible.builtin.command:
     argv: [systemd-analyze, verify, ibm-mq-discovery.service]
   changed_when: false
-) | list | length) == (monitoring_autodiscovery_approved_qms | length)
-    fail_msg: Autodiscovery poll interval must be an integer from 10 through 300 seconds.
-  when: monitoring_autodiscovery_enabled | bool
 - name: Install read-only Native HA autodiscovery agent
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/monitoring/autodiscovery.py"
