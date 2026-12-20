@@ -42,6 +42,7 @@ Local environment checks also exercised `systemd-creds encrypt/decrypt` with hos
 - Local source validation: 188 tests across 23 unittest suites passed using the available system Python and fixture dependencies; source scan, shell syntax and systemd fixture verification passed. NGINX executable and pinned Ansible controller were unavailable locally. GitHub CI supplies the pinned controller requirements; check the current branch run separately. No IBM MQ target was contacted.
 - The full installer still supports only the qualified vendor DEB layout (see `bin/check_contract.py`); inventory-driven helper arguments are not certification of arbitrary installation paths.
 - Old approved Web policy JSON lacks the new required runtime fields. Re-run the approved Web enrollment apply workflow to render policy on all nodes; don't hand-edit it or rotate credentials. Until updated, it fails closed.
+- Added staged new-QM JKS automation via add-qm-web-pki.sh: local key/CSR generation and fetch, then signed public certificate import into client.jks/trust.jks using the existing vendor runmqktool workflow. Private keys never leave their MQ node. External CA signing and CMS trust remain explicit gates; the new playbook has not yet been executed against IBM MQ targets.
 
 ## Approved requirement evidence matrix
 
@@ -55,7 +56,7 @@ Local environment checks also exercised `systemd-creds encrypt/decrypt` with hos
 | 6. Web registration | Approved additive registration, host-local lock, encrypted credential timer | Real IBM remote API and authenticated UI |
 | 7. Per-QM Active/Replica | Independent role parser and fixtures | Real multiple Active placements |
 | 8. Generic authentication repair | PKI/CHLAUTH/OAM/remote configuration preflight and diagnostics | Actual failed connection evidence and user-role tests |
-| 9. mTLS/JKS | Existing staged node-local certificate procedure, strict pins/aliases and Vault-derived password checks | External signing, import and real authentication; new-QM remote JKS preparation is still operator-assisted |
+| 9. mTLS/JKS | New staged automation generates node-local private keys/CSRs, collects CSRs, imports signed leaf/CA material into per-node client/trust JKS, and checks aliases; Vault-derived passwords remain off argv/logs | External CA signing, CMS remote-admin CA trust, pin-matched preflight and real mTLS/Web authentication still require PKI/lab acceptance |
 | 10. Single-QM outage | Existing explicit lab approval and per-QM monitor stop/start acceptance | Real persistent-message/recovery test, all peers unchanged |
 | 11. RC6/offline preservation | Existing workflow and regression fixtures | Offline lab installation/replay |
 | 12. Qualification | Source regression evidence and qualification runbook | Mandatory lab, security, capacity and acceptance evidence |
