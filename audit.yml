@@ -70,9 +70,17 @@
     ansible.builtin.assert:
       that: fs_type.stdout | trim in ['ext4','xfs']
     when: inventory_hostname in groups.mq_nodes
-  - name: Verify actual replication address on MQ host
+  - name: Resolve replication address on MQ host
+    ansible.builtin.command:
+      argv: [getent, ahostsv4, "{{ replication_address }}"]
+    register: replication_dns
+    changed_when: false
+    when: inventory_hostname in groups.mq_nodes
+  - name: Verify all resolved replication IPv4 addresses belong to MQ host
     ansible.builtin.assert:
-      that: replication_address in ansible_facts.all_ipv4_addresses
+      that:
+      - replication_dns.stdout_lines | length > 0
+      - replication_dns.stdout_lines | map('split') | map('first') | unique | difference(ansible_facts.all_ipv4_addresses) | length == 0
     when: inventory_hostname in groups.mq_nodes
   - name: Check free space on required paths
     ansible.builtin.command:
