@@ -6,7 +6,7 @@
 
 The optional per-node systemd service enumerates the local IBM MQ installation and queries each discovered QM independently. It writes one atomic, private JSON snapshot per MQ node. It classifies a standalone/non-NativeHA QM only when IBM MQ explicitly reports `ROLE(Not configured)` or `GRPROLE(Not configured)`. Command failures and unrecognized output remain `unknown`. Documented transitional states such as `Synchronizing`, `Checking`, `Rebasing`, `Disk full`, `Disconnected`, and `Unknown` are preserved as observations and never promoted to healthy Active.
 
-The parser follows IBM MQ 10 documented `dspmq -o all` and `dspmq -o nativeha -x` fields, including return code 5 (`Queue manager running`) as a successful command result when output is present. `INSYNC` is parsed case-insensitively. The service is read-only with respect to IBM MQ. It does not create, start, stop, alter, or delete QMs; does not change Native HA elections; does not change OAM, CHLAUTH, CONNAUTH, listeners, channels, CCDT, TLS stores or mqweb remote registrations; and does not start/stop exporters. The local role for each QM is discovered separately, so a node can be Active for one QM and Replica for another.
+The parser follows IBM MQ 10 documented `dspmq -o all` and `dspmq -o nativeha -x` fields, including return code 5 (`Queue manager running`) as a successful command result when output is present. `INSYNC` is parsed case-insensitively. The agent stores a bounded transition summary with each atomic snapshot: first-seen, role change, health change, node reboot, stale previous state, unknown observation and no-longer-listed QM. New QMs are `pending_approval` by default. A QM added to `monitoring_autodiscovery_approved_qms` is only marked `web_prerequisites_required`; this allowlist is not a substitute for certificate, CCDT, channel, OAM and credential readiness. Missing/contradictory/stale state blocks reconciliation. The service is read-only with respect to IBM MQ. It does not create, start, stop, alter, or delete QMs; does not change Native HA elections; does not change OAM, CHLAUTH, CONNAUTH, listeners, channels, CCDT, TLS stores or mqweb remote registrations; and does not start/stop exporters. The local role for each QM is discovered separately, so a node can be Active for one QM and Replica for another.
 
 ## Files and runtime
 
@@ -26,6 +26,8 @@ First review the branch and test on a disposable/lab three-node MQ cluster. The 
 ```yaml
 monitoring_autodiscovery_enabled: true
 monitoring_autodiscovery_poll_interval: 30
+# Add only QMs that have completed the separate security approval process.
+monitoring_autodiscovery_approved_qms: []
 ```
 
 Then run the existing monitoring deployment command with the approved inventory and private variables:
