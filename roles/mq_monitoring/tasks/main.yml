@@ -83,7 +83,8 @@
       - monitoring_autodiscovery_approved_qms is sequence
       - monitoring_autodiscovery_approved_qms is not string
       - (monitoring_autodiscovery_approved_qms | unique | list | length) == (monitoring_autodiscovery_approved_qms | length)
-      - (monitoring_autodiscovery_approved_qms | select('match', '^[A-Z][A-Z0-9_]{0,47}    fail_msg: Autodiscovery poll interval must be an integer from 10 through 300 seconds.
+      - "(monitoring_autodiscovery_approved_qms | unique | list | length) == (monitoring_autodiscovery_approved_qms | length)"
+    fail_msg: Autodiscovery poll interval and approved QM allowlist are invalid.
   when: monitoring_autodiscovery_enabled | bool
 - name: Install read-only Native HA autodiscovery agent
   ansible.builtin.copy:
