@@ -163,6 +163,23 @@
         state: started
         connect_timeout: 3
         timeout: 30
+    - name: Inspect RC7 autodiscovery service on every MQ node before Web apply
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, ibm-mq-autodiscovery.service]
+      register: web_autodiscovery_status
+      changed_when: false
+      failed_when: false
+      when: web_phase == 'apply'
+    - name: Require autodiscovery active on all three nodes before any Web registration mutation
+      ansible.builtin.assert:
+        that:
+          - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
+        fail_msg: Enable and verify monitoring_autodiscovery_enabled on all three MQ nodes before Web apply.
+      when: web_phase == 'apply'
+      run_once: true
+    - name: Validate systemd credentials and fresh local Native HA observation before Web registration
+      ansible.builtin.include_tasks: tasks/remote-autodiscovery-preflight.yml
+      when: web_phase == 'apply'
     - name: Register only missing definitions with the existing IBM helper
       ansible.builtin.include_tasks: tasks/remote-register.yml
       when:
@@ -170,29 +187,17 @@
         - web_registration_probe.rc == 10
     - name: Recheck exact definition, without printing stored credentials
       ansible.builtin.include_tasks: tasks/remote-readback.yml
-    - name: Inspect optional RC7 Native HA autodiscovery service
-      ansible.builtin.command:
-        argv: [systemctl, is-active, --quiet, ibm-mq-autodiscovery.service]
-      register: web_autodiscovery_status
-      changed_when: false
-      failed_when: false
-      when: web_phase == 'apply'
     - name: Provision automatic Web reconciliation after approved Web enrollment
       ansible.builtin.include_tasks: tasks/remote-auto-reconcile.yml
-      when:
-        - web_phase == 'apply'
-        - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
+      when: web_phase == 'apply'
     - name: Report automatic Web reconciliation enabled
       ansible.builtin.debug:
-        msg: Automatic Web reconciliation is enabled for this QM.
-      when:
-        - web_phase == 'apply'
-        - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
-    - name: Report automatic Web reconciliation disabled
+        msg: Automatic Web reconciliation is enabled for this QM on all three MQ nodes.
+      when: web_phase == 'apply'
+    - name: Report verify-only mode
       ansible.builtin.debug:
-        msg: Web registration is verified; automatic reconciliation remains disabled because the RC7 autodiscovery service is not active or this is verify-only.
-      when:
-        - web_phase == 'verify' or (groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length != groups['mq_nodes'] | length)
+        msg: Web registration was checked read-only; no registration or reconciliation changes were made.
+      when: web_phase == 'verify'
     - name: Report separate discovery, registration and connectivity states
       ansible.builtin.debug:
         msg:
