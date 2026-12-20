@@ -153,6 +153,20 @@ class RemotePKIImportValidation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "subject or CSR signature mismatch"):
             validate_remote_identity(csr_pem, leaf_pem, ca, "wrong-cn", fingerprint(leaf), now)
 
+    def test_remote_bundle_paths_match_the_import_tasks(self):
+        from pathlib import Path
+        from remote_pki_validate import remote_bundle_paths
+        plan = {"base": {"qm": {"name": "QM_TEST"}}, "state_dir": "/private/state/web"}
+        paths = remote_bundle_paths(plan, Path("/private/state/web/bundle"), "mq-node-a")
+        self.assertEqual(paths["remote_ca"], Path("/private/state/web/bundle/ca/remote-admin-QM_TEST.crt"))
+        self.assertEqual(paths["server_ca"], Path("/private/state/web/bundle/ca/application-server-QM_TEST.crt"))
+        self.assertEqual(paths["leaf"], Path("/private/state/web/bundle/issued/mq-node-a.crt"))
+        self.assertEqual(paths["csr"], Path("/private/state/web/csr/mq-node-a.csr"))
+        receive = (ROOT / "tasks/remote-receive.yml").read_text()
+        self.assertIn("bundle/ca/{{ endpoint.value.trust_domain }}.crt", receive)
+        self.assertIn("bundle/issued/{{ endpoint.key }}.crt", receive)
+        self.assertIn("bundle/ca/application-server-{{ endpoint_qm }}.crt", receive)
+
     def test_pki_import_preflight_precedes_all_mq_node_mutations(self):
         import yaml
         playbook = yaml.safe_load((ROOT / "add-qm-web-pki.yml").read_text())

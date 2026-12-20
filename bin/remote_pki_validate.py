@@ -25,6 +25,16 @@ def validate_remote_identity(csr_data, leaf_data, ca, cn, expected_pin, now=None
     return {"certificate_sha256": fingerprint(leaf), "public_key_sha256": spki(leaf)}
 
 
+def remote_bundle_paths(p, directory, node):
+    qm = p["base"]["qm"]["name"]
+    return {
+        "remote_ca": Path(directory) / "ca" / f"remote-admin-{qm}.crt",
+        "server_ca": Path(directory) / "ca" / f"application-server-{qm}.crt",
+        "leaf": Path(directory) / "issued" / f"{node}.crt",
+        "csr": Path(p["state_dir"]) / "csr" / f"{node}.csr",
+    }
+
+
 def validate_public_bundle(p, directory, now=None):
     now = now or datetime.now(timezone.utc)
     directory = Path(directory)
@@ -34,10 +44,11 @@ def validate_public_bundle(p, directory, now=None):
     root = Path(base["state_dir"])
     app = root / "application" / "signed"
     repl = root / "signed"
-    ca = read(public_file(directory / "remote-ca.crt"))
+    ca = read(public_file(remote_bundle_paths(p, directory, next(iter(base["nodes"])))["remote_ca"]))
     server = read(public_file(app / "server-ca.crt"))
     client = read(public_file(app / "client-ca.crt"))
     replication = read(public_file(repl / "replication-ca.crt"))
+    supplied_server_ca = read(public_file(remote_bundle_paths(p, directory, next(iter(base["nodes"])))["server_ca"]))
     keys = set()
     for cert, expected in ((ca, cfg["remote_ca_sha256"]),
                            (server, cfg["server_ca_sha256"]),
@@ -47,6 +58,12 @@ def validate_public_bundle(p, directory, now=None):
         require(fingerprint(cert) == expected, "CA pin mismatch")
         require(spki(cert) not in keys, "CA key reuse")
         keys.add(spki(cert))
+    check_ca(supplied_server_ca, now)
+    require(fingerprint(supplied_server_ca) == cfg["server_ca_sha256"]
+            and fingerprint(supplied_server_ca) == fingerprint(server),
+            "Supplied remote truststore CA differs from the approved application server CA")
+    require(fingerprint(supplied_server_ca) == fingerprint(server),
+            "Supplied remote truststore CA differs from the approved application server CA")
     require(ca.subject == x509.Name([x509.NameAttribute(
         x509.oid.NameOID.COMMON_NAME, cfg["issuer_cn"])]), "Remote CA subject mismatch")
     for node in sorted(base["nodes"]):
@@ -61,8 +78,8 @@ def validate_public_bundle(p, directory, now=None):
     for index, node in enumerate(sorted(base["nodes"]), 1):
         cn = f"mqrweb{index}"
         identity = validate_remote_identity(
-            public_file(directory / (node + ".csr")).read_bytes(),
-            public_file(directory / (node + ".crt")).read_bytes(),
+            public_file(remote_bundle_paths(p, directory, node)["csr"]).read_bytes(),
+            public_file(remote_bundle_paths(p, directory, node)["leaf"]).read_bytes(),
             ca, cn, cfg["node_client_sha256"][node], now)
         require(identity["public_key_sha256"] not in keys, "Remote identity key reuse")
         keys.add(identity["public_key_sha256"])
