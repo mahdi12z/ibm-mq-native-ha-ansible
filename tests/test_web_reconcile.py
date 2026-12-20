@@ -53,7 +53,7 @@ class WebTestHelpers:
             item = autodiscovery.parse_nativeha(raw, "FRA_FDCS")
         return {
             "schema_version": 1, "node": "mq02",
-            "boot_id": "12345678-1234-1234-1234-123456789abc",
+            "boot_id": autodiscovery.boot_id(),
             "observed_at_epoch": observed if observed is not None else int(__import__("time").time()),
             "queue_managers": [item],
         }
@@ -115,6 +115,13 @@ class WebPolicyTests(WebTestHelpers, unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             item = MODULE.healthy_nativeha_for_web(self.snapshot(d, role="Replica"), "FRA_FDCS")
             self.assertEqual(item["role"], "Replica")
+
+    def test_previous_boot_snapshot_is_rejected_even_when_timestamp_is_fresh(self):
+        with tempfile.TemporaryDirectory() as d:
+            snapshot = self.snapshot(d)
+            snapshot["boot_id"] = "00000000-0000-0000-0000-000000000000"
+            with self.assertRaises(ValueError):
+                MODULE.healthy_nativeha_for_web(snapshot, "FRA_FDCS")
 
     def test_stale_snapshot_is_rejected(self):
         with tempfile.TemporaryDirectory() as d:
