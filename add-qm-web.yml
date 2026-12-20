@@ -170,6 +170,23 @@
         - web_registration_probe.rc == 10
     - name: Recheck exact definition, without printing stored credentials
       ansible.builtin.include_tasks: tasks/remote-readback.yml
+    - name: Inspect optional RC7 Native HA autodiscovery service
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, ibm-mq-autodiscovery.service]
+      register: web_autodiscovery_status
+      changed_when: false
+      failed_when: false
+      when: web_phase == 'apply'
+    - name: Provision automatic Web reconciliation after approved Web enrollment
+      ansible.builtin.include_tasks: tasks/remote-auto-reconcile.yml
+      when:
+        - web_phase == 'apply'
+        - web_autodiscovery_status.rc | default(1) == 0
+    - name: Record automatic Web reconciliation availability
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Automatic Web reconciliation is enabled for this QM.' if web_phase == 'apply' and web_autodiscovery_status.rc | default(1) == 0
+             else 'Web registration is verified; automatic reconciliation remains disabled because the RC7 autodiscovery service is not active or this is verify-only.' }}
     - name: Report separate discovery, registration and connectivity states
       ansible.builtin.debug:
         msg:
