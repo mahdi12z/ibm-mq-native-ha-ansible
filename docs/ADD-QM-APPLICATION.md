@@ -67,3 +67,8 @@ bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --application-confi
 The wrapper verifies the completed application checkpoint and actual TLS/OAM/listener state before and after the lab operation. It verifies the reserved application port listens only on the elected Active. This still does not prove message delivery or persistence; run the explicit client tests with a dedicated lab queue.
 
 For serial multi-QM lifecycle orchestration with optional application/monitoring and remote Web registration, see [bulk provisioning](BULK-QUEUE-MANAGERS.md). Remote-admin certificate and security requirements remain distinct; do not use application CA or bypass CHLAUTH to repair Web Console.
+
+
+## Web bridge provisioning for the approved QM
+
+The application activation template also defines the dedicated `FOURVM.WEB.SVRCONN` bridge channel and deny-by-default CHLAUTH mappings for the three pre-created, non-privileged bridge identities (`mqrweb1/2/3`). The `tasks/remote-oam.yml` step grants their approved minimum console authorities on the verified Active. These identities are created once by the base installation on all MQ nodes and reused for each new QM; no per-QM manual OS user or MQ channel creation is required. The per-QM remote-admin client certificates and node-local JKS/trust material remain separate PKI inputs and must be signed/imported before the Web enrollment stage. See [WEB-CONSOLE.md](WEB-CONSOLE.md) and [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md).
