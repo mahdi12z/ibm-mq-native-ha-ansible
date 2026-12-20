@@ -1,0 +1,14 @@
+{
+  "approved": true,
+  "qmgr": "{{ qm.name }}",
+  "node": "{{ inventory_hostname }}",
+  "plan": {{ web_plan | to_json }},
+  "mq_bin": "{{ mq_install_path }}/bin",
+  "remote_dir": "{{ remote_dir }}",
+  "remote_config": "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json",
+  "remote_key": "{{ mqweb_pki_dir }}/remote-key",
+  "verify_helper": "/opt/mq-exporter/add_qm_web_verify.py",
+  "register_helper": "/opt/mq-exporter/register_remote.py",
+  "state_file": "/var/lib/ibm-mq-autodiscovery/state.json",
+  "checkpoint_dir": "/var/lib/ibm-mq-web-reconcile"
+}
