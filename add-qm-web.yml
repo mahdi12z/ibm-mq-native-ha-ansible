@@ -181,7 +181,7 @@
       ansible.builtin.include_tasks: tasks/remote-auto-reconcile.yml
       when:
         - web_phase == 'apply'
-        - web_autodiscovery_status.rc | default(1) == 0
+        - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
     - name: Report automatic Web reconciliation enabled
       ansible.builtin.debug:
         msg: Automatic Web reconciliation is enabled for this QM.
