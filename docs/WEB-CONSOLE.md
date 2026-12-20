@@ -47,7 +47,7 @@ Run this only after the new QM is provisioned, the application bridge and OAM st
 bash bin/add-qm-web-pki.sh prepare "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
 ```
 
-The public CSRs are collected under the immutable Web state directory: csr/<inventory-host>.csr. Send each CSR to the approved PKI team. The issued client certificate must have the exact expected bridge CN (mqrweb1, mqrweb2, or mqrweb3), clientAuth EKU, approved key usage, and a chain to the dedicated remote-admin CA. Do not send private keys.
+The public CSRs are collected under the immutable Web state directory: csr/<inventory-host>.csr. The prepare command requires both add-QM and Web approvals but does not require the future leaf fingerprints; it uses temporary, non-persisted placeholders for planning only. Send each CSR to the approved PKI team. The issued client certificate must have the exact expected bridge CN (mqrweb1, mqrweb2, or mqrweb3), clientAuth EKU, approved key usage, and a chain to the dedicated remote-admin CA. Do not send private keys.
 
 2. Place only the signed public material in the Web state bundle, preserving these exact names:
 
