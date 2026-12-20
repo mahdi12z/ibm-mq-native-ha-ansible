@@ -48,8 +48,8 @@ private plans, deterministic port allocation and a sequential, checkpointed
 workflow. External signing, unknown partial states, new web identities and
 real client/UI validation remain explicit gates. There is no automatic
 adoption of arbitrary runtime-created QMs or replacement of a working registration. The
-opt-in [RC7 Auto Discovery](docs/AUTO-DISCOVERY.md) phase currently provides local read-only
-Native HA observation only; Web Console and exporter reconciliation remain pending.
+opt-in [RC7 Auto Discovery and Web Reconciliation](docs/AUTO-DISCOVERY.md) phase provides local read-only
+Native HA observation and policy-gated automatic Web Console remote registration; dynamic Prometheus exporter enrollment remains pending.
 
 All supported mutation wrappers share a cluster-keyed **controller-local**
 lock, even when private inventory snapshots differ; this is not distributed
