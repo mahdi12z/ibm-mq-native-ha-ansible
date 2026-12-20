@@ -50,7 +50,8 @@ Local environment checks also exercised `systemd-creds encrypt/decrypt` with hos
 - The validator accepts the immutable Web plan passed as JSON by Ansible, so the official wrapper does not need to reconstruct or guess controller paths. The original positional CLI remains supported.
 - Kept `/opt/mqm`, `/var/mqm` and `Installation1` as explicit supported-layout gates in the staged PKI playbook. This is intentional and matches `bin/check_contract.py`, which currently qualifies only the default IBM DEB installation/data layout; removing the playbook checks alone would falsely imply support for arbitrary layouts. Helper commands still receive paths from inventory, but non-default layouts remain unsupported until the repository-wide contract and acceptance helpers are changed together. The fixed `mqrweb1/2/3` identities likewise match the base application bridge/OAM workflow.
 - Added regression coverage for valid CSR/leaf pairing, mismatched key, wrong subject, wrong fingerprint, controller preflight ordering and absence of fixed runtime paths in the PKI playbook.
-- CI evidence for this hardening commit: pending; do not treat the previous 188-test run as validation of these changes. No IBM MQ target was contacted.
+- GitHub Actions run 392 on commit `28c2a870972a09bbdd70006d516288b95e8f459f` passed: source scan and `bin/run validate inventories/example` completed successfully; 191 tests across 23 unittest suites passed. The runner did not contact IBM MQ targets.
+- Review: implementation was self-reviewed against the RC7 PKI acceptance boundary and the complete four-commit diff. No independent reviewer run was available; obtain a second-engineer review before merge.
 
 ## Approved requirement evidence matrix
 
