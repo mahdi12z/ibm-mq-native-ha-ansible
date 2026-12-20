@@ -1,9 +1,0 @@
-[Unit]
-Description=Watch IBM MQ Native HA state for Web Console reconciliation of %i
-
-[Path]
-PathChanged=/var/lib/ibm-mq-autodiscovery/state.json
-Unit=ibm-mq-web-reconcile@%i.service
-
-[Install]
-WantedBy=multi-user.target
