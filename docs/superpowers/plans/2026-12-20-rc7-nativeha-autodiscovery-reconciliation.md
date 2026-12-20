@@ -91,6 +91,7 @@
 - Create: `tests/test_web_reconcile.py`
 - Modify: `add-qm-web.yml`
 - Create: `tasks/remote-auto-reconcile.yml`
+- Create: `tasks/remote-autodiscovery-preflight.yml`
 - Create: `roles/mq_monitoring/templates/mq-web-reconcile-policy.json.j2`
 - Create: `roles/mq_monitoring/templates/ibm-mq-web-reconcile@.service.j2`
 - Create: `roles/mq_monitoring/templates/ibm-mq-web-reconcile@.timer.j2`
