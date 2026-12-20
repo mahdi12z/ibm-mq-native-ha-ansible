@@ -47,7 +47,9 @@ the [developer handover](docs/RC6-HANDOVER.md). The bulk controller uses explici
 private plans, deterministic port allocation and a sequential, checkpointed
 workflow. External signing, unknown partial states, new web identities and
 real client/UI validation remain explicit gates. There is no automatic
-adoption of arbitrary runtime-created QMs or replacement of a working registration.
+adoption of arbitrary runtime-created QMs or replacement of a working registration. The
+opt-in [RC7 Auto Discovery](docs/AUTO-DISCOVERY.md) phase currently provides local read-only
+Native HA observation only; Web Console and exporter reconciliation remain pending.
 
 All supported mutation wrappers share a cluster-keyed **controller-local**
 lock, even when private inventory snapshots differ; this is not distributed
