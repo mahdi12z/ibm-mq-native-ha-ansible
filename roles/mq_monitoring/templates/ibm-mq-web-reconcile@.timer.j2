@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic IBM MQ Web Console remote reconciliation for %i
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+RandomizedDelaySec=30s
+Unit=ibm-mq-web-reconcile@%i.service
+
+[Install]
+WantedBy=timers.target
