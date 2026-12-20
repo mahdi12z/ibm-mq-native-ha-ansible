@@ -202,6 +202,18 @@ def verify_active(p, cfg, node):
                     "Missing bridge authority or unsafe broad grant")
 
 
+def validate_runtime_paths(mq_bin_value, data_root_value, installation):
+    mq_bin = Path(mq_bin_value)
+    data_root = Path(data_root_value)
+    require(mq_bin.is_absolute() and mq_bin.resolve() == mq_bin and mq_bin.is_dir(),
+            "Invalid inventory MQ binary path")
+    require(data_root.is_absolute() and data_root.resolve() == data_root and data_root.is_dir(),
+            "Invalid inventory MQ data root")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation) is not None,
+            "Invalid MQ installation name")
+    return mq_bin, data_root
+
+
 def main():
     global STAGE
     parser = argparse.ArgumentParser()
@@ -213,14 +225,7 @@ def main():
     parser.add_argument("--mq-installation", required=True)
     args = parser.parse_args()
     global MQ
-    mq_bin = Path(args.mq_bin)
-    data_root = Path(args.mq_data_root)
-    require(mq_bin.is_absolute() and mq_bin.resolve() == mq_bin and mq_bin.is_dir(),
-            "Invalid inventory MQ binary path")
-    require(data_root.is_absolute() and data_root.resolve() == data_root and data_root.is_dir(),
-            "Invalid inventory MQ data root")
-    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", args.mq_installation) is not None,
-            "Invalid MQ installation name")
+    mq_bin, data_root = validate_runtime_paths(args.mq_bin, args.mq_data_root, args.mq_installation)
     MQ = mq_bin
     p = json.loads(args.plan)
     node = args.node
