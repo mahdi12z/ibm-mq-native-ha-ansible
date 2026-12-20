@@ -136,12 +136,6 @@
   ansible.builtin.command:
     argv: [systemd-analyze, verify, ibm-mq-autodiscovery.service]
   changed_when: false
-- name: Enable read-only Native HA autodiscovery when explicitly requested
-  ansible.builtin.systemd_service:
-    name: ibm-mq-autodiscovery.service
-    enabled: true
-    state: started
-  when: monitoring_autodiscovery_enabled | bool
 - name: Validate concrete unit instances
   ansible.builtin.command:
     argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer", ibm-mq-discovery.service]
@@ -151,72 +145,9 @@
   ansible.builtin.command:
     argv: [systemd-analyze, verify, ibm-mq-discovery.service]
   changed_when: false
-- name: Install read-only Native HA autodiscovery agent
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/monitoring/autodiscovery.py"
-    dest: /opt/mq-exporter/autodiscovery.py
-    owner: root
-    group: root
-    mode: '0755'
-  register: mon_autodiscovery_script
-- name: Render local autodiscovery configuration
-  ansible.builtin.template:
-    src: mq-autodiscovery.json.j2
-    dest: /etc/mq-exporter/autodiscovery.json
-    owner: root
-    group: mqm
-    mode: '0640'
-    backup: true
-  register: mon_autodiscovery_config
-- name: Render per-node discovery configuration
-  ansible.builtin.template:
-    src: mq-discovery.json.j2
-    dest: /etc/mq-exporter/discovery.json
-    owner: root
-    group: mqm
-    mode: '0640'
-    backup: true
-  register: mon_discovery_config
-- name: Render exporter config for every QM
-  ansible.builtin.template:
-    src: mq_prometheus.yaml.j2
-    dest: "/etc/mq-exporter/{{ item.name }}.yaml"
-    owner: root
-    group: "{{ monitoring_group }}"
-    mode: '0640'
-    backup: true
-  loop: "{{ mon_plan.qms }}"
-  register: mon_yaml
-- name: Install systemd templates
-  ansible.builtin.template:
-    src: "{{ item }}.j2"
-    dest: "/etc/systemd/system/{{ item }}"
-    owner: root
-    group: root
-    mode: '0644'
-    backup: true
-  loop: [ibm-mq-prometheus@.service, ibm-mq-monitoring@.service, ibm-mq-monitoring@.timer, ibm-mq-discovery.service, ibm-mq-autodiscovery.service]
-  register: mon_units
-- name: Reload service manager only when units changed
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when: mon_units.changed
-- name: Validate autodiscovery service unit
-  ansible.builtin.command:
-    argv: [systemd-analyze, verify, ibm-mq-autodiscovery.service]
-  changed_when: false
 - name: Enable read-only Native HA autodiscovery when explicitly requested
   ansible.builtin.systemd_service:
     name: ibm-mq-autodiscovery.service
     enabled: true
     state: started
   when: monitoring_autodiscovery_enabled | bool
-- name: Validate concrete unit instances
-  ansible.builtin.command:
-    argv: [systemd-analyze, verify, "ibm-mq-prometheus@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.service", "ibm-mq-monitoring@{{ item.name }}.timer", ibm-mq-discovery.service]
-  loop: "{{ mon_plan.qms }}"
-  changed_when: false
-- name: Validate discovery unit
-  ansible.builtin.command:
-    argv: [systemd-analyze, verify, ibm-mq-discovery.service]
-  changed_when: false
