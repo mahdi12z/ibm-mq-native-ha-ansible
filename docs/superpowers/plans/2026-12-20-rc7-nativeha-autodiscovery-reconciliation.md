@@ -102,7 +102,7 @@
 - [x] **Step 1: Write tests** for exact existing entry (no-op), missing entry with complete approved prerequisites (add), missing prerequisites (pending), conflicting same-name/uniqueName (refuse), malformed CCDT/store paths, and command failure after submission.
 - [x] **Step 2: Run** focused tests.
 - [x] **Step 3: Implement** additive-only reconciliation using supported `dspmqweb remote` readback and `setmqweb remote add`; never delete or update an existing entry automatically.
-- [x] **Step 4: Ensure** all three mqweb nodes reconcile independently and only against their local approved material; verify exact readback after each action and persist checkpoint before/after command.
+- [x] **Step 4: Ensure** all three mqweb nodes reconcile independently and only against their local approved material; verify exact readback after each action and persist a success checkpoint; an interrupted add is safely replayed through exact remote-definition readback.
 - [x] **Step 5: Run** tests and commit.
 
 ### Task 5: Monitoring enrollment without privilege drift
