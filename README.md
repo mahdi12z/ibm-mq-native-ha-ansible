@@ -38,6 +38,10 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 
 Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/add-qm.sh {plan|prepare|activate} INVENTORY_DIR PRIVATE_REQUEST.yml` for a new isolated TLS-protected Native HA group on already installed MQ nodes. This is not a clean deployment. Run the independent isolated acceptance, optional `bin/add-qm-enroll.sh` monitoring enrollment and [application provisioning](docs/ADD-QM-APPLICATION.md) stages under separate approval. Application provisioning includes DNS CCDT and mTLS with external CA signing. The core add-QM stage stays isolated. Runtime and commercial production qualification remain mandatory.
 
+## RC7 approved scope
+
+The approved RC7 requirements and explicit exclusions are recorded in [RC7-SCOPE](docs/RC7-SCOPE.md). Do not expand the release into independent lifecycle, capacity, audit, distributed-lock, DR or backup subsystems.
+
 ## RC6 multi-QM operations
 
 For an installed three-node cluster, do not rerun the fresh installer. Use
