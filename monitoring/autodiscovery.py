@@ -326,6 +326,24 @@ def validate_state(state: Any) -> dict[str, Any]:
             raise ValueError("invalid Native HA group LSN")
         if item.get("group_name") is not None and not isinstance(item.get("group_name"), str):
             raise ValueError("invalid Native HA group name")
+    transitions = state.get("transitions", [])
+    if not isinstance(transitions, list) or len(transitions) > 10000:
+        raise ValueError("invalid discovery transition list")
+    allowed_events = {
+        "initial_observation", "node_rebooted", "previous_observation_stale",
+        "observation_unknown", "not_nativeha", "discovered_pending_approval",
+        "pending_approval", "approved_qm_discovered", "classification_changed",
+        "role_changed", "health_changed", "unchanged", "not_seen_in_current_enumeration",
+    }
+    allowed_policy = {"not_applicable", "block_mutations", "pending_approval",
+                      "web_prerequisites_required"}
+    for event in transitions:
+        if not isinstance(event, dict) or event.get("event") not in allowed_events:
+            raise ValueError("invalid discovery transition event")
+        if event.get("policy") not in allowed_policy:
+            raise ValueError("invalid discovery transition policy")
+        if event.get("qmgr") is not None:
+            valid_qm_name(event["qmgr"])
     return state
 
 
@@ -385,11 +403,103 @@ def atomic_write_state(path: str | Path, state: dict[str, Any]) -> None:
         raise
 
 
+def reconcile_observation(
+    previous: dict[str, Any] | None,
+    current: dict[str, Any],
+    approved_qms: list[str] | None = None,
+    stale_after_seconds: int = 900,
+) -> list[dict[str, Any]]:
+    """Describe safe state transitions only; never execute MQ or mqweb mutations."""
+    current = validate_state(current)
+    if type(stale_after_seconds) is not int or stale_after_seconds < 60:
+        raise ValueError("invalid previous-state freshness limit")
+    approved = set(approved_qms or [])
+    for name in approved:
+        valid_qm_name(name)
+    now = current["observed_at_epoch"]
+    current_by_name = {item["qmgr"]: item for item in current["queue_managers"]}
+    if previous is None:
+        old_by_name: dict[str, dict[str, Any]] = {}
+        events: list[dict[str, Any]] = []
+        boot_changed = False
+        previous_stale = False
+    else:
+        previous = validate_state(previous)
+        if previous["node"] != current["node"]:
+            raise ValueError("cannot reconcile observations from different nodes")
+        old_by_name = {item["qmgr"]: item for item in previous["queue_managers"]}
+        boot_changed = previous["boot_id"] != current["boot_id"]
+        previous_stale = not 0 <= now - previous["observed_at_epoch"] <= stale_after_seconds
+        events = []
+
+    if previous is None:
+        events.append({"qmgr": None, "event": "initial_observation",
+                       "policy": "not_applicable"})
+    else:
+        if boot_changed:
+            events.append({"qmgr": None, "event": "node_rebooted",
+                           "policy": "block_mutations"})
+        if previous_stale:
+            events.append({"qmgr": None, "event": "previous_observation_stale",
+                           "policy": "block_mutations"})
+
+    for name, item in current_by_name.items():
+        old = old_by_name.get(name)
+        role = item.get("role")
+        if item["classification"] == "unknown":
+            event = "observation_unknown"
+            policy = "block_mutations"
+        elif item["classification"] == "not_nativeha":
+            event = "not_nativeha"
+            policy = "not_applicable"
+        elif name not in approved:
+            event = "discovered_pending_approval" if old is None else "pending_approval"
+            policy = "pending_approval"
+        elif old is None:
+            event = "approved_qm_discovered"
+            policy = "web_prerequisites_required"
+        elif old.get("classification") != item.get("classification"):
+            event = "classification_changed"
+            policy = "block_mutations"
+        elif old.get("role") != role:
+            event = "role_changed"
+            policy = "web_prerequisites_required"
+        elif old.get("healthy_local_active") != item.get("healthy_local_active"):
+            event = "health_changed"
+            policy = "block_mutations" if not item.get("healthy_local_active") else "web_prerequisites_required"
+        else:
+            event = "unchanged"
+            policy = "web_prerequisites_required"
+        events.append({
+            "qmgr": name,
+            "event": event,
+            "previous_role": old.get("role") if old else None,
+            "current_role": role,
+            "policy": policy,
+        })
+
+    for name, old in old_by_name.items():
+        if name not in current_by_name:
+            events.append({
+                "qmgr": name,
+                "event": "not_seen_in_current_enumeration",
+                "previous_role": old.get("role"),
+                "current_role": None,
+                "policy": "block_mutations",
+            })
+    return events
+
+
 def poll_once(config: dict[str, Any]) -> dict[str, Any]:
     mq_bin, state_file = config.get("mq_bin"), config.get("state_file")
     if not isinstance(mq_bin, str) or not isinstance(state_file, str) or not Path(state_file).is_absolute():
         raise ValueError("mq_bin and absolute state_file are required")
+    previous = load_state(state_file)
     state = discover(mq_bin)
+    approved = config.get("approved_qms", [])
+    if not isinstance(approved, list) or len(set(approved)) != len(approved):
+        raise ValueError("approved_qms must be a unique list")
+    state["transitions"] = reconcile_observation(previous, state, approved)
     atomic_write_state(state_file, state)
     return state
 
@@ -409,6 +519,13 @@ def load_config(path: str) -> dict[str, Any]:
         raise ValueError("poll interval outside safe bounds")
     if not isinstance(data.get("mq_bin"), str) or not isinstance(data.get("state_file"), str):
         raise ValueError("mq_bin and state_file are required")
+    approved = data.get("approved_qms", [])
+    if not isinstance(approved, list) or any(not isinstance(x, str) for x in approved):
+        raise ValueError("approved_qms must be a list of QM names")
+    if len(set(approved)) != len(approved):
+        raise ValueError("approved_qms contains duplicates")
+    for name in approved:
+        valid_qm_name(name)
     return data
 
 
