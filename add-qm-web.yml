@@ -187,12 +187,12 @@
         msg: Automatic Web reconciliation is enabled for this QM.
       when:
         - web_phase == 'apply'
-        - web_autodiscovery_status.rc | default(1) == 0
+        - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
     - name: Report automatic Web reconciliation disabled
       ansible.builtin.debug:
         msg: Web registration is verified; automatic reconciliation remains disabled because the RC7 autodiscovery service is not active or this is verify-only.
       when:
-        - web_phase == 'verify' or web_autodiscovery_status.rc | default(1) != 0
+        - web_phase == 'verify' or (groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length != groups['mq_nodes'] | length)
     - name: Report separate discovery, registration and connectivity states
       ansible.builtin.debug:
         msg:
