@@ -124,6 +124,23 @@
       when:
         - web_pki_phase == 'prepare'
         - remote_client_jks.stat.isreg | default(false)
+    - name: Inspect client JKS before certificate import
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/runmqktool", -list, -v, -keystore, "{{ remote_dir }}/client.jks", -storetype, JKS, -storepass:env, FOURVM_JKS]
+      become_user: mqm
+      environment:
+        FOURVM_JKS: "{{ remote_jks_password }}"
+      register: remote_client_before_import
+      changed_when: false
+      no_log: true
+      when: web_pki_phase == 'import'
+    - name: Require a prepared private-key entry and no partial CA import
+      ansible.builtin.assert:
+        that:
+          - "'remote-console' in remote_client_before_import.stdout"
+          - "'site-ca' not in remote_client_before_import.stdout"
+      no_log: true
+      when: web_pki_phase == 'import'
     - name: Require the signed remote-admin CA, node leaf and application server CA on controller
       ansible.builtin.stat:
         path: "{{ item }}"
