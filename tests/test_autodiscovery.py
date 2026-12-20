@@ -112,6 +112,62 @@ class DiscoveryExecutionTests(unittest.TestCase):
                 MODULE.discover("/opt/mqm/bin")
 
 
+class ReconciliationStateTests(unittest.TestCase):
+    def observation(self, qm="FRA_FDCS", role="Active", observed=1700000000,
+                    boot="12345678-1234-1234-1234-123456789abc"):
+        raw = ACTIVE.replace("FRA_FDCS", qm)
+        if role == "Replica":
+            raw = raw.replace("ROLE(Active) INSTANCE(fra02)", "ROLE(Replica) INSTANCE(fra01)")
+            raw = raw.replace(" INSTANCE(fra02) ROLE(Active)", " INSTANCE(fra01) ROLE(Replica)")
+            raw = raw.replace(" INSTANCE(fra01) ROLE(Replica) REPLADDR(mq01.example.net)",
+                              " INSTANCE(fra02) ROLE(Active) REPLADDR(mq02.example.net)", 1)
+        item = MODULE.parse_nativeha(raw, qm)
+        return {"schema_version": 1, "node": "mq02", "boot_id": boot,
+                "observed_at_epoch": observed, "queue_managers": [item]}
+
+    def test_new_qm_is_pending_approval_by_default(self):
+        current = self.observation()
+        events = MODULE.reconcile_observation(None, current)
+        qmgr_event = next(x for x in events if x["qmgr"] == "FRA_FDCS")
+        self.assertEqual(qmgr_event["event"], "discovered_pending_approval")
+        self.assertEqual(qmgr_event["policy"], "pending_approval")
+
+    def test_approved_qm_still_requires_web_prerequisites(self):
+        current = self.observation()
+        events = MODULE.reconcile_observation(None, current, ["FRA_FDCS"])
+        qmgr_event = next(x for x in events if x["qmgr"] == "FRA_FDCS")
+        self.assertEqual(qmgr_event["event"], "approved_qm_discovered")
+        self.assertEqual(qmgr_event["policy"], "web_prerequisites_required")
+
+    def test_role_change_is_reported_without_mutation(self):
+        previous = self.observation(role="Active")
+        current = self.observation(role="Replica", observed=1700000030)
+        events = MODULE.reconcile_observation(previous, current, ["FRA_FDCS"])
+        qmgr_event = next(x for x in events if x["qmgr"] == "FRA_FDCS")
+        self.assertEqual(qmgr_event["event"], "role_changed")
+        self.assertEqual((qmgr_event["previous_role"], qmgr_event["current_role"]),
+                         ("Active", "Replica"))
+
+    def test_reboot_stale_state_and_removed_qm_block_mutations(self):
+        previous = self.observation(observed=1700000000)
+        current = self.observation(qm="QM02", observed=1700004000,
+                                   boot="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        events = MODULE.reconcile_observation(previous, current, ["QM02"])
+        event_names = {x["event"] for x in events}
+        self.assertIn("node_rebooted", event_names)
+        self.assertIn("previous_observation_stale", event_names)
+        self.assertIn("not_seen_in_current_enumeration", event_names)
+        self.assertTrue(all(x["policy"] in {"block_mutations", "web_prerequisites_required",
+                                            "pending_approval"} for x in events))
+
+    def test_different_node_observations_cannot_be_merged_locally(self):
+        previous = self.observation()
+        current = self.observation()
+        current["node"] = "mq03"
+        with self.assertRaises(ValueError):
+            MODULE.reconcile_observation(previous, current)
+
+
 class StateStoreTests(unittest.TestCase):
     def sample(self):
         return {
