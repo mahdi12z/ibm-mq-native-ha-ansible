@@ -106,6 +106,8 @@ def read_credential(path: str | Path) -> bytes:
 def healthy_nativeha_for_web(snapshot: dict[str, Any], qmgr: str) -> dict[str, Any]:
     autodiscovery.validate_state(snapshot)
     now = time.time()
+    if snapshot["boot_id"] != autodiscovery.boot_id():
+        raise ValueError("Native HA discovery snapshot belongs to a previous boot")
     if now - snapshot["observed_at_epoch"] > 90 or snapshot["observed_at_epoch"] > now + 5:
         raise ValueError("Native HA discovery snapshot is stale")
     matches = [item for item in snapshot["queue_managers"] if item["qmgr"] == qmgr]
