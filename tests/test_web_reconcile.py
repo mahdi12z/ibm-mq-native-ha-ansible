@@ -183,6 +183,7 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.read_credential(link)
             link.unlink()
+            real.chmod(0o600)
             real.write_bytes(b"not-a-secret")
             with self.assertRaises(ValueError):
                 MODULE.read_credential(real)
