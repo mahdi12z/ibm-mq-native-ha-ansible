@@ -115,7 +115,7 @@
     backup: true
   loop:
     - {src: ibm-mq-web-reconcile@.service.j2, dest: /etc/systemd/system/ibm-mq-web-reconcile@.service}
-    - {src: ibm-mq-web-reconcile@.path.j2, dest: /etc/systemd/system/ibm-mq-web-reconcile@.path}
+    - {src: ibm-mq-web-reconcile@.timer.j2, dest: /etc/systemd/system/ibm-mq-web-reconcile@.timer}
   register: web_reconcile_units
 
 - name: Reload systemd after installing Web reconciliation units
@@ -129,12 +129,12 @@
       - systemd-analyze
       - verify
       - "ibm-mq-web-reconcile@{{ qm.name }}.service"
-      - "ibm-mq-web-reconcile@{{ qm.name }}.path"
+      - "ibm-mq-web-reconcile@{{ qm.name }}.timer"
   changed_when: false
 
-- name: Enable the per-QM state watcher
+- name: Enable the five-minute per-QM Web reconciliation timer
   ansible.builtin.systemd_service:
-    name: "ibm-mq-web-reconcile@{{ qm.name }}.path"
+    name: "ibm-mq-web-reconcile@{{ qm.name }}.timer"
     enabled: true
     state: started
 
