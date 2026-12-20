@@ -242,3 +242,8 @@ Only in the approved isolated new-QM maintenance window, use the vendor TLS relo
 procedure for that QM and recheck all three Native HA views. Then run the automatic
 registration workflow and perform authenticated Console acceptance above. No automatic
 grant, TLS refresh, or bridge provisioning is performed by `bin/add-qm-web.sh`.
+
+
+## RC7 automatic reconciliation
+
+After an approved `add-qm-web` apply completes preflight and remote-registration readback, the workflow can install a node-scoped policy and a host-bound systemd credential when RC7 autodiscovery is active on all three nodes. A per-QM timer rechecks Native HA health and the exact remote definition every five minutes. It adds only a missing registration; it never overwrites or deletes an existing definition. See [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md) for credential handling, prerequisites, verification and rollback.
