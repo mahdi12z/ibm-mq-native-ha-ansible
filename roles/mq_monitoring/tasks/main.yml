@@ -74,6 +74,14 @@
     group: root
     mode: '0755'
   register: mon_discovery_script
+- name: Validate opt-in autodiscovery settings
+  ansible.builtin.assert:
+    that:
+      - monitoring_autodiscovery_poll_interval is integer
+      - monitoring_autodiscovery_poll_interval >= 10
+      - monitoring_autodiscovery_poll_interval <= 300
+    fail_msg: Autodiscovery poll interval must be an integer from 10 through 300 seconds.
+  when: monitoring_autodiscovery_enabled | bool
 - name: Install read-only Native HA autodiscovery agent
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/monitoring/autodiscovery.py"
