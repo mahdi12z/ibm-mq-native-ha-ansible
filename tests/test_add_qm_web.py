@@ -127,5 +127,31 @@ class WebProperties(unittest.TestCase):
                 verify_channel(bad, channel)
 
 
+
+class InventoryRuntimePaths(unittest.TestCase):
+    def test_runtime_paths_are_inventory_driven(self):
+        from add_qm_web_verify import validate_runtime_paths
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mq_bin = root / "mq-custom" / "bin"
+            data_root = root / "mq-data"
+            mq_bin.mkdir(parents=True)
+            data_root.mkdir()
+            actual_bin, actual_data = validate_runtime_paths(str(mq_bin), str(data_root), "Install_A-2")
+            self.assertEqual(actual_bin, mq_bin)
+            self.assertEqual(actual_data, data_root)
+
+    def test_runtime_paths_reject_relative_or_traversal_values(self):
+        from add_qm_web_verify import validate_runtime_paths
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            data_root = root / "mq-data"
+            data_root.mkdir()
+            with self.assertRaises(ValueError):
+                validate_runtime_paths("opt/mqm/bin", str(data_root), "Installation1")
+            with self.assertRaises(ValueError):
+                validate_runtime_paths(str(root), str(data_root), "../escape")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
