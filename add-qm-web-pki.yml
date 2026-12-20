@@ -13,6 +13,15 @@
           - web_pki_phase in ['prepare', 'import']
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
+    - name: Create private PKI state and CSR directories on controller
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0700'
+      loop:
+        - "{{ web_plan.state_dir }}"
+        - "{{ web_plan.state_dir }}/csr"
+      when: web_pki_phase == 'prepare'
     - name: Decrypt original Vault without logging fields
       ansible.builtin.include_vars:
         file: "{{ web_plan.config.vault_file }}"
