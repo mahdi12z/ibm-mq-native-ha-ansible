@@ -26,3 +26,4 @@ monitoring_discovery_proxy_exporters: false
 # RC7 local read-only inventory discovery; enable explicitly after lab validation.
 monitoring_autodiscovery_enabled: false
 monitoring_autodiscovery_poll_interval: 30
+monitoring_autodiscovery_approved_qms: []
