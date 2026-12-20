@@ -62,8 +62,6 @@ def validate_public_bundle(p, directory, now=None):
     require(fingerprint(supplied_server_ca) == cfg["server_ca_sha256"]
             and fingerprint(supplied_server_ca) == fingerprint(server),
             "Supplied remote truststore CA differs from the approved application server CA")
-    require(fingerprint(supplied_server_ca) == fingerprint(server),
-            "Supplied remote truststore CA differs from the approved application server CA")
     require(ca.subject == x509.Name([x509.NameAttribute(
         x509.oid.NameOID.COMMON_NAME, cfg["issuer_cn"])]), "Remote CA subject mismatch")
     for node in sorted(base["nodes"]):
