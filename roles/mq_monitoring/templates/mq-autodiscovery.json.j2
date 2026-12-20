@@ -3,5 +3,5 @@
   "node_identity": "{{ inventory_hostname }}",
   "state_file": "/var/lib/ibm-mq-autodiscovery/state.json",
   "poll_interval_seconds": {{ monitoring_autodiscovery_poll_interval | int }},
-  "approved_qms": {{ monitoring_autodiscovery_approved_qms | to_json }}
+  "web_policy_dir": "/etc/mq-exporter/web-policy"
 }
