@@ -44,3 +44,8 @@ capacity and monitoring fixtures, not live IBM MQ. Registration readback
 is distinct from authenticated MQ session and browser authorization evidence.
 Controller operations cannot be considered distributed-lock protected.
 No backup/DR or automatic certificate rotation is qualified.
+
+
+## RC7 validation status
+
+RC7 automated validation and outstanding production gates are recorded in [RC7-VALIDATION.md](RC7-VALIDATION.md). CI covers repository tests, source scanning, Ansible syntax and the new systemd Web reconciler service/timer unit syntax. These checks do not replace live IBM MQ 10.0.0.5, mTLS, three-node failover, Web Console authentication or 27+ QM workload testing.
