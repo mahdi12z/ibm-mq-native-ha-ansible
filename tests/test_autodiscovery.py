@@ -52,8 +52,8 @@ class DiscoveryParserTests(unittest.TestCase):
     def test_reject_incomplete_or_conflicting_nativeha_views(self):
         cases = [
             ACTIVE.replace("INSTANCE(fra03) ROLE(Replica)", "INSTANCE(fra02) ROLE(Replica)"),
-            ACTIVE.replace("HASTATUS(Normal)", "HASTATUS(Unknown)", 1),
-            ACTIVE.replace("ROLE(Replica)", "ROLE(Unknown)", 1),
+            ACTIVE.replace("HASTATUS(Normal)", "HASTATUS(Bogus)", 1),
+            ACTIVE.replace("ROLE(Replica)", "ROLE(Bogus)", 1),
             ACTIVE.replace("BACKLOG(0)", "BACKLOG(-1)", 1),
         ]
         for raw in cases:
@@ -65,6 +65,18 @@ class DiscoveryParserTests(unittest.TestCase):
         self.assertEqual(state["quorum_members"], 1)
         self.assertFalse(state["healthy_local_active"])
 
+    def test_documented_not_configured_role_is_classified_explicitly(self):
+        raw = "QMNAME(LOCALQM) ROLE(Not configured) INSTANCE() INSYNC() QUORUM() GRPLSN() GRPNAME() GRPROLE(Not configured)"
+        state = MODULE.parse_nativeha(raw, "LOCALQM")
+        self.assertEqual(state["classification"], "not_nativeha")
+        self.assertEqual(state["state"], "not_nativeha")
+
+    def test_documented_transitional_health_and_case_insensitive_sync(self):
+        raw = ACTIVE.replace("INSYNC(yes)", "INSYNC(Yes)").replace("HASTATUS(Normal)", "HASTATUS(Synchronizing)", 1)
+        state = MODULE.parse_nativeha(raw, "FRA_FDCS")
+        self.assertEqual(state["ha_status"], "Synchronizing")
+        self.assertFalse(state["healthy_local_active"])
+
     def test_group_lsn_is_optional_observation(self):
         state = MODULE.parse_nativeha(ACTIVE.replace("GRPLSN(<0:0:20:10578>)", ""), "FRA_FDCS")
         self.assertIsNone(state["group_lsn"])
@@ -72,26 +84,25 @@ class DiscoveryParserTests(unittest.TestCase):
     def test_reject_wrong_qm_and_unknown_role(self):
         with self.assertRaises(ValueError):
             MODULE.parse_nativeha(ACTIVE, "OTHER")
-        with self.assertRaises(ValueError):
-            MODULE.parse_nativeha(ACTIVE.replace("ROLE(Active)", "ROLE(Unknown)", 1), "FRA_FDCS")
+        unknown = "QMNAME(FRA_FDCS) ROLE(Unknown) INSTANCE(fra03) INSYNC(no) QUORUM(0/3) GRPLSN() GRPNAME() GRPROLE(Live)"
+        state = MODULE.parse_nativeha(unknown, "FRA_FDCS")
+        self.assertEqual(state["role"], "Unknown")
+        self.assertFalse(state["healthy_local_active"])
 
 
 
 class DiscoveryExecutionTests(unittest.TestCase):
-    def test_discovers_each_local_qm_and_keeps_non_nativeha_unknown(self):
-        listing = subprocess.CompletedProcess([], 0, "QMNAME(QM01) STATUS(Running)\nQMNAME(QM02) STATUS(Running)\n", "")
-        nativeha = subprocess.CompletedProcess([], 0, ACTIVE.replace("FRA_FDCS", "QM01"), "")
-        not_nativeha = subprocess.CompletedProcess([], 36, "", "diagnostic text must not be persisted")
-        with patch.object(MODULE.Path, "is_file", return_value=True), \
-             patch.object(MODULE, "run_command", side_effect=[listing, nativeha, not_nativeha]), \
-             patch.object(MODULE, "boot_id", return_value="12345678-1234-1234-1234-123456789abc"), \
-             patch.object(MODULE.socket, "gethostname", return_value="mq02"), \
-             patch.object(MODULE.time, "time", return_value=1700000000):
+    def test_discovers_each_local_qm_and_classifies_non_nativeha(self):
+        listing = subprocess.CompletedProcess([], 5, "QMNAME(QM01) STATUS(Running)\nQMNAME(QM02) STATUS(Running)\n", "")
+        nativeha = subprocess.CompletedProcess([], 5, ACTIVE.replace("FRA_FDCS", "QM01"), "")
+        not_nativeha = subprocess.CompletedProcess([], 5,
+            "QMNAME(QM02) ROLE(Not configured) INSTANCE() INSYNC() QUORUM() GRPLSN() GRPNAME() GRPROLE(Not configured)", "")
+        with patch.object(MODULE.Path, "is_file", return_value=True), patch.object(MODULE, "run_command", side_effect=[listing, nativeha, not_nativeha]), patch.object(MODULE, "boot_id", return_value="12345678-1234-1234-1234-123456789abc"), patch.object(MODULE.socket, "gethostname", return_value="mq02"), patch.object(MODULE.time, "time", return_value=1700000000):
             state = MODULE.discover("/opt/mqm/bin")
         self.assertEqual([x["qmgr"] for x in state["queue_managers"]], ["QM01", "QM02"])
         self.assertEqual(state["queue_managers"][0]["role"], "Active")
-        self.assertEqual(state["queue_managers"][1]["state"], "unknown")
-        self.assertNotIn("diagnostic text", json.dumps(state))
+        self.assertEqual(state["queue_managers"][1]["classification"], "not_nativeha")
+        self.assertEqual(state["queue_managers"][1]["state"], "not_nativeha")
 
     def test_enumeration_failure_aborts_without_partial_state(self):
         failed = subprocess.CompletedProcess([], 1, "", "sensitive raw output")
