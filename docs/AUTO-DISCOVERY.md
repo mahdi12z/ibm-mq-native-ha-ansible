@@ -41,8 +41,6 @@ Do not use the example inventory or run this against production without the sepa
 ```bash
 sudo systemctl status ibm-mq-autodiscovery.service --no-pager
 sudo journalctl -u ibm-mq-autodiscovery.service -n 50 --no-pager
-sudo -u mqm python3 /opt/mq-exporter/autodiscovery.py \
-  --config /etc/mq-exporter/autodiscovery.json --once
 sudo -u mqm python3 -c 'import json; p="/var/lib/ibm-mq-autodiscovery/state.json"; d=json.load(open(p)); print(json.dumps({"node":d["node"],"observed_at_epoch":d["observed_at_epoch"],"queue_managers":[{"qmgr":q["qmgr"],"classification":q["classification"],"state":q["state"],"role":q.get("role")} for q in d["queue_managers"]]},indent=2))'
 ```
 
