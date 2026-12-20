@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
-QM_RE = re.compile(r"[A-Z][A-Z0-9_]{0,47}\\Z")
-FIELD_RE = re.compile(r"([A-Z][A-Z0-9_]*)\\(([^()]*)\\)")
+QM_RE = re.compile(r"[A-Z][A-Z0-9_]{0,47}\Z")
+FIELD_RE = re.compile(r"([A-Z][A-Z0-9_]*)\(([^()]*)\)")
 MAX_STATE_BYTES = 2 * 1024 * 1024
 MIN_POLL_SECONDS = 10
 MAX_POLL_SECONDS = 300
@@ -89,7 +89,7 @@ def parse_nativeha(output: str, qm: str) -> dict[str, Any]:
     if local[0].get("INSYNC") != header["INSYNC"]:
         raise ValueError("local synchronization state is inconsistent")
     backlog = local[0].get("BACKLOG")
-    if backlog is None or not re.fullmatch(r"\\d+", backlog):
+    if backlog is None or not re.fullmatch(r"\d+", backlog):
         raise ValueError("invalid local replication backlog")
     if local[0].get("HASTATUS") not in {"Normal", "Warning", "Error"}:
         raise ValueError("unknown local Native HA health state")
@@ -217,7 +217,7 @@ def atomic_write_state(path: str | Path, state: dict[str, Any]) -> None:
     parent = target.parent
     if parent.is_symlink() or not parent.is_dir():
         raise ValueError("discovery state directory must exist and must not be a symlink")
-    encoded = (json.dumps(state, sort_keys=True, separators=(",", ":")) + "\\n").encode("utf-8")
+    encoded = (json.dumps(state, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     if len(encoded) > MAX_STATE_BYTES:
         raise ValueError("discovery state exceeds size limit")
     fd, temp_name = tempfile.mkstemp(prefix=".autodiscovery-", dir=str(parent))
