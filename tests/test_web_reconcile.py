@@ -143,14 +143,14 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             policy = self.policy(d)
             self.write_snapshot(d, self.snapshot(d))
-            missing = subprocess.CompletedProcess([], 10, b"REMOTE DEFINITION ABSENT", b"")
             preflight = subprocess.CompletedProcess([], 0, b"WEB PREFLIGHT VERIFIED", b"")
+            missing = subprocess.CompletedProcess([], 10, b"REMOTE DEFINITION ABSENT", b"")
             added = subprocess.CompletedProcess([], 0, b"REMOTE REGISTRATION READBACK: PASS", b"")
             with patch.object(MODULE, "read_credential", return_value=b"a" * 64), \
-                 patch.object(MODULE, "helper", side_effect=[missing, preflight, added]) as run:
+                 patch.object(MODULE, "helper", side_effect=[preflight, missing, added]) as run:
                 self.assertEqual(MODULE.reconcile(policy, "/credential"), "registered")
                 self.assertEqual(run.call_count, 3)
-                self.assertIn("--active", run.call_args_list[1].args[0])
+                self.assertIn("--active", run.call_args_list[0].args[0])
 
     def test_conflicting_existing_definition_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as d:
