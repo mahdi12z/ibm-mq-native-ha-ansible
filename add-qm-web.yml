@@ -170,10 +170,18 @@
       changed_when: false
       failed_when: false
       when: web_phase == 'apply'
+    - name: Inspect RC7 autodiscovery enablement on every MQ node before Web apply
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, --quiet, ibm-mq-autodiscovery.service]
+      register: web_autodiscovery_enabled_status
+      changed_when: false
+      failed_when: false
+      when: web_phase == 'apply'
     - name: Require autodiscovery active on all three nodes before any Web registration mutation
       ansible.builtin.assert:
         that:
           - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
+          - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_enabled_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
         fail_msg: Enable and verify monitoring_autodiscovery_enabled on all three MQ nodes before Web apply.
       when: web_phase == 'apply'
       run_once: true
