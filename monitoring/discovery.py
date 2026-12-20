@@ -4,6 +4,8 @@ import argparse
 import ipaddress
 import http.client
 import json
+import os
+import stat
 import re
 import subprocess
 import time
@@ -16,9 +18,11 @@ FIELD = re.compile(r"([A-Z]+)\(([^)]*)\)")
 
 def parse_nativeha(output, qm):
     lines = output.splitlines()
-    header = next((line.strip() for line in lines if line.strip().startswith("QMNAME(")), "")
-    fields = dict(FIELD.findall(header))
-    if fields.get("QMNAME") != qm or fields.get("ROLE") not in {"Active", "Replica"}:
+    headers = [line.strip() for line in lines if line.strip().startswith("QMNAME(")]
+    if len(headers) != 1:
+        raise ValueError("ambiguous QM state")
+    fields = dict(FIELD.findall(headers[0]))
+    if fields.get("QMNAME") != qm or not fields.get("INSTANCE") or fields.get("ROLE") not in {"Active", "Replica"}:
         raise ValueError("unrecognized queue manager state")
     quorum = re.fullmatch(r"(\d+)/(\d+)", fields.get("QUORUM", ""))
     if not quorum:
@@ -98,9 +102,59 @@ def load_config(path):
     address = data.get("advertise_address")
     if not isinstance(address, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", address):
         raise ValueError("invalid advertise_address")
+    if "collector_textdir" in data:
+        directory = data["collector_textdir"]
+        age = data.get("collector_max_age_seconds", 60)
+        if not isinstance(directory, str) or not Path(directory).is_absolute():
+            raise ValueError("invalid collector directory")
+        if type(age) is not int or not 15 <= age <= 120:
+            raise ValueError("invalid collector max age")
     # Local health checks must work even when a remote scraper ACL is configured.
     networks.extend([ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("::1/128")])
     return data, networks
+
+
+def read_collector_state(config, name):
+    """Read the root-published atomic textfile, never reuse stale state."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", name):
+        raise ValueError("invalid queue manager")
+    path = Path(config["collector_textdir"]) / f"ibm_mq_nativeha_{name}.prom"
+    # Refuse symlinks, pipes, devices and writable-by-other-users snapshots.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "r", encoding="ascii") as source:
+        st = os.fstat(source.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o022:
+            raise ValueError("unsafe collector snapshot")
+        data = source.read(8193)
+    if len(data) > 8192:
+        raise ValueError("oversized collector snapshot")
+    fields = {}
+    boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    boot_comments = [line for line in data.splitlines() if line.startswith("# boot_id ")]
+    if boot_comments != ["# boot_id " + boot_id]:
+        raise ValueError("collector snapshot from another boot or missing boot identity")
+    pattern = re.compile(r'mq_nativeha_([a-z_]+)\{qmgr="' + re.escape(name) + r'"\} ([0-9]+)')
+    for line in data.splitlines():
+        if line.startswith(("# TYPE mq_nativeha_", "# boot_id ")):
+            continue
+        match = pattern.fullmatch(line)
+        if match is None or match[1] in fields:
+            raise ValueError("invalid or duplicate collector sample")
+        fields[match[1]] = int(match[2])
+    if fields.get("collection_success") != 1:
+        raise ValueError("collector failed")
+    age = int(time.time()) - fields.get("last_collection_timestamp_seconds", -1)
+    if not 0 <= age < config.get("collector_max_age_seconds", 60):
+        raise ValueError("collector stale")
+    if any(fields.get(k) not in {0, 1} for k in ("active", "in_sync", "normal")):
+        raise ValueError("invalid role gauges")
+    total = fields.get("quorum_total")
+    members = fields.get("quorum_members")
+    if total != 3 or members not in {0, 1, 2, 3}:
+        raise ValueError("invalid collector quorum")
+    return {"role": "Active" if fields["active"] else "Replica",
+            "healthy": fields["in_sync"] == fields["normal"] == 1 and members >= 2,
+            "quorum_members": members, "quorum_total": total}
 
 
 def collect(config):
@@ -109,12 +163,19 @@ def collect(config):
     for item in config["qms"]:
         name = item["name"]
         try:
-            state = read_state(config["mq_bin"], name)
+            # Older private discovery configs remain readable until the add-on is reapplied.
+            if "collector_textdir" in config:
+                state = read_collector_state(config, name)
+            else:
+                state = read_state(config["mq_bin"], name)
             active = int(state["role"] == "Active" and state["healthy"])
+            collected = 1
         except Exception:
             success = False
             active = 0
+            collected = 0
         metrics.append(f'mq_http_sd_qmgr_active{{qmgr="{name}"}} {active}')
+        metrics.append(f'mq_http_sd_qmgr_collection_success{{qmgr="{name}"}} {collected}')
         if active:
             target = f'{config["advertise_address"]}:{item["port"]}'
             labels = {"cluster": config["cluster"], "qmgr": name, "role": "Active"}
@@ -134,6 +195,10 @@ def proxy_metrics(config, name):
     if item is None:
         raise KeyError("unapproved QM")
     def active():
+        if "collector_textdir" in config:
+            snapshot = read_collector_state(config, name)
+            if snapshot["role"] != "Active" or not snapshot["healthy"]:
+                return False
         state = read_state(config["mq_bin"], name)
         return state["role"] == "Active" and state["healthy"]
     if not active():

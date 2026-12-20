@@ -1,0 +1,44 @@
+---
+# This task file executes once on the controller; every node supplies its own
+# local inventory and Native HA evidence, and no mutation is performed here.
+- name: Read every registered QM on each of the three nodes
+  ansible.builtin.script:
+    cmd: >-
+      {{ (playbook_dir ~ '/check-add-qm.py') | quote }}
+      --inventory-qms {{ ha_qms | to_json | quote }}
+      --nodes {{ groups.mq_nodes | to_json | quote }}
+      --local {{ ha_node | quote }}
+      --mq-path {{ hostvars[ha_node].mq_install_path | quote }}
+      {{ '--outage-qm ' ~ (ha_outage_qm | quote) ~ ' --absent ' ~ (ha_absent | quote)
+         if ha_outage_qm is defined else '' }}
+    executable: /usr/bin/python3
+  delegate_to: '{{ ha_node }}'
+  become: true
+  loop: '{{ groups.mq_nodes | sort }}'
+  loop_control:
+    loop_var: ha_node
+  register: ha_reads
+  changed_when: false
+  until: ha_reads.rc == 0
+  retries: '{{ ha_health_retries | default(1) | int }}'
+  delay: 5
+
+- name: Require independent views to agree on every group's complete membership and roles
+  ansible.builtin.command:
+    argv: >-
+      {{ [ansible_playbook_python, playbook_dir ~ '/check-add-qm.py',
+          '--views-stdin', '--inventory-qms', (ha_qms | to_json),
+          '--nodes', (groups.mq_nodes | to_json)]
+         + (['--outage-qm', ha_outage_qm, '--absent', ha_absent]
+            if ha_outage_qm is defined else [])
+         + (ha_target_args | default([])) }}
+    stdin: >-
+      {{ dict((ha_reads.results | map(attribute='ha_node') | list)
+              | zip(ha_reads.results | map(attribute='stdout') | map('from_json') | list))
+         | to_json }}
+  register: ha_agreement_raw
+  changed_when: false
+
+- name: Record verified role matrix and selected target (when requested)
+  ansible.builtin.set_fact:
+    ha_agreement: '{{ ha_agreement_raw.stdout | from_json }}'

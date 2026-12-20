@@ -18,6 +18,13 @@ cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
 unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
 python bin/check_contract.py "$inv"
+# All supported mutating entrypoints on the same controller/UID share the
+# cluster lock, including operations on expanded private inventory snapshots.
+case "$mode" in
+  deploy|resume-*|monitoring|monitoring-node|web-failover|reboot|native-failover)
+    source "$ROOT/bin/operation-lock.sh"
+    mq_operation_lock "$inv";;
+esac
 extra=$(python - "$ROOT" "$inv" "$cfg" "$target" "$mode" <<'PY'
 import json,sys,yaml,pathlib
 root,inv,cfg,target,mode=sys.argv[1:]; out=dict(release_project_dir=root,release_inventory_dir=inv)
@@ -45,26 +52,11 @@ case "$mode" in
 validate)
   # Source checkout integrity is provided by Git; media/DEB and PKI checks remain mandatory.
   python bin/scan-source.py
-  python tests/test_release.py
-  python tests/test_media_archive.py
-  python tests/test_register.py
-  python tests/test_portability.py
-  python tests/test_nginx.py
-  python tests/test_offline_recovery.py
-  python tests/test_monitoring.py
-  python tests/test_nativeha_dns.py
-  python tests/test_monitoring_config.py
-  python tests/test_discovery.py
-  python tests/test_add_qm.py
-  python tests/test_add_qm_acceptance.py
-  python tests/test_add_qm_enroll.py
-  python tests/test_add_qm_application.py
-  python tests/test_mqweb_diagnostics.py
-  bash -n bin/add-qm-app.sh
-  bash -n bin/add-qm-enroll.sh
-  bash -n bin/add-qm-acceptance.sh
-  bash -n bin/add-qm.sh
-  for file in add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  # Execute each test module as its own process (legacy fixtures import similarly named helpers).
+  for test_file in tests/test_*.py; do python "$test_file"; done
+  for script in bin/*.sh; do bash -n "$script"; done
+  bash -n bin/run
+  for file in add-qm-web.yml add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 audit) runplay audit.yml "$@";;
 deploy)

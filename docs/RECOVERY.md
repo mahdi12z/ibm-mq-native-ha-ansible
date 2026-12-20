@@ -23,3 +23,25 @@ Late recovery does not reapply MQSC/OAM or restart Native HA. Existing CCDT cont
 Partial CSR creation, incomplete certificate import, unrecognized service-start policy, dpkg half-configured state, foreign proxy configuration, changed inventory, broken quorum, or partial MQSC/OAM outside a supported checkpoint requires operator review. Do not remove private state to bypass a gate. This is not a general in-place repair or upgrade system.
 
 Qualification on disposable four-VM lab: fresh install, unchanged rerun, interruption at each supported checkpoint, invalid Vault, mismatched state, package conflicts, frontend DNS failure, positive/negative mTLS, native failover and reboot. Record sanitized evidence outside Git. CI does not certify real MQ runtime or commercial production use.
+
+## RC6 multi-QM operations
+
+Preserve the immutable per-step inventory, add request, accepted public CA and
+certificate artifacts, bulk plan and progress journal. Do not edit the journal
+to mark a failed action complete. Resume using the same inputs and the same
+controller account; completed entries are rechecked through actual health
+commands. Unknown mixed provisioning state still stops for manual investigation.
+Do not rerun fresh site.yml to resume an add-QM operation.
+
+Controller-local lock files live in the controller user's home directory, not
+in the Git checkout or MQ target paths. Locks are held by open file descriptions;
+do not remove a lock file to bypass a live operation. Check the owning process
+and exclusive change window first. Losing the controller may release the lock
+while an SSH operation's result is ambiguous; recover and verify real remote
+state before issuing any new command. This does not implement a distributed
+lease or recover an arbitrary interrupted remote write.
+
+For web registration readback conflicts, keep the existing remote definitions,
+CCDT, keyfile and approved stores unchanged. Continue only missing additive
+registrations after verified preflight. Existing FRA_FDCS incident requires
+separate live evidence. For source rollback see [Upgrade RC6](UPGRADE-RC6.md).

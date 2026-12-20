@@ -119,7 +119,7 @@
         name: ibm-mq-discovery.service
         daemon_reload: true
         enabled: true
-        state: "{{ 'restarted' if mon_discovery_script.changed or mon_discovery_config.changed or mon_units.changed else 'started' }}"
+        state: "{{ 'restarted' if mon_discovery_script.changed or mon_discovery_config.changed or (mon_units.results | selectattr('item', 'equalto', 'ibm-mq-discovery.service') | selectattr('changed') | list | length > 0) else 'started' }}"
     - name: Verify local HTTP discovery JSON endpoint
       ansible.builtin.uri:
         url: "http://127.0.0.1:{{ monitoring_discovery_port }}/discovery"
@@ -188,7 +188,7 @@
         name: "ibm-mq-prometheus@{{ item.item.name }}.service"
         state: stopped
       loop: "{{ mon_yaml.results }}"
-      when: mon_binary.changed or mon_units.changed or item.changed
+      when: mon_binary.changed or item.changed or (mon_units.results | selectattr('item', 'equalto', 'ibm-mq-prometheus@.service') | selectattr('changed') | list | length > 0)
     - name: Enable one role timer per QM
       ansible.builtin.systemd_service:
         name: "ibm-mq-monitoring@{{ item.name }}.timer"
@@ -201,6 +201,16 @@
         state: started
       loop: "{{ mon_plan.qms }}"
       changed_when: false
+    - name: Verify fresh collector snapshots reached HTTP service discovery
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ monitoring_discovery_port }}/metrics"
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: mon_discovery_fresh
+      until: "'mq_http_sd_up 1' in (mon_discovery_fresh.content | default('')).splitlines()"
+      retries: 8
+      delay: 3
     - name: Verify role and HTTP readiness
       ansible.builtin.include_tasks: monitoring/verify-one.yml
       loop: "{{ mon_plan.qms }}"

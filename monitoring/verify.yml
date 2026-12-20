@@ -26,7 +26,7 @@
         return_content: true
         status_code: 200
       register: discovery_metrics
-      failed_when: discovery_metrics.status != 200 or 'mq_http_sd_up' not in discovery_metrics.content
+      failed_when: discovery_metrics.status != 200 or 'mq_http_sd_up 1' not in discovery_metrics.content.splitlines()
     - name: Require all three MQ hosts
       ansible.builtin.assert:
         that:

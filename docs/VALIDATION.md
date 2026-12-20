@@ -1,6 +1,6 @@
 # Validation status
 
-RC5 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC4 installer. New four-VM runtime qualification remains mandatory.
+RC6 is an implementation candidate. Source validation and fixtures do not certify new runtime behavior. Previous deployment evidence is not proof of the RC4 installer. New four-VM runtime qualification remains mandatory.
 
 | Gate | Required result |
 |---|---|
@@ -35,3 +35,12 @@ Do not infer full production parity from passing static fixtures. No clean four-
 ## RC5 new-QM gates
 
 See [production qualification](PRODUCTION-QUALIFICATION.md) and [application provisioning](ADD-QM-APPLICATION.md). GitHub CI runs fixtures and syntax checks, not a live IBM MQ cluster. The old release SHA256SUMS and VALIDATION-LOCAL.txt are historical package evidence, not a checksum of the current Git tree. Git commit identity identifies current source. Media and offline DEB integrity checks remain mandatory.
+
+## RC6 additional gates
+
+See [RC6 validation evidence](RC6-VALIDATION.md), [upgrade](UPGRADE-RC6.md)
+and [capacity planning](CAPACITY-PLANNING.md). The 27-QM tests exercise planner,
+capacity and monitoring fixtures, not live IBM MQ. Registration readback
+is distinct from authenticated MQ session and browser authorization evidence.
+Controller operations cannot be considered distributed-lock protected.
+No backup/DR or automatic certificate rotation is qualified.

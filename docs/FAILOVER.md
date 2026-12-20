@@ -1,15 +1,46 @@
-# Isolated lab acceptance: failover and reboot
+# Isolated lab acceptance: multi-QM failover and reboot
 
-Never run disruptive acceptance in production or against the old manual lab. Confirm hypervisor access, idle dedicated test workload, no concurrent maintenance, all nodes synchronized and services enabled. Run read-only verify and web first. Pick a replica host from real inventory for web-only test; must be Replica for all configured QMs. Set `TARGET` to its alias, `QM` to an approved configured QM.
+Never run disruptive acceptance in production or against the old manual lab. Confirm hypervisor access, idle dedicated test workload, no concurrent maintenance (including from another controller), full synchronization, and enabled services. Run read-only verification and web acceptance first. The inventory must contain **every** registered Native HA QM on all three nodes; the maintenance guards refuse unknown, missing or duplicate QMs. Do not edit the inventory merely to hide an instance. The isolated add-QM acceptance path likewise checks complete registration for disruptive failover/reboot modes; its health-only onboarding path remains unchanged.
 
 ```bash
 bin/run verify "$INV" --ask-pass --ask-become-pass
 bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass
-bin/run web-failover "$INV" "$CFG" "$TARGET" --ask-pass --ask-become-pass
 bin/run native-failover "$INV" "$QM" --ask-pass --ask-become-pass
+```
+
+Set `QM` to an approved configured QM. Native HA roles belong to individual queue managers, not to entire servers. If QM01 is Active on node A and QM02 is Active on node B, stopping the IBM monitor-managed instance for QM01 on A does not instruct MQ to stop QM02.
+
+The native failover test:
+
+1. Reads every registered QM on all three nodes; checks each independently observed role map, correct member identity, one Active and two Replicas, 3/3 quorum, zero backlog, in-sync/normal peers, enabled and active monitor.
+2. Selects and pins the agreed Active of the one requested QM; prompts for `HAFAIL` approval showing the exact target.
+3. Rechecks every group after approval and rejects migration of the selected Active. Reads the selected local role again immediately before disruption.
+4. Stops exactly `mqmonitor@<QM>.service` on the approved Active. It verifies the local MQ instance has ended and its monitor is inactive (the unit stop alone is insufficient proof).
+5. Checks the remaining two instances agree on the new Active and 2/3 quorum, while **every other** QM remains healthy with 3/3 quorum and no observed role change.
+6. Attempts to start only the originally stopped monitor in an Ansible `always` block, then checks unanimous 3/3 role maps and synchronization for every QM before final verification.
+
+A native failover intentionally tests election from the **Active** and is not a Replica-only backup workflow. It does not claim zero client-visible interruption: connections may need to reconnect. For monitor-managed Native HA, IBM documents `systemctl stop mqmonitor@<QM>` and `systemctl start mqmonitor@<QM>`; direct `endmqm` while the monitor is running can trigger automatic restart. `endmqm -x <QM>` is a Replica-only stop primitive for appropriately managed instances, not a substitute for coordinating the IBM monitor service. The command's own safety checks are not a guarantee against simultaneous failures. No automated backup/restore or pause-monitor implementation is supplied.
+
+## Replica-only host maintenance
+
+Pick `TARGET` from the real inventory only if it is Replica for **every** QM. With many QMs distributed across hosts there might be no such node. In that case skip the host reboot and web outage acceptance rather than overriding the checks or forcing unrelated migration.
+
+```bash
+bin/run web-failover "$INV" "$CFG" "$TARGET" --ask-pass --ask-become-pass
 bin/run reboot "$INV" "$TARGET" --ask-pass --ask-become-pass
 ```
 
-Each disruptive operation prompts for an exact approval phrase and verifies preconditions; run one at a time, never in parallel. Web outage checks new HTTPS request while selected mqweb stopped; correlate NGINX upstream logs to prove backend change. Native failover stops only active monitor unit, checks one new Active and one Replica with 2/3 quorum, attempts restoration in `always`, waits for 3/3 and verifies. Reboot one VM and verify full sync. Ansible `always` cannot guarantee recovery if controller crashes or host becomes unreachable; use independent operator recovery. If stop/recovery fails, do not stop another member; restore original monitor or mqweb service manually and verify. No auto-delete/rebuild.
+Web outage checks new HTTPS request while selected mqweb stopped; correlate NGINX upstream logs to prove backend change. The reboot acceptance independently checks exact registered QM inventory and all three nodes' role maps before and again after `REBOOT` approval. It reboots only the common Replica VM; if any QM is Active there, no reboot is attempted. It waits for unanimous full synchronization and normal status of all QMs afterward.
 
-For data-survival certification: before controlled failover, commit a unique persistent test message to the isolated empty test queue; verify depth and transaction commit, test client reconnect while active changes, GET only the designated test message and verify payload, then verify all replicas resync. Automated failover checks only roles/quorum, not client transaction semantics or persistent-message survival. Confirm NGINX-only outage leaves direct MQ clients available. Record exact timestamps and sanitized evidence per test.
+## Safety and verification boundaries
+
+- Run tests serially and use one authorized maintenance controller. Health observations are sequential snapshots, not a distributed transaction. The local pre-stop check reduces, but cannot eliminate, a role change or peer failure racing the command.
+- Ansible `always` cannot guarantee recovery if controller crashes or a host becomes unreachable. Use independent operator recovery. If stop/recovery fails, do not stop another member; restore the original monitor or mqweb service manually and verify. No auto-delete/rebuild.
+- The maintenance tests are laboratory-only. The Python fixture tests simulate 27 QMs, inconsistent role maps, stale targets, hidden QMs and an individual-instance outage, plus the controller role-agreement CLI. They do not execute MQ or certify IBM MQ runtime.
+- For data-survival certification: before controlled failover, commit a unique persistent test message to the isolated empty test queue; verify depth and transaction commit, test client reconnect while Active changes, GET only the designated test message and verify payload, then verify all replicas resync. Automated failover checks only roles/quorum/monitor states, not client transaction semantics or persistent-message survival.
+- Confirm NGINX-only outage leaves direct MQ clients available. Record exact timestamps and sanitized evidence per test.
+
+IBM references for version 10:
+- [Monitoring, restarting, and ending queue manager instances](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=ha-monitoring-restarting-ending-queue-manager-instances)
+- [Viewing Native HA status](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=operating-viewing-status-native-ha-queue-managers)
+- [IBM MQ Administration Reference](https://public.dhe.ibm.com/software/integration/wmq/docs/V10.0/PDFs/mq100.refadmin.pdf) (`endmqm`, `dspmq` and Native HA command behavior).

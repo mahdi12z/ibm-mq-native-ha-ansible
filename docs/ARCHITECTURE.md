@@ -58,3 +58,31 @@ flowchart LR
 - The two HAProxy hosts discussed in operational monitoring are external to this four-VM source tree. No HAProxy installation, VIP, or HAProxy-to-MQ data path is implemented here; their actual routing, exporter configuration and availability are not verified by this PR. Do not silently substitute HAProxy for direct application CCDT.
 - The current web remote-QM configuration is retained, not newly certified. FRA_FDCS web registration/authentication and automatic registration of newly created QMs are open work. Inventory and several validators still reject underscores in QM names; parser fixtures alone do not establish end-to-end support.
 - Monitoring configuration and Prometheus scrape/rules samples are separate from base deployment. No central Prometheus instance or external firewall is installed. See [monitoring](MONITORING.md), [installation](INSTALLATION.md) and [validation](VALIDATION.md).
+
+## RC6 multi-QM management plane (candidate)
+
+The data path, three independent Native HA instances per QM, NGINX-only web
+routing, and per-domain trust model are unchanged. The controller adds a serial
+bulk orchestration layer around the existing isolated single-QM workflow:
+
+- Private batch manifest -> deterministic port plan and successive immutable
+  inventory snapshots -> prepare, external signing, activate, health.
+- Optional approved enrollment stages reuse the application/monitoring paths
+  and a dedicated additive IBM Web Console registration workflow with stable
+  all-three-node DNS CCDT. Separate approved bridge and JKS prerequisites
+  remain necessary. An exact registration readback is not an authenticated
+  browser session.
+- Supported mutation wrappers on one controller/UID share an operation lock
+  derived from the three MQ management IPs. The lock does not coordinate
+  independent controllers, direct MQ commands or humans.
+- The HTTP-SD service reads fresh per-QM atomic role snapshots to avoid a full
+  vendor CLI poll on each request. Exporter state depends on healthy local
+  Active status. Use [Monitoring](MONITORING.md) to qualify actual visibility
+  and scrape gap after failover.
+- Capacity estimation uses explicit operator-observed per-QM measurements;
+  every host must be sized as a possible Active survivor. No 27-QM workload
+  certification is implied by source testing.
+
+See [bulk provisioning](BULK-QUEUE-MANAGERS.md), [capacity planning](CAPACITY-PLANNING.md)
+and [RC6 handover](RC6-HANDOVER.md). Backup/DR and automated in-place certificate
+rotation are not implemented. No new proxy or shared storage is introduced.

@@ -1,5 +1,7 @@
 {
   "mq_bin": "{{ mq_install_path }}/bin",
+  "collector_textdir": "/var/lib/ibm-mq-monitoring/textfile",
+  "collector_max_age_seconds": 60,
   "advertise_address": {{ (monitoring_advertise_address | default(mq_client_connection_host | default(ansible_host))) | to_json }},
   "proxy_exporters": {{ monitoring_discovery_proxy_exporters | to_json }},
   "discovery_port": {{ monitoring_discovery_port }},

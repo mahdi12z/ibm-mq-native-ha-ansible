@@ -1,0 +1,181 @@
+---
+# Only the separately approved new QM's remote registration; no MQSC writes or mqweb restarts.
+- name: Load original encrypted controller Vault
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require authorized wrapper inputs before loading Vault
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - web_phase in ['apply', 'verify']
+          - web_plan.base == add_qm_plan
+          - groups.mq_nodes | length == 3
+    - name: Decrypt original Vault without logging any fields
+      ansible.builtin.include_vars:
+        file: "{{ web_plan.config.vault_file }}"
+        name: web_enrollment_vault
+      no_log: true
+    - name: Require the original per-node credential mapping
+      ansible.builtin.assert:
+        that:
+          - web_enrollment_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+          - web_enrollment_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
+      no_log: true
+
+- name: Validate all instances and enroll only the approved new remote QM
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    qm: "{{ add_qm_plan.qm }}"
+    release_state_dir: "{{ web_plan.state_dir }}"
+    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+    remote_dir: "{{ mqweb_pki_dir }}/remote/{{ qm.name }}"
+    remote_jks_password: "{{ (hostvars.localhost.web_enrollment_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
+  tasks:
+    - name: Enforce complete immutable inventory and fixed supported installation
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - web_phase in ['apply', 'verify']
+          - web_plan.base == add_qm_plan
+          - groups.mq_nodes | length == 3
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - add_qm_plan.nodes.keys() | list | sort == groups.mq_nodes | sort
+          - mq_queue_managers == add_qm_plan.existing
+          - mq_install_path == '/opt/mqm'
+          - mq_data_root == '/var/mqm'
+          - mq_installation == 'Installation1'
+          - mq_license_profile == 'developer_lab'
+    - name: Validate all synchronized Native HA groups and ownership of the new application-enabled QM
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+          --data-root {{ mq_data_root | quote }} --allow-listener
+        executable: /usr/bin/python3
+      register: web_health
+      changed_when: false
+    - name: Record all group role maps
+      ansible.builtin.set_fact:
+        web_roles: "{{ web_health.stdout | trim | from_json }}"
+    - name: Require three independently observed role maps to agree
+      ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract', hostvars, 'web_roles') | unique | list | length == 1
+      run_once: true
+    - name: Resolve active MQ alias from the agreed role map
+      ansible.builtin.set_fact:
+        web_active_node: "{{ (web_roles[qm.name] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | list | first) }}"
+    - name: Resolve all explicit application DNS names on each MQ VM
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, "{{ add_qm_plan.nodes[item].mq_client_connection_host }}"]
+      loop: "{{ groups.mq_nodes | sort }}"
+      register: web_dns
+      changed_when: false
+    - name: Require each endpoint resolves to exactly one IPv4 address
+      ansible.builtin.assert:
+        that: item.stdout_lines | map('regex_replace','\s.*$','') | unique | list | length == 1
+      loop: "{{ web_dns.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - name: Record dedicated endpoint addresses from the verified DNS
+      ansible.builtin.set_fact:
+        web_dns_addresses: >-
+          {{ web_dns.results | map(attribute='stdout_lines') | map('first') | map('regex_replace','\s.*$','') | list }}
+    - name: Gather only network facts
+      ansible.builtin.setup:
+        gather_subset: [network]
+    - name: Require consistent DNS and local endpoint ownership
+      ansible.builtin.assert:
+        that:
+          - web_dns_addresses | unique | list | length == 3
+          - groups.mq_nodes | map('extract',hostvars,'web_dns_addresses') | unique | list | length == 1
+          - web_dns_addresses[(groups.mq_nodes | sort).index(inventory_hostname)] in ansible_facts.all_ipv4_addresses
+    - name: Verify the certificate-only bridge and per-node public certificate pins without mutating security
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/python3', '-c', lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py'),
+               '--plan', web_plan | to_json, '--node', inventory_hostname]
+             + (['--active'] if inventory_hostname == web_active_node else []) }}
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      changed_when: false
+      register: web_preflight
+      failed_when: false
+      no_log: true
+    - name: Report only fixed diagnostic stage on failure
+      ansible.builtin.debug:
+        msg: "{{ web_preflight.stdout | default('') | regex_findall('(?m)^WEB_PREFLIGHT_STOP=[a-z_]+$') }}"
+      when: web_preflight.rc | default(-1) != 0
+    - name: Require every node's preflight to pass before any registration mutation
+      ansible.builtin.assert:
+        that:
+          - web_preflight.rc | default(-1) == 0
+          - "'WEB PREFLIGHT VERIFIED' in (web_preflight.stdout | default(''))"
+        fail_msg: >-
+          WEB_PREFLIGHT_FAILED. Review dedicated JKS, certificate pins and private permissions,
+          remoteKeyfile property, bridge rules, OAM and exact application checkpoint.
+          No automated security change, restart or overwrite is permitted.
+    - name: Check existing registration before any modification
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - "{{ lookup('ansible.builtin.file', playbook_dir + '/bin/register_remote.py') }}"
+          - --bin-dir
+          - "{{ mq_install_path }}/bin"
+          - --remote-dir
+          - "{{ remote_dir }}"
+          - --config
+          - "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json"
+          - --keyfile
+          - "{{ mqweb_pki_dir }}/remote-key"
+          - --qm
+          - "{{ qm.name }}"
+          - --check-existing
+      become_user: mqm
+      changed_when: false
+      register: web_registration_probe
+      failed_when: false
+      no_log: true
+    - name: Inspect remote CCDT presence
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/ccdt.json"
+        follow: false
+      register: web_ccdt_exists
+    - name: Stop on conflict, missing registered CCDT or missing verification target
+      ansible.builtin.assert:
+        that:
+          - web_registration_probe.rc | default(-1) in [0, 10]
+          - web_registration_probe.rc != 0 or web_ccdt_exists.stat.isreg | default(false)
+          - web_phase != 'verify' or web_registration_probe.rc == 0
+        fail_msg: Existing registration or CCDT differs; do not overwrite or implicitly adopt it.
+    - name: Prove each mqweb node can reach the agreed Active listener over TCP
+      ansible.builtin.wait_for:
+        host: "{{ add_qm_plan.nodes[web_active_node].mq_client_connection_host }}"
+        port: "{{ qm.listener_port }}"
+        state: started
+        connect_timeout: 3
+        timeout: 30
+    - name: Register only missing definitions with the existing IBM helper
+      ansible.builtin.include_tasks: tasks/remote-register.yml
+      when:
+        - web_phase == 'apply'
+        - web_registration_probe.rc == 10
+    - name: Recheck exact definition, without printing stored credentials
+      ansible.builtin.include_tasks: tasks/remote-readback.yml
+    - name: Report separate discovery, registration and connectivity states
+      ansible.builtin.debug:
+        msg:
+          queue_manager: "{{ qm.name }}"
+          discovery: synchronized
+          registration: readback_verified
+          tcp_listener: reachable
+          authenticated_console_connection: not_verified
+          next: Refresh the remote list in IBM MQ Console; validate real login and roles on this backend.

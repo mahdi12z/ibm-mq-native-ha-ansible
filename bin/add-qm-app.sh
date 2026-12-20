@@ -12,6 +12,8 @@ for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) exit 2;
 cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
 unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
+source "$ROOT/bin/operation-lock.sh"
+mq_operation_lock "$inv"
 exec 9>"$inv/.add-qm.lock"
 flock -n 9 || { echo 'STOP: another add-QM operation is using this inventory'; exit 2; }
 extra=$(python bin/add_qm_app.py "$mode" "$inv" "$req" "$app")

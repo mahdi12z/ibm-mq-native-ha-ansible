@@ -1,4 +1,4 @@
-# Add-QM application provisioning (RC5 candidate)
+# Add-QM application provisioning (retained in RC6 candidate)
 
 This is a separate, explicitly approved operation for a newly created **isolated** Native HA QM. It does not configure existing QMs, change NGINX or register mqweb. The validated implementation profile remains the dedicated IBM MQ Developer lab; do not run disruptive acceptance in production. No live MQ command execution is claimed by CI.
 
@@ -65,3 +65,5 @@ bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --application-confi
 ```
 
 The wrapper verifies the completed application checkpoint and actual TLS/OAM/listener state before and after the lab operation. It verifies the reserved application port listens only on the elected Active. This still does not prove message delivery or persistence; run the explicit client tests with a dedicated lab queue.
+
+For serial multi-QM lifecycle orchestration with optional application/monitoring and remote Web registration, see [bulk provisioning](BULK-QUEUE-MANAGERS.md). Remote-admin certificate and security requirements remain distinct; do not use application CA or bypass CHLAUTH to repair Web Console.

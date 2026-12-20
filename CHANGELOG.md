@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0-rc.6 — multi-QM engineering candidate
+
+- Serial bulk plan/apply/resume and health validation, deterministic port
+  allocation, immutable private checkpoints and optional per-QM monitoring,
+  application and Web enrollment stages. External PKI/authorization gates remain.
+- Additive IBM MQ Console registration using stable three-node CCDT, preflight
+  TLS/identity/ownership checks and existing vendor helper. Conflicting
+  registrations stop without deletion; authenticated Console session and the
+  existing FRA_FDCS issue require runtime validation.
+- Full-inventory multi-QM Native HA role agreement, single-instance failover
+  and common-replica reboot guards; no disruptive test on production.
+- Shared per-controller/UID cluster operation lock, read-only capacity
+  planning and public certificate expiry checks. No distributed lease or
+  automated certificate rotation.
+- Fresh snapshot-based discovery, healthy Active exporter gating, failure
+  alerts, staggered reconciliation, 27-QM fixtures.
+- Update controller cryptography to 50.0.0 after dependency audit.
+- Extend validation gate, upgrade, recovery, capacity, Web and developer
+  handover documentation. Runtime qualification and commercial support
+  requirements remain mandatory. Full cluster Backup/DR remains out of scope.
+
 ## 1.0.0-rc.5 — new-QM automation candidate
 
 - Allow uppercase QM names containing underscores across the existing contract, add-QM, monitoring and remote registration checks; reject unsafe paths and privileged identities.
