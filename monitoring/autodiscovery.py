@@ -490,7 +490,7 @@ def reconcile_observation(
     return events
 
 
-def load_approved_qms(policy_dir: str | Path, node_identity: str) -> list[str]:
+def load_approved_qms(policy_dir: str | Path, node_identity: str, expected_owner_uid: int = 0) -> list[str]:
     """Read only root-owned, node-scoped Web approval markers; never trust names alone."""
     directory = Path(policy_dir)
     if directory.is_symlink():
@@ -498,7 +498,7 @@ def load_approved_qms(policy_dir: str | Path, node_identity: str) -> list[str]:
     if not directory.exists():
         return []
     directory_stat = directory.stat()
-    if not stat.S_ISDIR(directory_stat.st_mode) or directory_stat.st_uid != 0 or directory_stat.st_mode & 0o022:
+    if not stat.S_ISDIR(directory_stat.st_mode) or directory_stat.st_uid != expected_owner_uid or directory_stat.st_mode & 0o022:
         raise ValueError("Web policy directory ownership or mode is unsafe")
     approved: list[str] = []
     for path in sorted(directory.glob("*.json")):
@@ -508,7 +508,7 @@ def load_approved_qms(policy_dir: str | Path, node_identity: str) -> list[str]:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "r", encoding="utf-8") as source:
                 st = os.fstat(source.fileno())
-                if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022 or st.st_size > 2 * 1024 * 1024:
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != expected_owner_uid or st.st_mode & 0o022 or st.st_size > 2 * 1024 * 1024:
                     continue
                 policy = json.loads(source.read(2 * 1024 * 1024 + 1))
             name = valid_qm_name(policy.get("qmgr")) if isinstance(policy, dict) else None
