@@ -16,7 +16,7 @@
     argv:
       - python3
       - -c
-      - "import sys,time; sys.path.insert(0, '/opt/mq-exporter'); import autodiscovery; s=autodiscovery.load_state(sys.argv[1]); assert s is not None and s['node']==sys.argv[2] and 0 <= time.time()-s['observed_at_epoch'] < 90 and any(q['qmgr']==sys.argv[3] and q['classification']=='nativeha' and q['state']=='observed' and q['role'] in ('Active','Replica') and q['quorum_members']==3 for q in s['queue_managers'])"
+      - "import sys,time; sys.path.insert(0, '/opt/mq-exporter'); import autodiscovery; s=autodiscovery.load_state(sys.argv[1]); assert s is not None and s['node']==sys.argv[2] and s['boot_id']==autodiscovery.boot_id() and 0 <= time.time()-s['observed_at_epoch'] < 90 and any(q['qmgr']==sys.argv[3] and 0 <= time.time()-q.get('observed_at_epoch',s['observed_at_epoch']) < 90 and q['classification']=='nativeha' and q['state']=='observed' and q['role'] in ('Active','Replica') and q['quorum_members']==3 for q in s['queue_managers'])"
       - /var/lib/ibm-mq-autodiscovery/state.json
       - "{{ inventory_hostname }}"
       - "{{ qm.name }}"

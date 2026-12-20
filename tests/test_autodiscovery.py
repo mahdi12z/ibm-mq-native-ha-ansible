@@ -106,6 +106,30 @@ class DiscoveryExecutionTests(unittest.TestCase):
         self.assertEqual(state["queue_managers"][1]["classification"], "not_nativeha")
         self.assertEqual(state["queue_managers"][1]["state"], "not_nativeha")
 
+    def test_27_queue_managers_each_get_independent_observation(self):
+        names = [f"QM{i:02d}" for i in range(1, 28)]
+        listing = subprocess.CompletedProcess([], 5, "".join(f"QMNAME({name}) STATUS(Running)\n" for name in names), "")
+        results = [listing] + [subprocess.CompletedProcess([], 5, ACTIVE.replace("FRA_FDCS", name), "") for name in names]
+        with patch.object(MODULE.Path, "is_file", return_value=True), patch.object(MODULE, "run_command", side_effect=results) as run:
+            state = MODULE.discover("/opt/mqm/bin")
+        MODULE.validate_state(state)
+        self.assertEqual([x["qmgr"] for x in state["queue_managers"]], names)
+        self.assertEqual(run.call_count, 28)
+        self.assertTrue(all(x["classification"] == "nativeha" for x in state["queue_managers"]))
+
+    def test_one_timeout_does_not_hide_other_queue_managers(self):
+        listing = subprocess.CompletedProcess([], 5, "QMNAME(QM01) STATUS(Running)\nQMNAME(QM02) STATUS(Running)\n", "")
+        nativeha = subprocess.CompletedProcess([], 5, ACTIVE.replace("FRA_FDCS", "QM02"), "")
+        with patch.object(MODULE.Path, "is_file", return_value=True), patch.object(
+            MODULE, "run_command", side_effect=[listing, subprocess.TimeoutExpired(["dspmq"], 8), nativeha]
+        ):
+            state = MODULE.discover("/opt/mqm/bin")
+        MODULE.validate_state(state)
+        first, second = state["queue_managers"]
+        self.assertEqual(first["classification"], "unknown")
+        self.assertEqual(second["role"], "Active")
+        self.assertIn("observed_at_epoch", second)
+
     def test_run_command_uses_argv_and_bounded_timeout_without_shell(self):
         result = subprocess.CompletedProcess([], 0, "ok", "")
         argv = ["/opt/mqm/bin/dspmq", "-o", "all"]

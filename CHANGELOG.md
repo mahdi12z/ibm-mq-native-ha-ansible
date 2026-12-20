@@ -1,5 +1,13 @@
 # Changelog
 
+## RC7 — unreleased engineering branch
+
+- Forward inventory MQ paths to automated Web preflight and require the approved runtime fields.
+- Serialize cooperating remote-registration writers on each node; busy timers retry without false success.
+- Timestamp each discovery observation independently and isolate individual QM timeouts.
+- Run the existing monitoring unit suites in CI and extend regression coverage with a 27-QM discovery fixture.
+- Document explicit remaining three-node lab, PKI/JKS, authenticated Web, failover and capacity gates. No production release or version promotion is implied.
+
 ## 1.0.0-rc.6 — multi-QM engineering candidate
 
 - Serial bulk plan/apply/resume and health validation, deterministic port

@@ -18,10 +18,11 @@ class SystemdWebReconcileUnitTests(unittest.TestCase):
                 "[Unit]\nDescription=Test autodiscovery dependency\n"
                 "[Service]\nType=oneshot\nExecStart=/usr/bin/true\n"
             )
-            shutil.copyfile(
-                ROOT / "roles/mq_monitoring/templates/ibm-mq-web-reconcile@.service.j2",
-                temp / "ibm-mq-web-reconcile@.service",
-            )
+            from jinja2 import Template
+            source = ROOT / "roles/mq_monitoring/templates/ibm-mq-web-reconcile@.service.j2"
+            rendered = Template(source.read_text()).render(mq_install_path="/opt/mqm")
+            self.assertIn("ReadOnlyPaths=/opt/mqm ", rendered)
+            (temp / "ibm-mq-web-reconcile@.service").write_text(rendered)
             shutil.copyfile(
                 ROOT / "roles/mq_monitoring/templates/ibm-mq-web-reconcile@.timer.j2",
                 temp / "ibm-mq-web-reconcile@.timer",

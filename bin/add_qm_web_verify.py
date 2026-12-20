@@ -149,7 +149,7 @@ def verify_chlauth(text, cfg):
             "Unsafe explicit BLOCKUSER override")
 
 
-def verify_active(p, cfg, node):
+def verify_active(p, cfg, node, data_root):
     qm = p["base"]["qm"]["name"]
 
     def active():
@@ -171,7 +171,7 @@ def verify_active(p, cfg, node):
     manager = fields(mqsc("DISPLAY QMGR CHLAUTH CONNAUTH SSLKEYR CERTLABL"))
     auth = manager.get("CONNAUTH", "")
     require(manager.get("CHLAUTH") == "ENABLED" and manager.get("CERTLABL") == "qm-application"
-            and manager.get("SSLKEYR") == f"/var/mqm/qmgrs/{qm}/ssl/application/keystore"
+            and manager.get("SSLKEYR") == str(data_root / "qmgrs" / qm / "ssl" / "application" / "keystore")
             and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", auth), "Unexpected QM security settings")
     auth_info = fields(mqsc(f"DISPLAY AUTHINFO('{auth}') AUTHTYPE CHCKCLNT"))
     require(auth_info.get("AUTHTYPE") == "IDPWOS" and auth_info.get("CHCKCLNT") in {"OPTIONAL", "REQDADM"},
@@ -209,7 +209,7 @@ def validate_runtime_paths(mq_bin_value, data_root_value, installation):
             "Invalid inventory MQ binary path")
     require(data_root.is_absolute() and data_root.resolve() == data_root and data_root.is_dir(),
             "Invalid inventory MQ data root")
-    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation) is not None,
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation) is not None and installation not in {".", ".."},
             "Invalid MQ installation name")
     return mq_bin, data_root
 
@@ -269,7 +269,7 @@ def main():
     verify_cms(app, cfg, node)
     if args.active:
         STAGE = "active_channel_and_oam"
-        verify_active(p, cfg, node)
+        verify_active(p, cfg, node, data_root)
     print("WEB PREFLIGHT VERIFIED; authenticated Console connection still requires UI acceptance")
 
 

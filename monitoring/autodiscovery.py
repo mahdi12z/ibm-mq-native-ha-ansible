@@ -234,19 +234,26 @@ def discover(mq_bin: str, timeout: int = 8, stop_event: threading.Event | None =
     for name in names:
         if stop_event is not None and stop_event.is_set():
             raise InterruptedError("autodiscovery shutdown requested")
-        result = run_command([str(dspmq), "-m", name, "-o", "nativeha", "-x"], timeout)
+        observed = int(time.time())
+        try:
+            result = run_command([str(dspmq), "-m", name, "-o", "nativeha", "-x"], timeout)
+        except subprocess.TimeoutExpired:
+            observations.append({"qmgr": name, "classification": "unknown", "state": "unknown",
+                                 "reason": "nativeha_query_failed", "observed_at_epoch": observed})
+            continue
         if stop_event is not None and stop_event.is_set():
             raise InterruptedError("autodiscovery shutdown requested")
         if result.returncode not in {0, 5}:
             observations.append({"qmgr": name, "classification": "unknown",
-                                 "state": "unknown", "reason": "nativeha_query_failed"})
+                                 "state": "unknown", "reason": "nativeha_query_failed", "observed_at_epoch": observed})
             continue
         try:
             state = parse_nativeha(result.stdout, name)
         except ValueError:
             observations.append({"qmgr": name, "classification": "unknown",
-                                 "state": "unknown", "reason": "nativeha_output_unrecognized"})
+                                 "state": "unknown", "reason": "nativeha_output_unrecognized", "observed_at_epoch": observed})
             continue
+        state["observed_at_epoch"] = observed
         observations.append(state)
     return {"schema_version": SCHEMA_VERSION, "node": socket.gethostname(),
             "boot_id": boot_id(), "observed_at_epoch": int(time.time()),
@@ -269,6 +276,9 @@ def validate_state(state: Any) -> dict[str, Any]:
     for item in qms:
         if not isinstance(item, dict):
             raise ValueError("invalid queue manager observation")
+        item_time = item.get("observed_at_epoch", state["observed_at_epoch"])
+        if type(item_time) is not int or not 0 <= item_time <= state["observed_at_epoch"]:
+            raise ValueError("invalid per-QM observation timestamp")
         name = valid_qm_name(item.get("qmgr"))
         if name in seen:
             raise ValueError("duplicate queue manager observation")

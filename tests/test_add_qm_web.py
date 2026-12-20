@@ -106,6 +106,18 @@ class Readback(unittest.TestCase):
             self.assertEqual(register_remote.verify_existing(self.args), 5)
 
 
+class RegistrationLock(unittest.TestCase):
+    def test_lock_is_shared_by_all_qms_and_released(self):
+        with tempfile.TemporaryDirectory() as d:
+            config = Path(d) / "remoteqmgrs.json"
+            with register_remote.registration_lock(config):
+                with self.assertRaises(BlockingIOError):
+                    with register_remote.registration_lock(config):
+                        self.fail("overlapping registration")
+            with register_remote.registration_lock(config):
+                pass
+
+
 class WebProperties(unittest.TestCase):
     def test_mismatched_remote_key_or_disabled_support_stops(self):
         from add_qm_web_verify import verify_properties

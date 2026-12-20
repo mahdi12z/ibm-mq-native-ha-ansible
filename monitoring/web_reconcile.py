@@ -77,12 +77,15 @@ def load_policy(path: str | Path, qmgr: str, node: str, expected_owner_uid: int 
     if not isinstance(config, dict) or not isinstance(config.get("channel_name"), str):
         raise ValueError("approved Web plan has no validated channel identity")
     paths = {}
-    for key in ("mq_bin", "remote_dir", "remote_config", "remote_key",
+    for key in ("mq_bin", "remote_dir", "remote_config", "remote_key", "mq_data_root",
                 "verify_helper", "register_helper", "state_file", "checkpoint_dir"):
         value = policy.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"invalid approved path: {key}")
         paths[key] = value
+    installation = policy.get("mq_installation")
+    if not isinstance(installation, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation) or installation in {".", ".."}:
+        raise ValueError("invalid approved MQ installation")
     return {**policy, **paths, "plan": plan}
 
 
@@ -114,6 +117,9 @@ def healthy_nativeha_for_web(snapshot: dict[str, Any], qmgr: str) -> dict[str, A
     if len(matches) != 1:
         raise ValueError("QM is missing or ambiguous in local discovery")
     item = matches[0]
+    observed = item.get("observed_at_epoch", snapshot["observed_at_epoch"])
+    if not -5 <= now - observed <= 90:
+        raise ValueError("per-QM Native HA observation is stale")
     if item["classification"] != "nativeha" or item["state"] != "observed":
         raise ValueError("QM is not a validated Native HA member")
     if item["role"] not in {"Active", "Replica"} or item["quorum_members"] != 3:
@@ -208,7 +214,9 @@ def reconcile(policy: dict[str, Any], credential_path: str | Path) -> str:
     item = healthy_nativeha_for_web(snapshot, qmgr)
     secret = read_credential(credential_path)
     plan_json = json.dumps(policy["plan"], separators=(",", ":"))
-    verify_args = [sys.executable, policy["verify_helper"], "--plan", plan_json, "--node", policy["node"]]
+    verify_args = [sys.executable, policy["verify_helper"], "--plan", plan_json, "--node", policy["node"],
+                   "--mq-bin", policy["mq_bin"], "--mq-data-root", policy["mq_data_root"],
+                   "--mq-installation", policy["mq_installation"]]
     if item["role"] == "Active":
         verify_args.append("--active")
     verified = helper(verify_args, secret=secret, timeout=180)
@@ -222,11 +230,15 @@ def reconcile(policy: dict[str, Any], credential_path: str | Path) -> str:
         "--keyfile", policy["remote_key"],
         "--qm", qmgr,
     ]
-    probe = helper([sys.executable, policy["register_helper"], *common, "--check-existing"], timeout=90)
+    probe = helper([sys.executable, policy["register_helper"], *common, "--check-existing"], timeout=200)
     if probe.returncode == 0:
         result = "already_registered"
+    elif probe.returncode == 11:
+        return "registration_busy"
     elif probe.returncode == 10:
-        registered = helper([sys.executable, policy["register_helper"], *common], secret=secret, timeout=240)
+        registered = helper([sys.executable, policy["register_helper"], *common], secret=secret, timeout=600)
+        if registered.returncode == 11:
+            return "registration_busy"
         if registered.returncode != 0 or b"REMOTE REGISTRATION READBACK: PASS" not in registered.stdout:
             raise RuntimeError("web_registration_failed")
         result = "registered"

@@ -23,7 +23,8 @@ RC7 adds optional local Native HA discovery and policy-gated Web Console remote-
 6. For a QM requiring automatic Web registration, run the existing `add-qm-web` apply workflow after application/channel/OAM and PKI prerequisites pass on all three nodes.
 7. The workflow waits for a fresh local discovery observation on all nodes. After successful Web preflight and exact remote readback, it creates the root-owned per-QM policy, host-bound encrypted credential, timer and one initial reconciliation.
 8. Verify the per-QM timer and service on all nodes. Confirm that existing exact remote definitions are preserved and that a missing definition is only added after preflight.
-9. Keep the dynamic Prometheus enrollment phase disabled until its separate implementation and tests are complete.
+9. For approved new QMs use the existing bulk monitoring integration and validate the resulting port map and live exporters. Do not auto-adopt unapproved discovered QMs.
+10. Re-run the approved Web apply for previously generated RC7 policies to populate runtime-path fields. Mismatching credentials or existing definitions must stop; do not delete them.
 
 ## Upgrade safety
 

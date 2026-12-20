@@ -164,3 +164,7 @@ class RoleGating(unittest.TestCase):
                 state = pathlib.Path(directory, "ibm_mq_nativeha_QM00.prom").read_text()
             self.assertIn('mq_nativeha_collection_success{qmgr="QM00"} 0', state)
         self.assertEqual(actions, ["start", "stop"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

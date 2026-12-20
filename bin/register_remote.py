@@ -2,6 +2,9 @@
 """Remote registration with a controlling terminal; only fixed diagnostic codes leave process."""
 import argparse
 import errno
+import fcntl
+import stat
+from contextlib import contextmanager
 import json
 import os
 import pty
@@ -184,6 +187,21 @@ def verify_existing(args):
     print('REMOTE REGISTRATION READBACK: PASS'); return 0
 
 
+@contextmanager
+def registration_lock(config):
+    # All QMs on a node share one remoteqmgrs.json. Never overlap read/modify/readback.
+    path = config.parent / ".remote-registration.lock"
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError("Unsafe remote registration lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--bin-dir', type=Path, required=True)
@@ -196,6 +214,15 @@ def main():
     if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,47}', args.qm) or not all(p.is_absolute() for p in (args.bin_dir,args.remote_dir,args.config,args.keyfile)):
         return 2
     args.name = args.qm + '-remote'
+    try:
+        with registration_lock(args.config):
+            return register(args)
+    except BlockingIOError:
+        print("REGISTER_STOP=local_registration_busy")
+        return 11
+
+
+def register(args):
     state = verify_existing(args)
     if args.check_existing:
         return state

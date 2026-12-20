@@ -3,6 +3,8 @@
   "qmgr": "{{ qm.name }}",
   "node": "{{ inventory_hostname }}",
   "plan": {{ web_plan | to_json }},
+  "mq_data_root": {{ mq_data_root | to_json }},
+  "mq_installation": {{ mq_installation | to_json }},
   "mq_bin": "{{ mq_install_path }}/bin",
   "remote_dir": "{{ remote_dir }}",
   "remote_config": "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json",

@@ -5,7 +5,7 @@
 - Branch: `feature/rc7-production-multi-qm`
 - Base: `feature/rc6-multi-qm`
 - Scope implemented: local Native HA discovery, atomic state/transition reporting, explicit node-scoped Web policy, and per-QM automatic Web remote-definition reconciliation.
-- Scope not implemented: dynamic Prometheus exporter enrollment/port allocation and controller-side cluster aggregator.
+- Scope boundary: automatic enrollment for inventory-approved new QMs is implemented by the bulk monitoring integration. Runtime discovery of an unapproved QM is read-only; it does not allocate ports or grant OAM. A controller-side aggregator is not included.
 
 ## Automated evidence
 
@@ -33,6 +33,33 @@ Local environment checks also exercised `systemd-creds encrypt/decrypt` with hos
 - Missing registrations are added only after the existing IBM-aware preflight and exact readback.
 - Credentials are passed through systemd's encrypted credential mechanism and stdin, not command-line arguments or logs.
 
+## RC7 follow-up source validation (2026-12-20)
+
+- Fixed automatic Web preflight to pass the inventory-derived MQ binary path, data root and installation identity; Active-side SSLKEYR validation uses the same root.
+- A single node-local lock around the shared remote registration file protects cooperating registration helpers across different QMs and the manual apply workflow. A busy timer retries later without recording success. No distributed locks or new subsystem.
+- Each discovery observation records its individual start timestamp; a slow or timed-out QM cannot refresh another QM's stale observation or abort the entire sweep. Previous-format snapshots remain readable; upgrade all discovery agents before enabling new Web policies.
+- Enabled two previously inert monitoring unit-test suites in the existing validation runner. Added explicit 27-QM enumeration, timeout isolation, stale individual sample, runtime-path forwarding and registration lock tests.
+- Local source validation: 188 tests across 23 unittest suites passed using the available system Python and fixture dependencies; source scan, shell syntax and systemd fixture verification passed. NGINX executable and pinned Ansible controller were unavailable locally. GitHub CI supplies the pinned controller requirements; check the current branch run separately. No IBM MQ target was contacted.
+- The full installer still supports only the qualified vendor DEB layout (see `bin/check_contract.py`); inventory-driven helper arguments are not certification of arbitrary installation paths.
+- Old approved Web policy JSON lacks the new required runtime fields. Re-run the approved Web enrollment apply workflow to render policy on all nodes; don't hand-edit it or rotate credentials. Until updated, it fails closed.
+
+## Approved requirement evidence matrix
+
+| Requirement (RC7-SCOPE) | Source/fixture evidence | Remaining gate |
+|---|---|---|
+| 1. RC6 defect correction | Web argument mismatch and shared-file registration race fixed; previous behavior covered by regression tests | Reproduce and resolve actual RC6 connection issues |
+| 2. At least 27 QMs | Bulk plan fixture and 27-QM local discovery fixture | Measure three-node runtime capacity and load |
+| 3. Config-driven creation | Bulk plan/apply/resume and staged PKI | Real offline provisioning |
+| 4. Independent discovery | Per-QM state, timeout isolation, freshness | Real MQ output |
+| 5. Monitoring enrollment | Approved bulk integration with unique port map, OAM and verification; monitoring tests active | Real scrape and failover; no unknown-QM auto-adoption |
+| 6. Web registration | Approved additive registration, host-local lock, encrypted credential timer | Real IBM remote API and authenticated UI |
+| 7. Per-QM Active/Replica | Independent role parser and fixtures | Real multiple Active placements |
+| 8. Generic authentication repair | PKI/CHLAUTH/OAM/remote configuration preflight and diagnostics | Actual failed connection evidence and user-role tests |
+| 9. mTLS/JKS | Existing staged node-local certificate procedure, strict pins/aliases and Vault-derived password checks | External signing, import and real authentication; new-QM remote JKS preparation is still operator-assisted |
+| 10. Single-QM outage | Existing explicit lab approval and per-QM monitor stop/start acceptance | Real persistent-message/recovery test, all peers unchanged |
+| 11. RC6/offline preservation | Existing workflow and regression fixtures | Offline lab installation/replay |
+| 12. Qualification | Source regression evidence and qualification runbook | Mandatory lab, security, capacity and acceptance evidence |
+
 ## Not yet validated
 
 The following are release gates, not assumed successes:
@@ -44,7 +71,7 @@ The following are release gates, not assumed successes:
 5. Three-node failover tests with different QMs Active on different nodes, node loss, quorum loss and recovery.
 6. A newly provisioned QM through the full bulk workflow, including bridge user/channel/OAM creation, signed certificates, Web registration and automatic timer reconciliation.
 7. Missing/expired certificates, changed passwords, missing JKS/truststore, malformed CCDT, stale policy, duplicate remote name and partial command completion.
-8. Prometheus exporter discovery and monitoring reconciliation for newly created QMs; this is not part of the current implementation.
+8. Runtime verification of the existing approved bulk monitoring enrollment and automatic Active exporter handoff. Unapproved discovery never grants monitoring OAM or allocates ports.
 9. Load/performance qualification with the expected 27+ QMs and production message rates.
 
 ## Release decision
