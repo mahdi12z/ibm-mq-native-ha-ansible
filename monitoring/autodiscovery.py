@@ -496,6 +496,11 @@ def poll_once(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("mq_bin and absolute state_file are required")
     previous = load_state(state_file)
     state = discover(mq_bin)
+    node_identity = config.get("node_identity")
+    if node_identity is not None:
+        if not isinstance(node_identity, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", node_identity):
+            raise ValueError("invalid configured node identity")
+        state["node"] = node_identity
     approved = config.get("approved_qms", [])
     if not isinstance(approved, list) or len(set(approved)) != len(approved):
         raise ValueError("approved_qms must be a unique list")
@@ -519,6 +524,12 @@ def load_config(path: str) -> dict[str, Any]:
         raise ValueError("poll interval outside safe bounds")
     if not isinstance(data.get("mq_bin"), str) or not isinstance(data.get("state_file"), str):
         raise ValueError("mq_bin and state_file are required")
+    node_identity = data.get("node_identity")
+    if node_identity is not None and (
+        not isinstance(node_identity, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", node_identity)
+    ):
+        raise ValueError("invalid configured node identity")
     approved = data.get("approved_qms", [])
     if not isinstance(approved, list) or any(not isinstance(x, str) for x in approved):
         raise ValueError("approved_qms must be a list of QM names")
