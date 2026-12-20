@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-MQ = Path("/opt/mqm/bin")
+MQ = None  # Set only from the validated inventory supplied by the playbook.
 STAGE = "input"
 
 
@@ -208,7 +208,20 @@ def main():
     parser.add_argument("--plan", required=True)
     parser.add_argument("--node", required=True)
     parser.add_argument("--active", action="store_true")
+    parser.add_argument("--mq-bin", required=True)
+    parser.add_argument("--mq-data-root", required=True)
+    parser.add_argument("--mq-installation", required=True)
     args = parser.parse_args()
+    global MQ
+    mq_bin = Path(args.mq_bin)
+    data_root = Path(args.mq_data_root)
+    require(mq_bin.is_absolute() and mq_bin.resolve() == mq_bin and mq_bin.is_dir(),
+            "Invalid inventory MQ binary path")
+    require(data_root.is_absolute() and data_root.resolve() == data_root and data_root.is_dir(),
+            "Invalid inventory MQ data root")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", args.mq_installation) is not None,
+            "Invalid MQ installation name")
+    MQ = mq_bin
     p = json.loads(args.plan)
     node = args.node
     cfg = p["config"].copy()
@@ -224,7 +237,7 @@ def main():
     for user in cfg["bridge_users"].values():
         groups = run(["id", "-nG", user]).decode().split()
         require(groups == [user], "Bridge identity must have only its private group")
-    pki = Path("/var/mqm/web/installations/Installation1/servers/mqweb/fourvm-security")
+    pki = Path(args.mq_data_root) / "web" / "installations" / args.mq_installation / "servers" / "mqweb" / "fourvm-security"
     STAGE = "web_properties"
     key = private_file(pki / "remote-key")
     verify_properties(run([MQ / "dspmqweb", "properties", "-a", "-c"]).decode(), str(key))
@@ -239,7 +252,7 @@ def main():
     require(hashlib.sha256(schema.read_bytes()).hexdigest() == p["schema_sha256"],
             "Installed CCDT schema differs from validated controller copy")
     STAGE = "application_checkpoint"
-    app = Path("/var/mqm/qmgrs") / qm / "ssl/application"
+    app = Path(args.mq_data_root) / "qmgrs" / qm / "ssl" / "application"
     require((app / ".app-complete").is_file() and not (app / ".app-complete").is_symlink()
             and (app / ".app-complete").read_text().strip() == p["app_fingerprint"],
             "Application activation checkpoint missing or changed")
