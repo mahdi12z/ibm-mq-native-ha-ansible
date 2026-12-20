@@ -14,7 +14,7 @@ The following checks passed on the recorded CI run for commit `7539015a26c262b4e
 - `bin/scan-source.py`
 - `bin/run validate inventories/example`
 - Python tests for IBM MQ Native HA parsing, command return codes, standalone classification, quorum and member consistency, state persistence, approval policy, role changes, reboot/stale-state handling, bounded subprocess execution, lock contention and SIGTERM shutdown.
-- Python tests for Web policy ownership, credential validation, three-member health gating, exact-registration no-op, missing-registration add/readback, and conflict refusal.
+- Python tests for Web policy ownership, credential validation, three-member/current-boot health gating, exact-registration no-op, missing-registration add/readback, and conflict refusal.
 - `systemd-analyze verify` for the Web reconciler service and timer unit templates.
 - Ansible syntax and repository validation performed by the CI workflow.
 
