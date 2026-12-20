@@ -1,0 +1,36 @@
+[Unit]
+Description=IBM MQ Web Console remote enrollment reconciliation for %i
+After=ibm-mq-autodiscovery.service
+Requires=ibm-mq-autodiscovery.service
+
+[Service]
+Type=oneshot
+User=mqm
+Group=mqm
+StateDirectory=ibm-mq-web-reconcile
+StateDirectoryMode=0750
+LoadCredentialEncrypted=remote_jks_password:/etc/credstore.encrypted/ibm-mq-web/%i
+ExecStart=/usr/bin/python3 /opt/mq-exporter/web_reconcile.py --qmgr %i --policy /etc/mq-exporter/web-policy/%i.json --credential %d/remote_jks_password
+TimeoutStartSec=300
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/opt/mqm /etc/mq-exporter /etc/credstore.encrypted
+InaccessiblePaths=/root /home
+LimitNOFILE=1024
