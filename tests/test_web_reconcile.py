@@ -71,10 +71,10 @@ class WebPolicyTests(WebTestHelpers, unittest.TestCase):
             path = pathlib.Path(d) / "policy.json"
             path.write_text(json.dumps(policy))
             path.chmod(0o640)
-            loaded = MODULE.load_policy(path, "FRA_FDCS", "mq02")
+            loaded = MODULE.load_policy(path, "FRA_FDCS", "mq02", expected_owner_uid=__import__("os").geteuid())
             self.assertTrue(loaded["approved"])
             with self.assertRaises(ValueError):
-                MODULE.load_policy(path, "FRA_FDCS", "mq03")
+                MODULE.load_policy(path, "FRA_FDCS", "mq03", expected_owner_uid=__import__("os").geteuid())
 
     def test_policy_requires_explicit_approval_and_exact_qm(self):
         with tempfile.TemporaryDirectory() as d:
@@ -99,7 +99,7 @@ class WebPolicyTests(WebTestHelpers, unittest.TestCase):
             link.unlink()
             real.chmod(0o660)
             with self.assertRaises(ValueError):
-                MODULE.load_policy(real, "FRA_FDCS", "mq02")
+                MODULE.load_policy(real, "FRA_FDCS", "mq02", expected_owner_uid=__import__("os").geteuid())
 
     def test_only_fully_healthy_three_member_group_is_eligible(self):
         with tempfile.TemporaryDirectory() as d:
