@@ -123,7 +123,7 @@
     daemon_reload: true
   when: web_reconcile_units.changed
 
-- name: Verify the per-QM Web reconciliation service and path units
+- name: Verify the per-QM Web reconciliation service and timer units
   ansible.builtin.command:
     argv:
       - systemd-analyze
