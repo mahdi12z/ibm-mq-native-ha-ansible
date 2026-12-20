@@ -19,10 +19,6 @@ class SystemdWebReconcileUnitTests(unittest.TestCase):
                 "[Service]\nType=oneshot\nExecStart=/usr/bin/true\n"
             )
             shutil.copyfile(
-                ROOT / "roles/mq_monitoring/templates/ibm-mq-autodiscovery.service.j2",
-                temp / "ibm-mq-autodiscovery-template.service",
-            )
-            shutil.copyfile(
                 ROOT / "roles/mq_monitoring/templates/ibm-mq-web-reconcile@.service.j2",
                 temp / "ibm-mq-web-reconcile@.service",
             )
