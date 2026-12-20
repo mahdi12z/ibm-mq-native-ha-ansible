@@ -9,16 +9,18 @@
 
 ## Automated evidence
 
-The following checks passed on the recorded CI run for commit `7539015a26c262b4ee461836b0104c6181203a24`:
+The following checks passed on the recorded CI run for commit `49ad37fcb379bc1edb0075e4d389bd68776d6443`:
 
 - `bin/scan-source.py`
 - `bin/run validate inventories/example`
-- Python tests for IBM MQ Native HA parsing, command return codes, standalone classification, quorum and member consistency, state persistence, approval policy, role changes, reboot/stale-state handling, bounded subprocess execution, lock contention and SIGTERM shutdown.
+- 34 Python tests for IBM MQ Native HA parsing, command return codes, standalone classification, quorum/member consistency, state persistence, node-scoped approval policy, role changes, stale-state handling, bounded subprocess execution, lock contention and SIGTERM shutdown.
+- 19 Web reconciler tests for policy/credential validation, current-boot and three-member health gating, exact-registration no-op, missing-registration add/readback, preflight/add failure and conflict refusal.
+- One systemd unit test validating the Web reconciler service and timer templates with `systemd-analyze verify`.
 - Python tests for Web policy ownership, credential validation, three-member/current-boot health gating, exact-registration no-op, missing-registration add/readback, and conflict refusal.
 - `systemd-analyze verify` for the Web reconciler service and timer unit templates.
 - Ansible syntax and repository validation performed by the CI workflow.
 
-Local environment checks also exercised `systemd-creds encrypt/decrypt` with host-bound credentials and systemd 257. This is a syntax/functional check on the development host, not proof of target-node behavior.
+Local environment checks also exercised `systemd-creds encrypt/decrypt` with host-bound credentials and systemd 257. The CI run on `49ad37f` completed successfully, including `bin/scan-source.py`, `bin/run validate inventories/example`, and Ansible syntax checks. This is a syntax/functional check on the development host, not proof of target-node behavior.
 
 ## Safety properties covered by tests
 
