@@ -1,0 +1,44 @@
+[Unit]
+Description=IBM MQ Native HA Auto Discovery (read-only)
+Documentation=https://github.com/mahdi12z/ibm-mq-native-ha-ansible/blob/feature/rc7-production-multi-qm/docs/AUTO-DISCOVERY.md
+After=network.target
+ConditionPathIsExecutable={{ mq_install_path }}/bin/dspmq
+
+[Service]
+Type=simple
+User=mqm
+Group=mqm
+StateDirectory=ibm-mq-autodiscovery
+StateDirectoryMode=0750
+ExecStart=/usr/bin/python3 /opt/mq-exporter/autodiscovery.py --config /etc/mq-exporter/autodiscovery.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+ReadOnlyPaths={{ mq_install_path }}
+ReadWritePaths=/var/lib/ibm-mq-autodiscovery
+InaccessiblePaths=/root /home
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target
