@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
 import socket
+import signal
+import threading
 import stat
 import subprocess
 import sys
@@ -216,7 +219,7 @@ def run_command(argv: list[str], timeout: int) -> subprocess.CompletedProcess[st
                           timeout=timeout, check=False, env=env)
 
 
-def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
+def discover(mq_bin: str, timeout: int = 8, stop_event: threading.Event | None = None) -> dict[str, Any]:
     binary_dir = Path(mq_bin)
     dspmq = binary_dir / "dspmq"
     if not binary_dir.is_absolute() or not dspmq.is_file() or dspmq.is_symlink():
@@ -224,9 +227,13 @@ def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
     listing = run_command([str(dspmq), "-o", "all"], timeout)
     if listing.returncode not in {0, 5}:
         raise RuntimeError("local queue manager enumeration failed")
+    if stop_event is not None and stop_event.is_set():
+        raise InterruptedError("autodiscovery shutdown requested")
     names = parse_local_qm_listing(listing.stdout)
     observations = []
     for name in names:
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError("autodiscovery shutdown requested")
         result = run_command([str(dspmq), "-m", name, "-o", "nativeha", "-x"], timeout)
         if result.returncode not in {0, 5}:
             observations.append({"qmgr": name, "classification": "unknown",
@@ -520,12 +527,12 @@ def load_approved_qms(policy_dir: str | Path, node_identity: str, expected_owner
     return sorted(set(approved))
 
 
-def poll_once(config: dict[str, Any]) -> dict[str, Any]:
+def poll_once(config: dict[str, Any], stop_event: threading.Event | None = None) -> dict[str, Any]:
     mq_bin, state_file = config.get("mq_bin"), config.get("state_file")
     if not isinstance(mq_bin, str) or not isinstance(state_file, str) or not Path(state_file).is_absolute():
         raise ValueError("mq_bin and absolute state_file are required")
     previous = load_state(state_file)
-    state = discover(mq_bin)
+    state = discover(mq_bin, stop_event=stop_event)
     node_identity = config.get("node_identity")
     if node_identity is not None:
         if not isinstance(node_identity, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", node_identity):
@@ -570,38 +577,52 @@ def load_config(path: str) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
-    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--once", action="store_true", help="perform one discovery pass")
     args = parser.parse_args()
     config = load_config(args.config)
     lock_path = Path(config["state_file"] + ".lock")
-    if lock_path.parent.is_symlink() or not lock_path.parent.is_dir():
-        raise SystemExit("unsafe state directory")
+    lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if lock_path.is_symlink():
+        raise SystemExit("unsafe lock file")
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     lock_stat = os.fstat(lock_fd)
     if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_uid != os.geteuid() or lock_stat.st_mode & 0o077:
         os.close(lock_fd)
         raise SystemExit("unsafe autodiscovery lock file")
+    stop_event = threading.Event()
+    old_sigterm = signal.signal(signal.SIGTERM, lambda *_: stop_event.set())
+    old_sigint = signal.signal(signal.SIGINT, lambda *_: stop_event.set())
     try:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("another autodiscovery instance is running")
-        while True:
+        interval = config.get("poll_interval_seconds", 30)
+        identity = config.get("node_identity") or socket.gethostname()
+        jitter_window = max(1, interval // 10)
+        jitter = int.from_bytes(hashlib.sha256(identity.encode("utf-8")).digest()[:2], "big") % jitter_window
+        while not stop_event.is_set():
             try:
-                state = poll_once(config)
-                print(json.dumps({"event": "discovery_complete",
-                                  "qmgr_count": len(state["queue_managers"]),
-                                  "unknown_count": sum(x["state"] == "unknown" for x in state["queue_managers"])}),
-                      flush=True)
+                state = poll_once(config, stop_event=stop_event)
+                print(json.dumps({
+                    "event": "discovery_complete",
+                    "qmgr_count": len(state["queue_managers"]),
+                    "unknown_count": sum(x["state"] == "unknown" for x in state["queue_managers"]),
+                }), flush=True)
             except Exception as exc:
-                print(json.dumps({"event": "discovery_failed", "error": type(exc).__name__}),
-                      file=sys.stderr, flush=True)
+                if stop_event.is_set():
+                    break
+                print(json.dumps({"event": "discovery_failed", "error": type(exc).__name__}), file=sys.stderr, flush=True)
                 if args.once:
                     return 1
             if args.once:
                 return 0
-            time.sleep(config.get("poll_interval_seconds", 30))
+            if stop_event.wait(interval + jitter):
+                break
+        return 0
     finally:
+        signal.signal(signal.SIGTERM, old_sigterm)
+        signal.signal(signal.SIGINT, old_sigint)
         os.close(lock_fd)
 
 
