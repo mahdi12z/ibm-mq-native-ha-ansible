@@ -86,3 +86,10 @@ bulk orchestration layer around the existing isolated single-QM workflow:
 See [bulk provisioning](BULK-QUEUE-MANAGERS.md), [capacity planning](CAPACITY-PLANNING.md)
 and [RC6 handover](RC6-HANDOVER.md). Backup/DR and automated in-place certificate
 rotation are not implemented. No new proxy or shared storage is introduced.
+
+
+## RC7 Native HA discovery and Web Console reconciliation
+
+RC7 adds a separate opt-in, read-only local discovery agent on each MQ node. It enumerates each local queue manager independently and records Native HA role, member, quorum and health evidence in an atomic state snapshot. Node identity is supplied by the Ansible inventory; it is not inferred from DNS. The discovery agent does not change MQ runtime state.
+
+For Web Console enrollment, the existing all-node Web apply workflow creates a root-owned node-scoped policy only after the approved plan, PKI prerequisites, preflight and remote-definition readback succeed. A per-QM systemd timer uses a host-bound encrypted credential and the existing IBM-aware helpers to verify the local state and add only a missing remote definition. Existing exact definitions and MQ application configuration are preserved. Dynamic Prometheus exporter enrollment is not part of this phase; see [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md).
