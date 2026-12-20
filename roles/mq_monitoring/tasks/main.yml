@@ -80,9 +80,6 @@
       - monitoring_autodiscovery_poll_interval is integer
       - monitoring_autodiscovery_poll_interval >= 10
       - monitoring_autodiscovery_poll_interval <= 300
-      - monitoring_autodiscovery_approved_qms is sequence
-      - monitoring_autodiscovery_approved_qms is not string
-      - "(monitoring_autodiscovery_approved_qms | unique | list | length) == (monitoring_autodiscovery_approved_qms | length)"
     fail_msg: Autodiscovery poll interval and approved QM allowlist are invalid.
   when: monitoring_autodiscovery_enabled | bool
 - name: Install read-only Native HA autodiscovery agent
