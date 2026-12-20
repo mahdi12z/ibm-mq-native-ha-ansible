@@ -234,6 +234,18 @@ class StateStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.validate_state(data)
 
+    def test_reject_duplicate_or_invalid_approved_qms(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "config.json"
+            for names in (["QM01", "QM01"], ["bad-name"]):
+                target.write_text(json.dumps({
+                    "mq_bin": "/opt/mqm/bin", "state_file": "/var/lib/mq/state.json",
+                    "poll_interval_seconds": 30, "approved_qms": names
+                }))
+                target.chmod(0o600)
+                with self.assertRaises(ValueError):
+                    MODULE.load_config(str(target))
+
     def test_reject_config_with_unsafe_poll_interval(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / "config.json"
