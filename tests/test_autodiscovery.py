@@ -79,13 +79,13 @@ class DiscoveryParserTests(unittest.TestCase):
 
 class DiscoveryExecutionTests(unittest.TestCase):
     def test_discovers_each_local_qm_and_keeps_non_nativeha_unknown(self):
-        listing = subprocess.CompletedProcess([], 0, "QMNAME(QM01) STATUS(Running)\\nQMNAME(QM02) STATUS(Running)\\n", "")
+        listing = subprocess.CompletedProcess([], 0, "QMNAME(QM01) STATUS(Running)\nQMNAME(QM02) STATUS(Running)\n", "")
         nativeha = subprocess.CompletedProcess([], 0, ACTIVE.replace("FRA_FDCS", "QM01"), "")
         not_nativeha = subprocess.CompletedProcess([], 36, "", "diagnostic text must not be persisted")
-        with patch.object(MODULE.Path, "is_file", return_value=True), \\
-             patch.object(MODULE, "run_command", side_effect=[listing, nativeha, not_nativeha]), \\
-             patch.object(MODULE, "boot_id", return_value="12345678-1234-1234-1234-123456789abc"), \\
-             patch.object(MODULE.socket, "gethostname", return_value="mq02"), \\
+        with patch.object(MODULE.Path, "is_file", return_value=True), \
+             patch.object(MODULE, "run_command", side_effect=[listing, nativeha, not_nativeha]), \
+             patch.object(MODULE, "boot_id", return_value="12345678-1234-1234-1234-123456789abc"), \
+             patch.object(MODULE.socket, "gethostname", return_value="mq02"), \
              patch.object(MODULE.time, "time", return_value=1700000000):
             state = MODULE.discover("/opt/mqm/bin")
         self.assertEqual([x["qmgr"] for x in state["queue_managers"]], ["QM01", "QM02"])
@@ -95,7 +95,7 @@ class DiscoveryExecutionTests(unittest.TestCase):
 
     def test_enumeration_failure_aborts_without_partial_state(self):
         failed = subprocess.CompletedProcess([], 1, "", "sensitive raw output")
-        with patch.object(MODULE.Path, "is_file", return_value=True), \\
+        with patch.object(MODULE.Path, "is_file", return_value=True), \
              patch.object(MODULE, "run_command", return_value=failed):
             with self.assertRaises(RuntimeError):
                 MODULE.discover("/opt/mqm/bin")
