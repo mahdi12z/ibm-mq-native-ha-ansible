@@ -58,8 +58,19 @@ def parse_local_qm_listing(output: str) -> list[str]:
     return sorted(names)
 
 
+def normalize_yes_no(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    lowered = value.strip().lower()
+    if lowered == "yes":
+        return True
+    if lowered == "no":
+        return False
+    return None
+
+
 def parse_nativeha(output: str, qm: str) -> dict[str, Any]:
-    """Validate a complete three-member local Native HA view."""
+    """Parse documented IBM MQ 10 Native HA output without promoting ambiguity."""
     qm = valid_qm_name(qm)
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     headers = [parse_fields(line) for line in lines if line.startswith("QMNAME(")]
@@ -68,50 +79,118 @@ def parse_nativeha(output: str, qm: str) -> dict[str, Any]:
     header = headers[0]
     if header.get("QMNAME") != qm:
         raise ValueError("Native HA response names a different queue manager")
+
     role = header.get("ROLE")
-    local_instance = header.get("INSTANCE")
-    if role not in {"Active", "Replica"} or not local_instance:
-        raise ValueError("unknown local Native HA role or instance")
-    quorum = re.fullmatch(r"([0-3])/3", header.get("QUORUM", ""))
-    if not quorum:
+    known_roles = {"Active", "Replica", "Unknown", "Leader", "Not configured"}
+    if role not in known_roles:
+        raise ValueError("unrecognized Native HA role")
+    group_role = header.get("GRPROLE") or None
+    known_group_roles = {"Live", "Recovery", "Pending live", "Pending recovery",
+                         "Unknown", "Not configured"}
+    if group_role is not None and group_role not in known_group_roles:
+        raise ValueError("unrecognized Native HA group role")
+
+    # IBM documents ROLE(Not configured) and GRPROLE(Not configured) for
+    # queue managers that are not configured for Native HA. Do not infer this
+    # state from a nonzero command exit or an unrecognized response.
+    if role == "Not configured" or group_role == "Not configured":
+        return {
+            "classification": "not_nativeha",
+            "state": "not_nativeha",
+            "qmgr": qm,
+            "role": "Not configured",
+            "group_role": group_role,
+            "reason": "nativeha_not_configured",
+        }
+
+    quorum_match = re.fullmatch(r"(\d+)/(\d+)", header.get("QUORUM", ""))
+    if not quorum_match:
         raise ValueError("invalid Native HA quorum")
-    quorum_members = int(quorum.group(1))
-    if header.get("INSYNC") not in {"yes", "no"}:
+    quorum_members, quorum_total = map(int, quorum_match.groups())
+    if quorum_total != 3 or not 0 <= quorum_members <= quorum_total:
+        raise ValueError("unexpected Native HA group size or quorum")
+
+    header_sync = normalize_yes_no(header.get("INSYNC"))
+    if header_sync is None:
         raise ValueError("invalid Native HA synchronization state")
-    members = [parse_fields(line) for line in lines if line.startswith("INSTANCE(")]
-    if len(members) != 3:
-        raise ValueError("Native HA view must contain exactly three members")
-    instances = [m.get("INSTANCE") for m in members]
-    if any(not x for x in instances) or len(set(instances)) != 3:
-        raise ValueError("missing or duplicate Native HA instance")
-    if any(m.get("ROLE") not in {"Active", "Replica"} for m in members):
-        raise ValueError("unknown peer role")
-    if sum(m["ROLE"] == "Active" for m in members) != 1:
-        raise ValueError("Native HA view must identify exactly one Active")
-    local = [m for m in members if m.get("INSTANCE") == local_instance]
-    if len(local) != 1 or local[0].get("ROLE") != role:
-        raise ValueError("local Native HA member is missing or inconsistent")
-    if local[0].get("INSYNC") != header["INSYNC"]:
-        raise ValueError("local synchronization state is inconsistent")
-    backlog = local[0].get("BACKLOG")
-    if backlog is None or not re.fullmatch(r"\d+", backlog):
-        raise ValueError("invalid local replication backlog")
-    if local[0].get("HASTATUS") not in {"Normal", "Warning", "Error"}:
-        raise ValueError("unknown local Native HA health state")
+
+    member_lines = [line for line in lines if line.startswith("INSTANCE(")]
+    members: list[dict[str, Any]] = []
+    local_instance = header.get("INSTANCE") or None
+    backlog_kb: int | None = None
+    local_status = "Unknown"
+    allowed_statuses = {"Normal", "Checking", "Synchronizing", "Rebasing",
+                        "Disk full", "Disconnected", "Unknown"}
+
+    for line in member_lines:
+        fields = parse_fields(line)
+        instance = fields.get("INSTANCE")
+        member_role = fields.get("ROLE")
+        member_sync = normalize_yes_no(fields.get("INSYNC"))
+        status = fields.get("HASTATUS")
+        if not instance or member_role not in known_roles - {"Not configured"}:
+            raise ValueError("invalid Native HA member identity or role")
+        if member_sync is None or status not in allowed_statuses:
+            raise ValueError("invalid Native HA member health fields")
+        members.append({
+            "instance": instance,
+            "role": member_role,
+            "in_sync": member_sync,
+            "ha_status": status,
+        })
+
+    if members:
+        instance_names = [member["instance"] for member in members]
+        if len(members) != 3 or len(set(instance_names)) != 3:
+            raise ValueError("Native HA view must contain exactly three unique members")
+        if role in {"Active", "Replica"}:
+            if sum(member["role"] == "Active" for member in members) != 1:
+                raise ValueError("Native HA view must identify exactly one Active")
+            local = [member for member in members if member["instance"] == local_instance]
+            if len(local) != 1 or local[0]["role"] != role:
+                raise ValueError("local Native HA member is missing or inconsistent")
+            if local[0]["in_sync"] != header_sync:
+                raise ValueError("local synchronization state is inconsistent")
+            local_fields = [parse_fields(line) for line in member_lines
+                            if parse_fields(line).get("INSTANCE") == local_instance]
+            if len(local_fields) != 1:
+                raise ValueError("ambiguous local Native HA member")
+            backlog = local_fields[0].get("BACKLOG")
+            if backlog is None or not re.fullmatch(r"\d+", backlog):
+                raise ValueError("invalid local replication backlog")
+            backlog_kb = int(backlog)
+            local_status = local[0]["ha_status"]
+        elif local_instance:
+            local = [member for member in members if member["instance"] == local_instance]
+            if len(local) > 1:
+                raise ValueError("ambiguous local Native HA member")
+            if local:
+                local_status = local[0]["ha_status"]
+    elif role in {"Active", "Replica"}:
+        raise ValueError("missing Native HA member list")
+
     return {
-        "classification": "nativeha", "qmgr": qm, "role": role,
+        "classification": "nativeha",
+        "state": "observed",
+        "qmgr": qm,
+        "role": role,
         "local_instance": local_instance,
-        "members": [{"instance": m["INSTANCE"], "role": m["ROLE"],
-                     "in_sync": m.get("INSYNC") == "yes",
-                     "ha_status": m.get("HASTATUS", "unknown")}
-                    for m in sorted(members, key=lambda x: x["INSTANCE"])],
-        "quorum_members": quorum_members, "quorum_total": 3,
-        "in_sync": header["INSYNC"] == "yes",
-        "backlog_kilobytes": int(backlog), "ha_status": local[0]["HASTATUS"],
-        "group_lsn": header.get("GRPLSN"),
-        "healthy_local_active": (role == "Active" and quorum_members >= 2
-                                 and header["INSYNC"] == "yes"
-                                 and local[0]["HASTATUS"] == "Normal"),
+        "members": sorted(members, key=lambda member: member["instance"]),
+        "quorum_members": quorum_members,
+        "quorum_total": quorum_total,
+        "in_sync": header_sync,
+        "backlog_kilobytes": backlog_kb,
+        "ha_status": local_status,
+        "group_lsn": header.get("GRPLSN") or None,
+        "group_name": header.get("GRPNAME") or None,
+        "group_role": group_role,
+        "healthy_local_active": (
+            role == "Active"
+            and quorum_members >= 2
+            and header_sync
+            and local_status == "Normal"
+            and group_role in {None, "Live"}
+        ),
     }
 
 
@@ -143,7 +222,7 @@ def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
     if not binary_dir.is_absolute() or not dspmq.is_file() or dspmq.is_symlink():
         raise ValueError("invalid IBM MQ binary directory")
     listing = run_command([str(dspmq), "-o", "all"], timeout)
-    if listing.returncode != 0:
+    if listing.returncode not in {0, 5}:
         raise RuntimeError("local queue manager enumeration failed")
     names = parse_local_qm_listing(listing.stdout)
     observations = []
@@ -186,48 +265,68 @@ def validate_state(state: Any) -> dict[str, Any]:
         if name in seen:
             raise ValueError("duplicate queue manager observation")
         seen.add(name)
-        if item.get("classification") not in {"nativeha", "unknown"}:
+        if item.get("classification") not in {"nativeha", "not_nativeha", "unknown"}:
             raise ValueError("invalid queue manager classification")
+        if item.get("classification") == "not_nativeha":
+            if item.get("state") != "not_nativeha" or item.get("reason") != "nativeha_not_configured":
+                raise ValueError("invalid non-NativeHA classification")
+            continue
         if item.get("state") not in {"observed", "unknown"}:
             raise ValueError("invalid queue manager state")
-        if item["classification"] == "nativeha":
-            if item["state"] != "observed":
-                raise ValueError("Native HA observation state mismatch")
-            if item.get("role") not in {"Active", "Replica"}:
-                raise ValueError("invalid Native HA role in state")
-            if not isinstance(item.get("local_instance"), str) or not item["local_instance"]:
-                raise ValueError("invalid Native HA local instance")
-            if type(item.get("quorum_members")) is not int or item["quorum_members"] not in {0, 1, 2, 3}:
-                raise ValueError("invalid Native HA quorum member count")
-            if item.get("quorum_total") != 3:
-                raise ValueError("invalid Native HA quorum total")
-            if type(item.get("in_sync")) is not bool or type(item.get("healthy_local_active")) is not bool:
-                raise ValueError("invalid Native HA health flags")
-            if type(item.get("backlog_kilobytes")) is not int or item["backlog_kilobytes"] < 0:
-                raise ValueError("invalid Native HA backlog")
-            if item.get("ha_status") not in {"Normal", "Warning", "Error"}:
-                raise ValueError("invalid Native HA health status")
-            members = item.get("members")
-            if not isinstance(members, list) or len(members) != 3:
-                raise ValueError("invalid Native HA member list")
-            member_ids = []
-            for member in members:
-                if not isinstance(member, dict) or not isinstance(member.get("instance"), str) or not member["instance"]:
-                    raise ValueError("invalid Native HA member")
-                if member.get("role") not in {"Active", "Replica"}:
-                    raise ValueError("invalid Native HA peer role")
-                if type(member.get("in_sync")) is not bool or member.get("ha_status") not in {"Normal", "Warning", "Error", "unknown"}:
-                    raise ValueError("invalid Native HA peer health")
-                member_ids.append(member["instance"])
-            if len(set(member_ids)) != 3 or item["local_instance"] not in member_ids:
-                raise ValueError("duplicate or missing Native HA member")
-            if item.get("group_lsn") is not None and not isinstance(item.get("group_lsn"), str):
-                raise ValueError("invalid Native HA group LSN")
-        else:
+        if item["classification"] == "unknown":
             if item["state"] != "unknown" or item.get("reason") not in {
                 "nativeha_query_failed", "nativeha_output_unrecognized"
             }:
                 raise ValueError("unknown observation state mismatch")
+            continue
+
+        if item["state"] != "observed":
+            raise ValueError("Native HA observation state mismatch")
+        if item.get("role") not in {"Active", "Replica", "Unknown", "Leader"}:
+            raise ValueError("invalid Native HA role in state")
+        local_instance = item.get("local_instance")
+        if local_instance is not None and (not isinstance(local_instance, str) or not local_instance):
+            raise ValueError("invalid Native HA local instance")
+        if type(item.get("quorum_members")) is not int or item["quorum_members"] not in {0, 1, 2, 3}:
+            raise ValueError("invalid Native HA quorum member count")
+        if item.get("quorum_total") != 3:
+            raise ValueError("invalid Native HA quorum total")
+        if type(item.get("in_sync")) is not bool or type(item.get("healthy_local_active")) is not bool:
+            raise ValueError("invalid Native HA health flags")
+        backlog = item.get("backlog_kilobytes")
+        if backlog is not None and (type(backlog) is not int or backlog < 0):
+            raise ValueError("invalid Native HA backlog")
+        allowed_statuses = {"Normal", "Checking", "Synchronizing", "Rebasing",
+                            "Disk full", "Disconnected", "Unknown"}
+        if item.get("ha_status") not in allowed_statuses:
+            raise ValueError("invalid Native HA health status")
+        group_role = item.get("group_role")
+        if group_role is not None and group_role not in {
+            "Live", "Recovery", "Pending live", "Pending recovery", "Unknown"
+        }:
+            raise ValueError("invalid Native HA group role")
+        members = item.get("members")
+        if not isinstance(members, list) or len(members) not in {0, 3}:
+            raise ValueError("invalid Native HA member list")
+        member_ids = []
+        for member in members:
+            if not isinstance(member, dict) or not isinstance(member.get("instance"), str) or not member["instance"]:
+                raise ValueError("invalid Native HA member")
+            if member.get("role") not in {"Active", "Replica", "Unknown", "Leader"}:
+                raise ValueError("invalid Native HA peer role")
+            if type(member.get("in_sync")) is not bool or member.get("ha_status") not in allowed_statuses:
+                raise ValueError("invalid Native HA peer health")
+            member_ids.append(member["instance"])
+        if members and (len(set(member_ids)) != 3 or (local_instance and local_instance not in member_ids)):
+            raise ValueError("duplicate or missing Native HA member")
+        if item["role"] in {"Active", "Replica"} and (
+            len(members) != 3 or not local_instance or backlog is None
+        ):
+            raise ValueError("incomplete Active/Replica Native HA observation")
+        if item.get("group_lsn") is not None and not isinstance(item.get("group_lsn"), str):
+            raise ValueError("invalid Native HA group LSN")
+        if item.get("group_name") is not None and not isinstance(item.get("group_name"), str):
+            raise ValueError("invalid Native HA group name")
     return state
 
 
