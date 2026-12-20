@@ -13,7 +13,11 @@ version="${3:?Exact MQ version}"
 command -v go gcc git python3
 test -r "$mq/inc/cmqc.h"
 test -r "$mq/lib64/libmqm_r.so"
-"$mq/bin/dspmqver" -f 2 | grep -Fx "$version"
+actual_version="$("$mq/bin/dspmqver" -b -f 2)"
+if [[ "$actual_version" != "$version" ]]; then
+    printf 'MQ version mismatch: expected %s, got %s\n' "$version" "$actual_version" >&2
+    exit 1
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git clone --branch v6.0.0 --depth 1 https://github.com/ibm-messaging/mq-metric-samples.git "$work/src"
