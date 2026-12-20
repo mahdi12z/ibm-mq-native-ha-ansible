@@ -173,6 +173,32 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
                     MODULE.reconcile(policy, "/credential")
                 run.assert_not_called()
 
+    def test_preflight_failure_never_attempts_remote_registration(self):
+        with tempfile.TemporaryDirectory() as d:
+            policy = self.policy(d)
+            self.write_snapshot(d, self.snapshot(d))
+            failed_preflight = subprocess.CompletedProcess([], 1, b"WEB_PREFLIGHT_STOP=truststore", b"")
+            with patch.object(MODULE, "read_credential", return_value=b"a" * 64):
+                with patch.object(MODULE, "helper", return_value=failed_preflight) as run:
+                    with self.assertRaisesRegex(RuntimeError, "web_preflight_failed"):
+                        MODULE.reconcile(policy, "/credential")
+                    self.assertEqual(run.call_count, 1)
+            self.assertFalse((pathlib.Path(d) / "checkpoints" / "FRA_FDCS.json").exists())
+
+    def test_add_failure_does_not_checkpoint_or_claim_success(self):
+        with tempfile.TemporaryDirectory() as d:
+            policy = self.policy(d)
+            self.write_snapshot(d, self.snapshot(d))
+            preflight = subprocess.CompletedProcess([], 0, b"WEB PREFLIGHT VERIFIED", b"")
+            missing = subprocess.CompletedProcess([], 10, b"REMOTE DEFINITION ABSENT", b"")
+            failed_add = subprocess.CompletedProcess([], 1, b"REGISTER_STOP=command_failed", b"")
+            with patch.object(MODULE, "read_credential", return_value=b"a" * 64):
+                with patch.object(MODULE, "helper", side_effect=[preflight, missing, failed_add]) as run:
+                    with self.assertRaisesRegex(RuntimeError, "web_registration_failed"):
+                        MODULE.reconcile(policy, "/credential")
+                    self.assertEqual(run.call_count, 3)
+            self.assertFalse((pathlib.Path(d) / "checkpoints" / "FRA_FDCS.json").exists())
+
     def test_credential_symlink_and_bad_secret_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             real = pathlib.Path(d) / "real"
