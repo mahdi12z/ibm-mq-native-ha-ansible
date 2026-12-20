@@ -132,7 +132,7 @@ class ApprovedWebPolicyTests(unittest.TestCase):
             (directory / "QM01.json").symlink_to(target)
             (directory / "bad.json").write_text("{bad")
             (directory / "bad.json").chmod(0o640)
-            self.assertEqual(MODULE.load_approved_qms(directory, "mq02"), [])
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq02", expected_owner_uid=__import__("os").geteuid()), [])
 
 
 class ReconciliationStateTests(unittest.TestCase):
