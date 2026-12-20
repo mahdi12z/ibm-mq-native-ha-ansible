@@ -159,7 +159,7 @@
 - Tasks 1–4: implemented and covered by automated tests on the feature branch.
 - Task 5: not implemented; Prometheus exporter enrollment remains static/inventory-driven.
 - Task 6: operator docs, upgrade/rollback and validation record added; dry-run CLI deferred.
-- Task 7: CI/static validation passed for commit `49ad37fcb379bc1edb0075e4d389bd68776d6443`; live MQ/HA/Web/mTLS/failover/scale qualification remains outstanding.
+- Task 7: CI/static validation passed for commit `828f6ab429895d138ecb3f3224f26345828799b0`; live MQ/HA/Web/mTLS/failover/scale qualification remains outstanding.
 
 ## Acceptance boundaries
 
