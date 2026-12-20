@@ -2,7 +2,7 @@
 Description=IBM MQ Native HA Auto Discovery (read-only)
 Documentation=https://github.com/mahdi12z/ibm-mq-native-ha-ansible/blob/feature/rc7-production-multi-qm/docs/AUTO-DISCOVERY.md
 After=network.target
-ConditionPathIsExecutable={{ mq_install_path }}/bin/dspmq
+ConditionFileIsExecutable={{ mq_install_path }}/bin/dspmq
 
 [Service]
 Type=simple
