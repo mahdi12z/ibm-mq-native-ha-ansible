@@ -235,6 +235,8 @@ def discover(mq_bin: str, timeout: int = 8, stop_event: threading.Event | None =
         if stop_event is not None and stop_event.is_set():
             raise InterruptedError("autodiscovery shutdown requested")
         result = run_command([str(dspmq), "-m", name, "-o", "nativeha", "-x"], timeout)
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError("autodiscovery shutdown requested")
         if result.returncode not in {0, 5}:
             observations.append({"qmgr": name, "classification": "unknown",
                                  "state": "unknown", "reason": "nativeha_query_failed"})
@@ -543,6 +545,8 @@ def poll_once(config: dict[str, Any], stop_event: threading.Event | None = None)
         raise ValueError("web_policy_dir must be an absolute path")
     approved = load_approved_qms(policy_dir, state["node"])
     state["transitions"] = reconcile_observation(previous, state, approved)
+    if stop_event is not None and stop_event.is_set():
+        raise InterruptedError("autodiscovery shutdown requested")
     atomic_write_state(state_file, state)
     return state
 
