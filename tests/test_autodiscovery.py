@@ -112,6 +112,29 @@ class DiscoveryExecutionTests(unittest.TestCase):
                 MODULE.discover("/opt/mqm/bin")
 
 
+class ApprovedWebPolicyTests(unittest.TestCase):
+    def test_only_root_owned_node_scoped_approved_policy_is_accepted(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = pathlib.Path(d) / "web-policy"
+            directory.mkdir(mode=0o750)
+            policy = {"approved": True, "qmgr": "FRA_FDCS", "node": "mq02"}
+            (directory / "FRA_FDCS.json").write_text(json.dumps(policy))
+            (directory / "FRA_FDCS.json").chmod(0o640)
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq02"), ["FRA_FDCS"])
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq03"), [])
+
+    def test_symlink_and_invalid_policy_are_never_approved(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = pathlib.Path(d) / "web-policy"
+            directory.mkdir(mode=0o750)
+            target = pathlib.Path(d) / "target.json"
+            target.write_text(json.dumps({"approved": True, "qmgr": "QM01", "node": "mq02"}))
+            (directory / "QM01.json").symlink_to(target)
+            (directory / "bad.json").write_text("{bad")
+            (directory / "bad.json").chmod(0o640)
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq02"), [])
+
+
 class ReconciliationStateTests(unittest.TestCase):
     def observation(self, qm="FRA_FDCS", role="Active", observed=1700000000,
                     boot="12345678-1234-1234-1234-123456789abc"):
@@ -245,17 +268,16 @@ class StateStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.load_config(str(target))
 
-    def test_reject_duplicate_or_invalid_approved_qms(self):
+    def test_reject_relative_web_policy_directory(self):
         with tempfile.TemporaryDirectory() as d:
             target = pathlib.Path(d) / "config.json"
-            for names in (["QM01", "QM01"], ["bad-name"]):
-                target.write_text(json.dumps({
-                    "mq_bin": "/opt/mqm/bin", "state_file": "/var/lib/mq/state.json",
-                    "poll_interval_seconds": 30, "approved_qms": names
-                }))
-                target.chmod(0o600)
-                with self.assertRaises(ValueError):
-                    MODULE.load_config(str(target))
+            target.write_text(json.dumps({
+                "mq_bin": "/opt/mqm/bin", "state_file": "/var/lib/mq/state.json",
+                "poll_interval_seconds": 30, "web_policy_dir": "relative/policies"
+            }))
+            target.chmod(0o600)
+            with self.assertRaises(ValueError):
+                MODULE.load_config(str(target))
 
     def test_reject_config_with_unsafe_poll_interval(self):
         with tempfile.TemporaryDirectory() as d:
