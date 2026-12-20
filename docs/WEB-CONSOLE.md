@@ -35,9 +35,7 @@ The client-side CCDT contains all three DNS endpoints in stable inventory alias 
 it does not change just because the Active moves. It does not configure or use MQ channel
 username/password authentication. Browser authentication is unchanged.
 
-This is not yet a completely automatic certificate/bridge provisioning solution: the
-dedicated remote-admin trust chain, certificates, bridge channel/rules, and OAM must
-already be prepared and approved as described below. It does not repair or adopt
+The approved add-QM application workflow creates the per-QM `FOURVM.WEB.SVRCONN` bridge channel, deny-by-default CHLAUTH mappings and minimum bridge OAM from the existing templates. The base installation creates the three non-privileged bridge OS identities (`mqrweb1/2/3`) once on all MQ nodes; they are reused, not manually created per QM. The remaining per-QM external step is remote-admin PKI: sign the node-local CSRs and provide the approved remote-admin CA, client leaves and server trust chain, then import/verify the JKS material. `add-qm-web` validates those artifacts and registers the remote definition. It does not repair or adopt
 arbitrary manual runtime QMs (including an existing failing FRA_FDCS), and no production
 or live MQ connection has been tested. Do not copy one peer's keystore identity or global
 remote encryption key to another node. Keep the application and web-management channels
