@@ -203,6 +203,15 @@ def reconcile(policy: dict[str, Any], credential_path: str | Path) -> str:
     snapshot = autodiscovery.load_state(policy["state_file"])
     if snapshot is None or snapshot["node"] != policy["node"]:
         raise ValueError("local Native HA discovery state is missing or belongs to another node")
+    item = healthy_nativeha_for_web(snapshot, qmgr)
+    secret = read_credential(credential_path)
+    plan_json = json.dumps(policy["plan"], separators=(",", ":"))
+    verify_args = [sys.executable, policy["verify_helper"], "--plan", plan_json, "--node", policy["node"]]
+    if item["role"] == "Active":
+        verify_args.append("--active")
+    verified = helper(verify_args, secret=secret, timeout=180)
+    if verified.returncode != 0 or b"WEB PREFLIGHT VERIFIED" not in verified.stdout:
+        raise RuntimeError("web_preflight_failed")
 
     common = [
         "--bin-dir", policy["mq_bin"],
@@ -215,15 +224,6 @@ def reconcile(policy: dict[str, Any], credential_path: str | Path) -> str:
     if probe.returncode == 0:
         result = "already_registered"
     elif probe.returncode == 10:
-        item = healthy_nativeha_for_web(snapshot, qmgr)
-        secret = read_credential(credential_path)
-        plan_json = json.dumps(policy["plan"], separators=(",", ":"))
-        verify_args = [sys.executable, policy["verify_helper"], "--plan", plan_json, "--node", policy["node"]]
-        if item["role"] == "Active":
-            verify_args.append("--active")
-        verified = helper(verify_args, secret=secret, timeout=180)
-        if verified.returncode != 0 or b"WEB PREFLIGHT VERIFIED" not in verified.stdout:
-            raise RuntimeError("web_preflight_failed")
         registered = helper([sys.executable, policy["register_helper"], *common], secret=secret, timeout=240)
         if registered.returncode != 0 or b"REMOTE REGISTRATION READBACK: PASS" not in registered.stdout:
             raise RuntimeError("web_registration_failed")
