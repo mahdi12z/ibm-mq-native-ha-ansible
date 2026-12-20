@@ -18,7 +18,7 @@ RC7 adds optional local Native HA discovery and policy-gated Web Console remote-
 1. Check out `feature/rc7-production-multi-qm` and review the branch diff. Do not merge to `main` as part of this runbook.
 2. Run the repository validation command and verify the branch CI workflow is green.
 3. Deploy the monitoring role with `monitoring_autodiscovery_enabled: true` on all three nodes. Keep the existing exporter inventory and configuration unchanged.
-4. Verify `ibm-mq-autodiscovery.service` is active on all nodes and that each state snapshot reports the correct Ansible inventory node identity.
+4. Verify `ibm-mq-autodiscovery.service` is enabled and active on all nodes and that each state snapshot reports the correct Ansible inventory node identity.
 5. Check each node independently: QMs must be classified as Native HA, standalone/not-configured, or unknown. Unknown output must remain unknown; do not approve it.
 6. For a QM requiring automatic Web registration, run the existing `add-qm-web` apply workflow after application/channel/OAM and PKI prerequisites pass on all three nodes.
 7. The workflow waits for a fresh local discovery observation on all nodes. After successful Web preflight and exact remote readback, it creates the root-owned per-QM policy, host-bound encrypted credential, timer and one initial reconciliation.
