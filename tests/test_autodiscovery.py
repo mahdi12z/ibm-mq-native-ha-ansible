@@ -145,6 +145,18 @@ class StateStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.validate_state({"schema_version": 99})
 
+    def test_reject_corrupt_nativeha_fields_in_persisted_state(self):
+        valid = MODULE.parse_nativeha(ACTIVE, "FRA_FDCS")
+        valid.update(state="observed")
+        state = {"schema_version": 1, "node": "mq02",
+                 "boot_id": "12345678-1234-1234-1234-123456789abc",
+                 "observed_at_epoch": 1700000000, "queue_managers": [valid]}
+        MODULE.validate_state(state)
+        broken = json.loads(json.dumps(state))
+        broken["queue_managers"][0]["quorum_total"] = 9
+        with self.assertRaises(ValueError):
+            MODULE.validate_state(broken)
+
     def test_reject_duplicate_qm_and_invalid_classification(self):
         data = self.sample()
         data["queue_managers"].append(dict(data["queue_managers"][0]))
