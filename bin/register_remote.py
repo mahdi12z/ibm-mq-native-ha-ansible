@@ -143,6 +143,10 @@ def verify_definition(entry, args):
         vals = list(values_for(entry, key))
         if len(vals)!=1 or not isinstance(vals[0], str) or not vals[0].strip():
             bad.append(key)
+    # This workflow intentionally uses the certificate-mapped identity, not MQCSP credentials.
+    for key in ('username', 'password'):
+        if any(value not in (None, '') for value in values_for(entry, key)):
+            bad.append(key)
     return bad
 
 
@@ -165,6 +169,8 @@ def verify_existing(args):
     except (OSError, ValueError, KeyError, TypeError):
         print('READBACK_STOP=config_schema_or_access'); return 5
     matches = [e for e in entries if e.get('uniqueName') == args.name]
+    if any(e.get('qmgrName') == args.qm and e.get('uniqueName') != args.name for e in entries):
+        print('READBACK_STOP=duplicate_qm_definition'); return 5
     if not matches and not listed:
         print('REMOTE DEFINITION ABSENT'); return 10
     if len(matches) != 1 or not listed:

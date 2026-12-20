@@ -1,37 +1,53 @@
 ---
 - import_playbook: ../verify.yml
-- name: Explicitly approved single-node reboot on isolated lab only
-  hosts: mq_nodes
-  become: true
+- name: Explicitly approved common replica node reboot on isolated lab only
+  hosts: localhost
+  connection: local
+  become: false
   gather_facts: false
   any_errors_fatal: true
+  vars:
+    ha_qms: "{{ hostvars[groups.mq_nodes[0]].mq_queue_managers | map(attribute='name') | list }}"
   tasks:
-    - ansible.builtin.assert:
+    - name: Require full inventory and approved lab
+      ansible.builtin.assert:
         that:
-          - mq_license_profile == 'developer_lab'
+          - not ansible_check_mode
+          - groups.mq_nodes | length == 3
           - acceptance_target in groups.mq_nodes
-          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
-      run_once: true
+          - hostvars[item].mq_license_profile == 'developer_lab'
+          - hostvars[item].mq_queue_managers | map(attribute='name') | list | sort == ha_qms | sort
+      loop: '{{ groups.mq_nodes }}'
+
+    - name: Require target is Replica for every QM including all registered runtime QMs
+      ansible.builtin.include_tasks: tasks/native-ha-health.yml
+      vars:
+        ha_target_args: ['--reboot-target', '{{ acceptance_target }}']
+
     - ansible.builtin.pause:
-        prompt: 'One VM reboot. Confirm isolated lab, hypervisor recovery access, no concurrent maintenance. Type REBOOT'
+        prompt: >-
+          Reboot one VM {{ acceptance_target }} verified Replica for all QMs.
+          Confirm isolated lab, hypervisor recovery access, no concurrent maintenance. Type REBOOT
       register: approval
-      run_once: true
+
     - ansible.builtin.assert:
         that: approval.user_input | trim == 'REBOOT'
-      run_once: true
-    - ansible.builtin.reboot:
+
+    - name: Recheck complete multi-QM role matrix after approval
+      ansible.builtin.include_tasks: tasks/native-ha-health.yml
+      vars:
+        ha_target_args: ['--reboot-target', '{{ acceptance_target }}']
+
+    - name: Reboot only the approved common Replica host
+      ansible.builtin.reboot:
         reboot_timeout: 600
         post_reboot_delay: 10
         test_command: /usr/bin/true
-      when: inventory_hostname == acceptance_target
-    - name: Wait for local Native HA full quorum for every QM
-      ansible.builtin.command:
-        argv: ['{{ mq_install_path }}/bin/dspmq','-m','{{ item.name }}','-o',nativeha,'-x']
-      become_user: mqm
-      loop: '{{ mq_queue_managers }}'
-      register: recovered
-      changed_when: false
-      until: recovered.rc == 0 and 'QUORUM(3/3)' in recovered.stdout and (recovered.stdout | regex_findall('BACKLOG\\(0\\)') | length == 3) and (recovered.stdout | regex_findall('INSYNC\\(yes\\)') | length == 4)
-      retries: 90
-      delay: 5
+      delegate_to: '{{ acceptance_target }}'
+      become: true
+
+    - name: Wait for all three nodes to agree every QM has full quorum and sync
+      ansible.builtin.include_tasks: tasks/native-ha-health.yml
+      vars:
+        ha_health_retries: 90
 - import_playbook: ../verify.yml

@@ -1,0 +1,41 @@
+# Example only. Copy outside Git, set mode 0600, then edit all inputs.
+# Parent directory must exist. Pre-create an empty mode-0700 state directory.
+state_dir: /secure/example/bulk-batch-001
+# Explicitly authorize only after review of the computed plan and runtime capacity.
+authorize_add: false
+replication_ca_sha256: REPLACE_WITH_APPROVED_LOWERCASE_SHA256_FINGERPRINT
+# Preserve existing authoritative assignments; include every existing QM.
+monitoring_ports:
+  QM01: 9157
+discovery_port: 9160
+additional_reserved_ports: []
+port_pools:
+  replication: [9500, 9599]
+  listener: [14100, 14199]
+  monitoring: [9157, 9290]
+# These are illustrative estimates, not measured production capacity.
+capacity:
+  min_free_after_mib: 10240
+  per_qm_data_mib: 2048
+  max_queue_managers: 32
+defaults:
+  log_file_pages: 8192
+  log_primary: 10
+  log_secondary: 10
+queue_managers:
+  # Stable assignment by QM name; reserve explicit assignments first.
+  - name: QM02
+  - name: ORDER_QM
+    log_primary: 12
+    replication_port: 9505
+    listener_port: 14105
+    monitoring_port: 9165
+# Optional separately approved stages, before the next QM. Use private 0600 files.
+# integrations:
+#   monitoring_config: /secure/private/monitoring.yml
+#   applications:
+#     QM02: /secure/private/QM02-application.yml
+# For fresh QMs, use bulk-qm.sh web-enroll after application signing and Web prerequisites.
+# Include the following only if actual signed leaf pins are already available:
+#   web:
+#     QM02: /secure/private/QM02-web.yml

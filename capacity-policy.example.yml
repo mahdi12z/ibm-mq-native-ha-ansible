@@ -1,0 +1,14 @@
+# Template only. Replace every null with a positive integer derived from the
+# measured workload and organization's headroom policy. Do not copy to targets.
+active_cpu_millicores: null
+active_ram_mib: null
+active_fds: null
+active_threads: null
+data_mib_per_new_qm: null
+inode_reserve_per_new_qm: null
+host_cpu_reserve_millicores: null
+host_ram_reserve_mib: null
+host_fd_reserve: null
+host_threads_reserve: null
+disk_reserve_mib: null
+max_age_seconds: null
