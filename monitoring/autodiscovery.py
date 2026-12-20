@@ -490,6 +490,36 @@ def reconcile_observation(
     return events
 
 
+def load_approved_qms(policy_dir: str | Path, node_identity: str) -> list[str]:
+    """Read only root-owned, node-scoped Web approval markers; never trust names alone."""
+    directory = Path(policy_dir)
+    if directory.is_symlink():
+        raise ValueError("Web policy directory must not be a symlink")
+    if not directory.exists():
+        return []
+    directory_stat = directory.stat()
+    if not stat.S_ISDIR(directory_stat.st_mode) or directory_stat.st_uid != 0 or directory_stat.st_mode & 0o022:
+        raise ValueError("Web policy directory ownership or mode is unsafe")
+    approved: list[str] = []
+    for path in sorted(directory.glob("*.json")):
+        if path.is_symlink():
+            continue
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "r", encoding="utf-8") as source:
+                st = os.fstat(source.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022 or st.st_size > 2 * 1024 * 1024:
+                    continue
+                policy = json.loads(source.read(2 * 1024 * 1024 + 1))
+            name = valid_qm_name(policy.get("qmgr")) if isinstance(policy, dict) else None
+            if (path.name == f"{name}.json" and policy.get("approved") is True
+                    and policy.get("node") == node_identity):
+                approved.append(name)
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+    return sorted(set(approved))
+
+
 def poll_once(config: dict[str, Any]) -> dict[str, Any]:
     mq_bin, state_file = config.get("mq_bin"), config.get("state_file")
     if not isinstance(mq_bin, str) or not isinstance(state_file, str) or not Path(state_file).is_absolute():
@@ -501,9 +531,10 @@ def poll_once(config: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(node_identity, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", node_identity):
             raise ValueError("invalid configured node identity")
         state["node"] = node_identity
-    approved = config.get("approved_qms", [])
-    if not isinstance(approved, list) or len(set(approved)) != len(approved):
-        raise ValueError("approved_qms must be a unique list")
+    policy_dir = config.get("web_policy_dir", "/etc/mq-exporter/web-policy")
+    if not isinstance(policy_dir, str) or not Path(policy_dir).is_absolute():
+        raise ValueError("web_policy_dir must be an absolute path")
+    approved = load_approved_qms(policy_dir, state["node"])
     state["transitions"] = reconcile_observation(previous, state, approved)
     atomic_write_state(state_file, state)
     return state
@@ -530,13 +561,9 @@ def load_config(path: str) -> dict[str, Any]:
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", node_identity)
     ):
         raise ValueError("invalid configured node identity")
-    approved = data.get("approved_qms", [])
-    if not isinstance(approved, list) or any(not isinstance(x, str) for x in approved):
-        raise ValueError("approved_qms must be a list of QM names")
-    if len(set(approved)) != len(approved):
-        raise ValueError("approved_qms contains duplicates")
-    for name in approved:
-        valid_qm_name(name)
+    policy_dir = data.get("web_policy_dir", "/etc/mq-exporter/web-policy")
+    if not isinstance(policy_dir, str) or not Path(policy_dir).is_absolute():
+        raise ValueError("web_policy_dir must be an absolute path")
     return data
 
 
