@@ -19,14 +19,14 @@ ACTIVE = """QMNAME(FRA_FDCS) ROLE(Active) INSTANCE(fra02) INSYNC(yes) QUORUM(3/3
 class DiscoveryParserTests(unittest.TestCase):
     def test_parse_multiple_qms_sorted(self):
         self.assertEqual(MODULE.parse_local_qm_listing(
-            "QMNAME(ZETA) STATUS(Running)\\nQMNAME(QM01) STATUS(Ended normally)\\n"
+            "QMNAME(ZETA) STATUS(Running)\nQMNAME(QM01) STATUS(Ended normally)\n"
         ), ["QM01", "ZETA"])
 
     def test_empty_listing_is_valid(self):
         self.assertEqual(MODULE.parse_local_qm_listing(""), [])
 
     def test_duplicate_and_invalid_qm_names_rejected(self):
-        for output in ("QMNAME(QM01) STATUS(Running)\\nQMNAME(QM01) STATUS(Running)",
+        for output in ("QMNAME(QM01) STATUS(Running)\nQMNAME(QM01) STATUS(Running)",
                        "QMNAME(bad-name) STATUS(Running)"):
             with self.subTest(output=output), self.assertRaises(ValueError):
                 MODULE.parse_local_qm_listing(output)
