@@ -99,6 +99,8 @@
             (remote_pki_dir.stat.isdir | default(false) and remote_client_jks.stat.isreg | default(false)
              and remote_csr.stat.isreg | default(false))
           - web_pki_phase != 'import' or remote_client_jks.stat.isreg | default(false)
+          - web_pki_phase != 'import' or remote_csr.stat.isreg | default(false)
+          - web_pki_phase != 'import' or not remote_trust_jks.stat.exists
         fail_msg: Existing or partial PKI state detected; preserve it and investigate rather than overwrite.
     - name: Generate the node-local private key and CSR only when absent
       ansible.builtin.include_tasks: tasks/remote-csr.yml
@@ -137,6 +139,34 @@
       ansible.builtin.include_tasks: tasks/remote-receive.yml
       vars:
         endpoint_qm: "{{ qm.name }}"
+      when: web_pki_phase == 'import'
+    - name: Inspect imported client identity store
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/runmqktool", -list, -v, -keystore, "{{ remote_dir }}/client.jks", -storetype, JKS, -storepass:env, FOURVM_JKS]
+      become_user: mqm
+      environment:
+        FOURVM_JKS: "{{ remote_jks_password }}"
+      register: remote_client_store
+      changed_when: false
+      no_log: true
+      when: web_pki_phase == 'import'
+    - name: Inspect imported server trust store
+      ansible.builtin.command:
+        argv: ["{{ mq_install_path }}/bin/runmqktool", -list, -v, -keystore, "{{ remote_dir }}/trust.jks", -storetype, JKS, -storepass:env, FOURVM_JKS]
+      become_user: mqm
+      environment:
+        FOURVM_JKS: "{{ remote_jks_password }}"
+      register: remote_trust_store
+      changed_when: false
+      no_log: true
+      when: web_pki_phase == 'import'
+    - name: Require expected aliases in both JKS stores
+      ansible.builtin.assert:
+        that:
+          - "'remote-console' in remote_client_store.stdout"
+          - "'site-ca' in remote_client_store.stdout"
+          - "'server-ca' in remote_trust_store.stdout"
+      no_log: true
       when: web_pki_phase == 'import'
     - name: Report only the staged outcome
       ansible.builtin.debug:
