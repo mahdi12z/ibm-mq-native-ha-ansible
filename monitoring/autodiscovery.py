@@ -13,6 +13,7 @@ import json
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,7 +36,11 @@ def valid_qm_name(value: Any) -> str:
 
 
 def parse_fields(line: str) -> dict[str, str]:
-    return dict(FIELD_RE.findall(line))
+    pairs = FIELD_RE.findall(line)
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate fields in IBM MQ command output")
+    return fields
 
 
 def parse_local_qm_listing(output: str) -> list[str]:
@@ -123,9 +128,13 @@ def boot_id() -> str:
 def run_command(argv: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
     if not argv or not all(isinstance(x, str) and x for x in argv):
         raise ValueError("invalid command arguments")
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
+    mq_bin = Path(argv[0]).parent
+    install_root = mq_bin.parent
+    library_dirs = [str(install_root / "lib64"), str(install_root / "lib")]
+    env["LD_LIBRARY_PATH"] = ":".join(p for p in library_dirs if Path(p).is_dir())
     return subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=timeout, check=False,
-                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"})
+                          timeout=timeout, check=False, env=env)
 
 
 def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
@@ -198,8 +207,8 @@ def load_state(path: str | Path) -> dict[str, Any] | None:
         return None
     with os.fdopen(fd, "r", encoding="utf-8") as source:
         st = os.fstat(source.fileno())
-        if not os.path.isfile(target) or st.st_mode & 0o077:
-            raise ValueError("discovery state must be a private regular file")
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            raise ValueError("discovery state must be a private regular file owned by the service user")
         if st.st_size > MAX_STATE_BYTES:
             raise ValueError("discovery state exceeds size limit")
         raw = source.read(MAX_STATE_BYTES + 1)
@@ -217,6 +226,9 @@ def atomic_write_state(path: str | Path, state: dict[str, Any]) -> None:
     parent = target.parent
     if parent.is_symlink() or not parent.is_dir():
         raise ValueError("discovery state directory must exist and must not be a symlink")
+    parent_stat = parent.stat()
+    if parent_stat.st_uid != os.geteuid() or parent_stat.st_mode & 0o022:
+        raise ValueError("discovery state directory must be owned by the service user and not writable by others")
     encoded = (json.dumps(state, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     if len(encoded) > MAX_STATE_BYTES:
         raise ValueError("discovery state exceeds size limit")
@@ -252,8 +264,11 @@ def poll_once(config: dict[str, Any]) -> dict[str, Any]:
 
 def load_config(path: str) -> dict[str, Any]:
     p = Path(path)
-    if p.is_symlink() or not p.is_file() or p.stat().st_mode & 0o022:
-        raise ValueError("invalid or writable autodiscovery config")
+    if p.is_symlink() or not p.is_file():
+        raise ValueError("invalid autodiscovery config")
+    config_stat = p.stat()
+    if config_stat.st_uid != 0 or config_stat.st_mode & 0o022:
+        raise ValueError("autodiscovery config must be root-owned and not writable by group or others")
     data = json.loads(p.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("invalid autodiscovery config")
@@ -275,6 +290,10 @@ def main() -> int:
     if lock_path.parent.is_symlink() or not lock_path.parent.is_dir():
         raise SystemExit("unsafe state directory")
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    lock_stat = os.fstat(lock_fd)
+    if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_uid != os.geteuid() or lock_stat.st_mode & 0o077:
+        os.close(lock_fd)
+        raise SystemExit("unsafe autodiscovery lock file")
     try:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
