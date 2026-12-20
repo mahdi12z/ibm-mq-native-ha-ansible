@@ -228,7 +228,7 @@ def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
     observations = []
     for name in names:
         result = run_command([str(dspmq), "-m", name, "-o", "nativeha", "-x"], timeout)
-        if result.returncode != 0:
+        if result.returncode not in {0, 5}:
             observations.append({"qmgr": name, "classification": "unknown",
                                  "state": "unknown", "reason": "nativeha_query_failed"})
             continue
@@ -238,7 +238,6 @@ def discover(mq_bin: str, timeout: int = 8) -> dict[str, Any]:
             observations.append({"qmgr": name, "classification": "unknown",
                                  "state": "unknown", "reason": "nativeha_output_unrecognized"})
             continue
-        state["state"] = "observed"
         observations.append(state)
     return {"schema_version": SCHEMA_VERSION, "node": socket.gethostname(),
             "boot_id": boot_id(), "observed_at_epoch": int(time.time()),
