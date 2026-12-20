@@ -9,7 +9,7 @@
 
 ## Automated evidence
 
-The following checks passed on the recorded CI run for commit `49ad37fcb379bc1edb0075e4d389bd68776d6443`:
+The following checks passed on the recorded CI run for commit `828f6ab429895d138ecb3f3224f26345828799b0`:
 
 - `bin/scan-source.py`
 - `bin/run validate inventories/example`
@@ -20,7 +20,7 @@ The following checks passed on the recorded CI run for commit `49ad37fcb379bc1ed
 - `systemd-analyze verify` for the Web reconciler service and timer unit templates.
 - Ansible syntax and repository validation performed by the CI workflow.
 
-Local environment checks also exercised `systemd-creds encrypt/decrypt` with host-bound credentials and systemd 257. The CI run on `49ad37f` completed successfully, including `bin/scan-source.py`, `bin/run validate inventories/example`, and Ansible syntax checks. This is a syntax/functional check on the development host, not proof of target-node behavior.
+Local environment checks also exercised `systemd-creds encrypt/decrypt` with host-bound credentials and systemd 257. The CI run on `828f6ab` completed successfully, including `bin/scan-source.py`, `bin/run validate inventories/example`, and Ansible syntax checks. This is a syntax/functional check on the development host, not proof of target-node behavior.
 
 ## Safety properties covered by tests
 
