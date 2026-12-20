@@ -3,6 +3,8 @@ import json
 import pathlib
 import tempfile
 import subprocess
+import signal
+import threading
 from unittest.mock import patch
 import unittest
 
@@ -103,6 +105,54 @@ class DiscoveryExecutionTests(unittest.TestCase):
         self.assertEqual(state["queue_managers"][0]["role"], "Active")
         self.assertEqual(state["queue_managers"][1]["classification"], "not_nativeha")
         self.assertEqual(state["queue_managers"][1]["state"], "not_nativeha")
+
+    def test_run_command_uses_argv_and_bounded_timeout_without_shell(self):
+        result = subprocess.CompletedProcess([], 0, "ok", "")
+        argv = ["/opt/mqm/bin/dspmq", "-o", "all"]
+        with patch.object(MODULE.subprocess, "run", return_value=result) as run:
+            self.assertEqual(MODULE.run_command(argv, 8).stdout, "ok")
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], argv)
+        self.assertEqual(kwargs["timeout"], 8)
+        self.assertNotIn("shell", kwargs)
+
+    def test_run_command_timeout_is_propagated(self):
+        with patch.object(MODULE.subprocess, "run", side_effect=subprocess.TimeoutExpired(["dspmq"], 8)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                MODULE.run_command(["/opt/mqm/bin/dspmq"], 8)
+
+    def test_shutdown_event_stops_before_partial_snapshot_write(self):
+        stop = threading.Event()
+        stop.set()
+        listing = subprocess.CompletedProcess([], 5, "QMNAME(QM01) STATUS(Running)\n", "")
+        with patch.object(MODULE.Path, "is_dir", return_value=True):
+            with patch.object(MODULE.Path, "is_file", return_value=True):
+                with patch.object(MODULE, "run_command", return_value=listing) as run:
+                    with self.assertRaises(InterruptedError):
+                        MODULE.discover("/opt/mqm/bin", stop_event=stop)
+                    self.assertEqual(run.call_count, 1)
+
+    def test_main_exits_cleanly_on_sigterm(self):
+        with tempfile.TemporaryDirectory() as d:
+            config = {"mq_bin": "/opt/mqm/bin", "state_file": str(pathlib.Path(d) / "state.json"),
+                      "poll_interval_seconds": 10}
+            def trigger_signal(cfg, stop_event=None):
+                signal.raise_signal(signal.SIGTERM)
+                return {"queue_managers": []}
+            with patch.object(MODULE, "load_config", return_value=config):
+                with patch.object(MODULE, "poll_once", side_effect=trigger_signal):
+                    with patch.object(MODULE.sys, "argv", ["autodiscovery.py", "--config", "unused"]):
+                        self.assertEqual(MODULE.main(), 0)
+
+    def test_main_rejects_second_instance_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            config = {"mq_bin": "/opt/mqm/bin", "state_file": str(pathlib.Path(d) / "state.json"),
+                      "poll_interval_seconds": 10}
+            with patch.object(MODULE, "load_config", return_value=config):
+                with patch.object(MODULE.fcntl, "flock", side_effect=BlockingIOError):
+                    with patch.object(MODULE.sys, "argv", ["autodiscovery.py", "--config", "unused"]):
+                        with self.assertRaises(SystemExit):
+                            MODULE.main()
 
     def test_enumeration_failure_aborts_without_partial_state(self):
         failed = subprocess.CompletedProcess([], 1, "", "sensitive raw output")
