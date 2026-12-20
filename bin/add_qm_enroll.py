@@ -22,7 +22,8 @@ def enrollment(inv, site, request, config):
                "monitoring_cluster", "monitoring_migrate_legacy",
                "monitoring_discovery_bind_address", "monitoring_discovery_port",
                "monitoring_discovery_allowed_cidrs", "monitoring_discovery_proxy_exporters",
-               "monitoring_autodiscovery_enabled", "monitoring_autodiscovery_poll_interval"}
+               "monitoring_autodiscovery_enabled", "monitoring_autodiscovery_poll_interval",
+               "monitoring_autodiscovery_approved_qms"}
     require(not set(config)-allowed, "Unexpected monitoring configuration fields")
     require(isinstance(config.get("monitoring_bundle_dir"), str)
             and Path(config["monitoring_bundle_dir"]).is_absolute(), "Approved monitoring bundle required")
