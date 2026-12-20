@@ -4,9 +4,9 @@
 
 ## Scope and safety model
 
-The optional per-node systemd service enumerates the local IBM MQ installation and queries each discovered QM independently. It writes one atomic, private JSON snapshot per MQ node. It does not infer a standalone/non-NativeHA state from an unrecognized command response: those QMs remain `unknown`. A malformed, contradictory or incomplete Native HA view also remains unknown.
+The optional per-node systemd service enumerates the local IBM MQ installation and queries each discovered QM independently. It writes one atomic, private JSON snapshot per MQ node. It classifies a standalone/non-NativeHA QM only when IBM MQ explicitly reports `ROLE(Not configured)` or `GRPROLE(Not configured)`. Command failures and unrecognized output remain `unknown`. Documented transitional states such as `Synchronizing`, `Checking`, `Rebasing`, `Disk full`, `Disconnected`, and `Unknown` are preserved as observations and never promoted to healthy Active.
 
-The service is read-only with respect to IBM MQ. It does not create, start, stop, alter, or delete QMs; does not change Native HA elections; does not change OAM, CHLAUTH, CONNAUTH, listeners, channels, CCDT, TLS stores or mqweb remote registrations; and does not start/stop exporters. The local role for each QM is discovered separately, so a node can be Active for one QM and Replica for another.
+The parser follows IBM MQ 10 documented `dspmq -o all` and `dspmq -o nativeha -x` fields, including return code 5 (`Queue manager running`) as a successful command result when output is present. `INSYNC` is parsed case-insensitively. The service is read-only with respect to IBM MQ. It does not create, start, stop, alter, or delete QMs; does not change Native HA elections; does not change OAM, CHLAUTH, CONNAUTH, listeners, channels, CCDT, TLS stores or mqweb remote registrations; and does not start/stop exporters. The local role for each QM is discovered separately, so a node can be Active for one QM and Replica for another.
 
 ## Files and runtime
 
@@ -44,7 +44,7 @@ sudo journalctl -u ibm-mq-autodiscovery.service -n 50 --no-pager
 sudo -u mqm python3 -c 'import json; p="/var/lib/ibm-mq-autodiscovery/state.json"; d=json.load(open(p)); print(json.dumps({"node":d["node"],"observed_at_epoch":d["observed_at_epoch"],"queue_managers":[{"qmgr":q["qmgr"],"classification":q["classification"],"state":q["state"],"role":q.get("role")} for q in d["queue_managers"]]},indent=2))'
 ```
 
-Expected results: every local QM appears exactly once; a validated Native HA QM shows its local `Active` or `Replica` role, quorum, synchronization, member view and local backlog; QMs whose Native HA query cannot be validated show `unknown`. A quorum below 2/3 is retained as an observation but never marked healthy. Compare the three nodes' snapshots manually before any later cross-node reconciliation is approved.
+Expected results: every local QM appears exactly once; a validated Native HA QM shows its local `Active` or `Replica` role, quorum, synchronization, member view and local backlog; Explicitly non-NativeHA QMs show `not_nativeha`; QMs whose Native HA query cannot be validated show `unknown`. A quorum below 2/3 is retained as an observation but never marked healthy. Compare the three nodes' snapshots manually before any later cross-node reconciliation is approved.
 
 ## Failure and rollback
 
@@ -67,3 +67,8 @@ Phase 1 is not a cluster-wide consensus service. Each node owns and reports only
 ## Test evidence
 
 The new parser/state-store suite is `tests/test_autodiscovery.py`. It covers multi-QM enumeration parsing, strict three-member Native HA views, Active/Replica distinction, quorum-loss health gating, unknown-state fail-closed behavior, private atomic snapshots, symlink/mode/schema rejection, and enumeration failures. Passing unit tests do not replace runtime validation against the exact installed IBM MQ 10.0.0.5 build.
+
+## IBM MQ references
+
+- [IBM MQ 10: dspmq command reference](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=reference-dspmq-display-queue-managers) — documented return codes, Native HA roles, group roles and member health states.
+- [IBM MQ 10: viewing Native HA status](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=operating-viewing-status-native-ha-queue-managers) — representative Active, Replica, Unknown and Not configured outputs.
