@@ -68,6 +68,7 @@ controllers are not covered by this lock.
 - [Client connection](docs/CLIENT-CONNECTION.md), [Web console](docs/WEB-CONSOLE.md)
 - [Monitoring installation and acceptance](docs/MONITORING.md)
 - [Production qualification](docs/PRODUCTION-QUALIFICATION.md), [Add-QM application](docs/ADD-QM-APPLICATION.md)
+- [RC7 execution runbook (completed stages and remaining lab acceptance)](docs/RC7-EXECUTION-RUNBOOK-EN.md)
 - [Operations](docs/OPERATIONS.md), [Failover](docs/FAILOVER.md), [Backup/restore](docs/BACKUP-RESTORE.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [Validation](docs/VALIDATION.md), [GitHub publication](docs/GITHUB.md), [Changelog](CHANGELOG.md)
 
