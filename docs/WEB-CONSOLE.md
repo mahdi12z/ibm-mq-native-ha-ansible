@@ -35,11 +35,43 @@ The client-side CCDT contains all three DNS endpoints in stable inventory alias 
 it does not change just because the Active moves. It does not configure or use MQ channel
 username/password authentication. Browser authentication is unchanged.
 
-The approved add-QM application workflow creates the per-QM `FOURVM.WEB.SVRCONN` bridge channel, deny-by-default CHLAUTH mappings and minimum bridge OAM from the existing templates. The base installation creates the three non-privileged bridge OS identities (`mqrweb1/2/3`) once on all MQ nodes; they are reused, not manually created per QM. The remaining per-QM external step is remote-admin PKI: sign the node-local CSRs and provide the approved remote-admin CA, client leaves and server trust chain, then import/verify the JKS material. `add-qm-web` validates those artifacts and registers the remote definition. It does not repair or adopt
-arbitrary manual runtime QMs (including an existing failing FRA_FDCS), and no production
-or live MQ connection has been tested. Do not copy one peer's keystore identity or global
-remote encryption key to another node. Keep the application and web-management channels
-independent.
+The approved add-QM application workflow creates the per-QM `FOURVM.WEB.SVRCONN` bridge channel, deny-by-default CHLAUTH mappings and minimum bridge OAM from the existing templates. The base installation creates the three non-privileged bridge OS identities (`mqrweb1/2/3`) once on all MQ nodes; they are reused, not manually created per QM. JKS creation, local private-key generation, CSR collection, signed-certificate import and alias verification are automated by the staged `bin/add-qm-web-pki.sh` workflow below. The external CA must still approve/sign the three CSRs and supply the public trust certificates; no private key leaves its MQ node. The separate CMS trust addition and final Web preflight remain required before `add-qm-web.sh apply`. It does not repair or adopt arbitrary manual runtime QMs (including an existing failing FRA_FDCS), and no production or live MQ connection has been tested. Do not copy one peer's keystore identity or global remote encryption key to another node. Keep the application and web-management channels independent.
+
+### Automated node-local JKS workflow
+
+Run this only after the new QM is provisioned, the application bridge and OAM stage is complete, and the original encrypted Vault is available. The workflow is staged because the organization-controlled CA signing step must remain an explicit approval boundary.
+
+1. Generate a unique RSA-3072 private key and CSR on each MQ node. Private keys remain in that node's client.jks; only public CSRs are fetched to the controller.
+
+```bash
+bash bin/add-qm-web-pki.sh prepare "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
+```
+
+The public CSRs are collected under the immutable Web state directory: csr/<inventory-host>.csr. Send each CSR to the approved PKI team. The issued client certificate must have the exact expected bridge CN (mqrweb1, mqrweb2, or mqrweb3), clientAuth EKU, approved key usage, and a chain to the dedicated remote-admin CA. Do not send private keys.
+
+2. Place only the signed public material in the Web state bundle, preserving these exact names:
+
+- bundle/ca/remote-admin-<QM>.crt — dedicated remote-admin CA.
+- bundle/issued/<inventory-host>.crt — signed leaf corresponding to that node's CSR.
+- bundle/ca/application-server-<QM>.crt — application server CA used by the remote truststore.
+
+3. Update the private Web request's SHA-256 DER pins to the actual approved CA and leaf certificates. Then import the signed material into the node-local JKS stores:
+
+```bash
+bash bin/add-qm-web-pki.sh import "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
+```
+
+The import stage refuses missing files, symlinks, partial stores and an already-existing truststore rather than overwriting it. It imports the leaf into the existing CSR key entry (remote-console), the remote-admin CA as site-ca, and the application server CA into trust.jks as server-ca; it then checks the expected aliases. The existing per-node Vault-derived password convention is used without exposing the password in arguments or logs.
+
+4. On the new QM's three local CMS repositories, add the approved remote-admin CA under the documented remote-ca label using the existing controlled CMS procedure below. Do not change the application identity, existing CA labels, global mqweb remoteKeyfile, or any other QM. Run the normal read-only PKI/Web preflight and then the additive registration workflow:
+
+```bash
+bash bin/add-qm-web.sh plan "$INV" "$ADD" "$WEB"
+bash bin/add-qm-web.sh apply "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
+bash bin/add-qm-web.sh verify "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
+```
+
+If a stage is interrupted, preserve the node-local JKS, CSR, controller state and signed bundle. prepare can re-fetch an existing CSR when the matching JKS/CSR pair is intact. import deliberately refuses an existing trust.jks; inspect and verify a partially imported store before deciding on a separately reviewed recovery. Never delete or regenerate a private key to clear an error. A successful JKS import is not proof of TLS authentication or browser login.
 
 ### Prerequisites (read-only verification, no security bypass)
 
