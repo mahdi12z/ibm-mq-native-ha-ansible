@@ -11,9 +11,8 @@
   existing FRA_FDCS issue require runtime validation.
 - Full-inventory multi-QM Native HA role agreement, single-instance failover
   and common-replica reboot guards; no disruptive test on production.
-- Shared per-controller/UID cluster operation lock, read-only capacity
-  planning and public certificate expiry checks. No distributed lease or
-  automated certificate rotation.
+- Shared per-controller/UID cluster operation lock and public certificate
+  expiry checks. No distributed lease or automated certificate rotation.
 - Fresh snapshot-based discovery, healthy Active exporter gating, failure
   alerts, staggered reconciliation, 27-QM fixtures.
 - Update controller cryptography to 50.0.0 after dependency audit.
