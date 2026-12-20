@@ -57,8 +57,8 @@ def read_json_file(path: str | Path, *, owner_uid: int, max_bytes: int = MAX_POL
     return value
 
 
-def load_policy(path: str | Path, qmgr: str, node: str) -> dict[str, Any]:
-    policy = read_json_file(path, owner_uid=0)
+def load_policy(path: str | Path, qmgr: str, node: str, expected_owner_uid: int = 0) -> dict[str, Any]:
+    policy = read_json_file(path, owner_uid=expected_owner_uid)
     qmgr = valid_qm(qmgr)
     if policy.get("approved") is not True or policy.get("qmgr") != qmgr:
         raise ValueError("QM is not explicitly approved by the Web enrollment workflow")
