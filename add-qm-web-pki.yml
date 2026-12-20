@@ -1,0 +1,147 @@
+---
+# Staged node-local remote-admin JKS workflow for one approved new Native HA QM.
+# Private keys are generated and retained on their respective MQ nodes.
+- name: Load the original encrypted Vault for per-node JKS password derivation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Validate staged PKI phase and immutable plan
+      ansible.builtin.assert:
+        that:
+          - web_pki_phase in ['prepare', 'import']
+          - web_plan.base == add_qm_plan
+          - groups.mq_nodes | length == 3
+    - name: Decrypt original Vault without logging fields
+      ansible.builtin.include_vars:
+        file: "{{ web_plan.config.vault_file }}"
+        name: web_enrollment_vault
+      no_log: true
+    - name: Require original per-node credential mapping
+      ansible.builtin.assert:
+        that:
+          - web_enrollment_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+          - web_enrollment_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
+      no_log: true
+
+- name: Prepare or import remote-console JKS on each MQ node
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    qm: "{{ add_qm_plan.qm }}"
+    release_state_dir: "{{ web_plan.state_dir }}"
+    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+    remote_dir: "{{ mqweb_pki_dir }}/remote/{{ qm.name }}"
+    remote_jks_password: "{{ (hostvars.localhost.web_enrollment_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
+    web_bridge_identity: "{{ ['mqrweb1', 'mqrweb2', 'mqrweb3'][(groups.mq_nodes | sort).index(inventory_hostname)] }}"
+    endpoint:
+      key: "{{ inventory_hostname }}"
+      value:
+        cn: "{{ web_bridge_identity }}"
+        trust_domain: "remote-admin-{{ qm.name }}"
+  tasks:
+    - name: Enforce exact three-node supported installation and approved QM
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - web_pki_phase in ['prepare', 'import']
+          - web_plan.base == add_qm_plan
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - groups.mq_nodes | length == 3
+          - qm.name is match('^[A-Z][A-Z0-9_]{0,47}$')
+          - mq_install_path == '/opt/mqm'
+          - mq_data_root == '/var/mqm'
+          - mq_installation == 'Installation1'
+          - web_bridge_identity in ['mqrweb1', 'mqrweb2', 'mqrweb3']
+    - name: Verify the selected new QM is healthy and owned by the immutable add plan
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+          --data-root {{ mq_data_root | quote }} --allow-listener
+        executable: /usr/bin/python3
+      changed_when: false
+    - name: Inspect remote JKS directory without following symlinks
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}"
+        follow: false
+      register: remote_pki_dir
+    - name: Inspect existing client JKS
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/client.jks"
+        follow: false
+      register: remote_client_jks
+    - name: Inspect existing CSR
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/request.csr"
+        follow: false
+      register: remote_csr
+    - name: Inspect existing trust JKS
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/trust.jks"
+        follow: false
+      register: remote_trust_jks
+    - name: Refuse partial or symlinked JKS state
+      ansible.builtin.assert:
+        that:
+          - not (remote_pki_dir.stat.islnk | default(false))
+          - not (remote_client_jks.stat.islnk | default(false))
+          - not (remote_csr.stat.islnk | default(false))
+          - not (remote_trust_jks.stat.islnk | default(false))
+          - >-
+            (not remote_pki_dir.stat.exists and not remote_client_jks.stat.exists and
+             not remote_csr.stat.exists and not remote_trust_jks.stat.exists)
+            or
+            (remote_pki_dir.stat.isdir | default(false) and remote_client_jks.stat.isreg | default(false)
+             and remote_csr.stat.isreg | default(false))
+          - web_pki_phase != 'import' or remote_client_jks.stat.isreg | default(false)
+        fail_msg: Existing or partial PKI state detected; preserve it and investigate rather than overwrite.
+    - name: Generate the node-local private key and CSR only when absent
+      ansible.builtin.include_tasks: tasks/remote-csr.yml
+      when:
+        - web_pki_phase == 'prepare'
+        - not remote_client_jks.stat.exists
+    - name: Re-fetch the existing public CSR on safe prepare retries
+      ansible.builtin.fetch:
+        src: "{{ remote_dir }}/request.csr"
+        dest: "{{ release_state_dir }}/csr/{{ inventory_hostname }}.csr"
+        flat: true
+      when:
+        - web_pki_phase == 'prepare'
+        - remote_client_jks.stat.isreg | default(false)
+    - name: Require the signed remote-admin CA, node leaf and application server CA on controller
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - "{{ release_state_dir }}/bundle/ca/remote-admin-{{ qm.name }}.crt"
+        - "{{ release_state_dir }}/bundle/issued/{{ inventory_hostname }}.crt"
+        - "{{ release_state_dir }}/bundle/ca/application-server-{{ qm.name }}.crt"
+      delegate_to: localhost
+      become: false
+      register: signed_pki_files
+      when: web_pki_phase == 'import'
+    - name: Refuse missing, symlinked or empty signed PKI files
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+          - not (item.stat.islnk | default(false))
+          - item.stat.size | int > 0
+      loop: "{{ signed_pki_files.results | default([]) }}"
+      when: web_pki_phase == 'import'
+    - name: Import the externally signed remote-admin material into the node-local JKS
+      ansible.builtin.include_tasks: tasks/remote-receive.yml
+      vars:
+        endpoint_qm: "{{ qm.name }}"
+      when: web_pki_phase == 'import'
+    - name: Report only the staged outcome
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'CSR_READY: ' ~ inventory_hostname ~ '/' ~ qm.name
+             if web_pki_phase == 'prepare'
+             else 'JKS_IMPORTED: ' ~ inventory_hostname ~ '/' ~ qm.name ~
+             '; run the separate CMS trust and Web preflight before registration' }}
