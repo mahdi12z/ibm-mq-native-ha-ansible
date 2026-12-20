@@ -85,3 +85,8 @@ This mode verifies the immutable original plan and completed journal, validates 
 This is additive registration and readback, not automatic creation of Web bridge/JKS, and it does not prove browser connection or resolve the historical authentication issue. Complete real browser and failover acceptance in an approved lab. No existing Remote QM is overwritten. `validate` remains the original batch workflow validation and does not retroactively claim subsequent Web enrollment; rerun `web-enroll` to repeat registration/readback checks on that separate selection.
 
 There is no automatic rollback that deletes a QM, private key or messages. Stop at a failed checkpoint, preserve state and recover under [RECOVERY.md](RECOVERY.md). For deployment/upgrade use the approved release and lab qualification procedure; no operational certification is supplied by the local fixture tests.
+
+
+## RC7 Web Console automation
+
+For each QM that must appear automatically in the IBM MQ Web Console, include its approved Web enrollment in the bulk manifest and run the existing Web apply stage after application/channel/OAM provisioning. Once the all-node preflight and remote readback succeed, RC7 creates the per-node encrypted credential and reconciliation policy automatically (provided autodiscovery is active on all three nodes). This removes ongoing manual Web registration and does not require manually creating the bridge user/channel; those remain part of the approved application provisioning workflow. QMs without completed Web enrollment remain pending and are not auto-registered. See [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md).
