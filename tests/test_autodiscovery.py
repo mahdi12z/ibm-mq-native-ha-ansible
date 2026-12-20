@@ -120,8 +120,8 @@ class ApprovedWebPolicyTests(unittest.TestCase):
             policy = {"approved": True, "qmgr": "FRA_FDCS", "node": "mq02"}
             (directory / "FRA_FDCS.json").write_text(json.dumps(policy))
             (directory / "FRA_FDCS.json").chmod(0o640)
-            self.assertEqual(MODULE.load_approved_qms(directory, "mq02"), ["FRA_FDCS"])
-            self.assertEqual(MODULE.load_approved_qms(directory, "mq03"), [])
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq02", expected_owner_uid=__import__("os").geteuid()), ["FRA_FDCS"])
+            self.assertEqual(MODULE.load_approved_qms(directory, "mq03", expected_owner_uid=__import__("os").geteuid()), [])
 
     def test_symlink_and_invalid_policy_are_never_approved(self):
         with tempfile.TemporaryDirectory() as d:
