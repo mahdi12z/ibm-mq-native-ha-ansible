@@ -42,7 +42,7 @@ Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/ad
 
 For an installed three-node cluster, do not rerun the fresh installer. Use
 [Bulk Queue Managers](docs/BULK-QUEUE-MANAGERS.md), [Web Console](docs/WEB-CONSOLE.md),
-[Capacity Planning](docs/CAPACITY-PLANNING.md), [RC5 to RC6](docs/UPGRADE-RC6.md) and
+[RC5 to RC6](docs/UPGRADE-RC6.md) and
 the [developer handover](docs/RC6-HANDOVER.md). The bulk controller uses explicit
 private plans, deterministic port allocation and a sequential, checkpointed
 workflow. External signing, unknown partial states, new web identities and
