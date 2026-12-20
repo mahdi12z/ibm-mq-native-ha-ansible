@@ -128,10 +128,11 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             policy = self.policy(d)
             self.write_snapshot(d, self.snapshot(d))
+            preflight = subprocess.CompletedProcess([], 0, b"WEB PREFLIGHT VERIFIED", b"")
             result = subprocess.CompletedProcess([], 0, b"REMOTE REGISTRATION READBACK: PASS", b"")
-            with patch.object(MODULE, "helper", return_value=result) as run:
-                self.assertEqual(MODULE.reconcile(policy, "/missing/credential"), "already_registered")
-                self.assertEqual(run.call_count, 1)
+            with patch.object(MODULE, "read_credential", return_value=b"a" * 64), patch.object(MODULE, "helper", side_effect=[preflight, result]) as run:
+                self.assertEqual(MODULE.reconcile(policy, "/credential"), "already_registered")
+                self.assertEqual(run.call_count, 2)
             checkpoint = pathlib.Path(d) / "checkpoints" / "FRA_FDCS.json"
             self.assertTrue(checkpoint.is_file())
             with patch.object(MODULE, "helper") as run:
@@ -155,11 +156,12 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             policy = self.policy(d)
             self.write_snapshot(d, self.snapshot(d))
+            preflight = subprocess.CompletedProcess([], 0, b"WEB PREFLIGHT VERIFIED", b"")
             conflict = subprocess.CompletedProcess([], 5, b"READBACK_STOP=identifier_mismatch", b"")
-            with patch.object(MODULE, "helper", return_value=conflict) as run:
+            with patch.object(MODULE, "read_credential", return_value=b"a" * 64), patch.object(MODULE, "helper", side_effect=[preflight, conflict]) as run:
                 with self.assertRaisesRegex(RuntimeError, "existing_remote_definition_conflict"):
                     MODULE.reconcile(policy, "/credential")
-                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_count, 2)
 
     def test_missing_registration_on_unhealthy_group_does_not_mutate(self):
         with tempfile.TemporaryDirectory() as d:
@@ -169,7 +171,7 @@ class WebReconcileTests(WebTestHelpers, unittest.TestCase):
             with patch.object(MODULE, "helper", return_value=missing) as run:
                 with self.assertRaises(ValueError):
                     MODULE.reconcile(policy, "/credential")
-                self.assertEqual(run.call_count, 1)
+                run.assert_not_called()
 
     def test_credential_symlink_and_bad_secret_rejected(self):
         with tempfile.TemporaryDirectory() as d:
