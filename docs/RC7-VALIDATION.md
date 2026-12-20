@@ -44,6 +44,14 @@ Local environment checks also exercised `systemd-creds encrypt/decrypt` with hos
 - Old approved Web policy JSON lacks the new required runtime fields. Re-run the approved Web enrollment apply workflow to render policy on all nodes; don't hand-edit it or rotate credentials. Until updated, it fails closed.
 - Added staged new-QM JKS automation via add-qm-web-pki.sh: local key/CSR generation and fetch, then signed public certificate import into client.jks/trust.jks using the existing vendor runmqktool workflow. Private keys never leave their MQ node. External CA signing and CMS trust remain explicit gates; the new playbook has not yet been executed against IBM MQ targets.
 
+## PKI import and inventory-path hardening (2026-12-20)
+
+- The staged JKS import now runs a controller-side public-bundle validation before the MQ-node play starts. It verifies the dedicated remote-admin CA pin/constraints, all three CSR signatures and expected bridge subjects, issued leaf chain/validity/clientAuth EKU/key usage, CSR-to-leaf public-key equality, unique endpoint keys and configured leaf fingerprints. A failed preflight prevents the target-node import play from starting.
+- The validator accepts the immutable Web plan passed as JSON by Ansible, so the official wrapper does not need to reconstruct or guess controller paths. The original positional CLI remains supported.
+- Removed fixed `/opt/mqm`, `/var/mqm` and `Installation1` equality assumptions from the staged PKI playbook. It validates absolute inventory-provided MQ binary/data paths and a non-empty installation identifier, then derives all paths from those variables. The fixed `mqrweb1/2/3` identities remain deliberate because the base application bridge/OAM workflow provisions those exact identities; changing them would require a coordinated change to that workflow and is not silently configurable here.
+- Added regression coverage for valid CSR/leaf pairing, mismatched key, wrong subject, wrong fingerprint, controller preflight ordering and absence of fixed runtime paths in the PKI playbook.
+- CI evidence for this hardening commit: pending; do not treat the previous 188-test run as validation of these changes. No IBM MQ target was contacted.
+
 ## Approved requirement evidence matrix
 
 | Requirement (RC7-SCOPE) | Source/fixture evidence | Remaining gate |

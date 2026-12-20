@@ -61,7 +61,7 @@ The public CSRs are collected under the immutable Web state directory: csr/<inve
 bash bin/add-qm-web-pki.sh import "$INV" "$ADD" "$WEB" --ask-pass --ask-become-pass
 ```
 
-The import stage refuses missing files, symlinks, partial stores and an already-existing truststore rather than overwriting it. It imports the leaf into the existing CSR key entry (remote-console), the remote-admin CA as site-ca, and the application server CA into trust.jks as server-ca; it then checks the expected aliases. The existing per-node Vault-derived password convention is used without exposing the password in arguments or logs.
+Before any MQ node is modified, the controller validates the remote-admin CA constraints and pin, all three CSR signatures and exact expected subjects, each issued leaf's issuer, validity, clientAuth EKU, key usage, public-key match to its CSR, uniqueness and configured SHA-256 pin. The import stage refuses missing files, symlinks, partial stores and an already-existing truststore rather than overwriting it. It imports the leaf into the existing CSR key entry (remote-console), the remote-admin CA as site-ca, and the application server CA into trust.jks as server-ca; it then checks the expected aliases. The existing per-node Vault-derived password convention is used without exposing the password in arguments or logs.
 
 4. On the new QM's three local CMS repositories, add the approved remote-admin CA under the documented remote-ca label using the existing controlled CMS procedure below. Do not change the application identity, existing CA labels, global mqweb remoteKeyfile, or any other QM. Run the normal read-only PKI/Web preflight and then the additive registration workflow:
 

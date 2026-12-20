@@ -106,6 +106,67 @@ class Readback(unittest.TestCase):
             self.assertEqual(register_remote.verify_existing(self.args), 5)
 
 
+class RemotePKIImportValidation(unittest.TestCase):
+    def test_signed_leaf_must_match_csr_key_and_expected_bridge_cn(self):
+        from datetime import datetime, timedelta, timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
+        from remote_pki_validate import validate_remote_identity
+        from pki_policy import fingerprint
+
+        now = datetime.now(timezone.utc)
+        ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test Remote CA")])
+        ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name)
+              .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
+              .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(days=365))
+              .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+              .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                  key_encipherment=False, data_encipherment=False, key_agreement=False,
+                  key_cert_sign=True, crl_sign=True, encipher_only=None, decipher_only=None), critical=True)
+              .sign(ca_key, hashes.SHA256()))
+        identity_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mqrweb1")])
+        csr = x509.CertificateSigningRequestBuilder().subject_name(subject).sign(identity_key, hashes.SHA256())
+        leaf = (x509.CertificateBuilder().subject_name(subject).issuer_name(ca_name)
+                .public_key(identity_key.public_key()).serial_number(x509.random_serial_number())
+                .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(days=180))
+                .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                    key_encipherment=True, data_encipherment=False, key_agreement=False,
+                    key_cert_sign=False, crl_sign=False, encipher_only=None, decipher_only=None), critical=True)
+                .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+                .sign(ca_key, hashes.SHA256()))
+        csr_pem = csr.public_bytes(serialization.Encoding.PEM)
+        leaf_pem = leaf.public_bytes(serialization.Encoding.PEM)
+        result = validate_remote_identity(csr_pem, leaf_pem, ca, "mqrweb1", fingerprint(leaf), now)
+        self.assertEqual(result["certificate_sha256"], fingerprint(leaf))
+        with self.assertRaisesRegex(ValueError, "Remote leaf pin mismatch"):
+            validate_remote_identity(csr_pem, leaf_pem, ca, "mqrweb1", "0" * 64, now)
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        wrong_csr = x509.CertificateSigningRequestBuilder().subject_name(subject).sign(other_key, hashes.SHA256())
+        with self.assertRaisesRegex(ValueError, "CSR and certificate key mismatch"):
+            validate_remote_identity(wrong_csr.public_bytes(serialization.Encoding.PEM), leaf_pem,
+                                     ca, "mqrweb1", fingerprint(leaf), now)
+        with self.assertRaisesRegex(ValueError, "subject or CSR signature mismatch"):
+            validate_remote_identity(csr_pem, leaf_pem, ca, "wrong-cn", fingerprint(leaf), now)
+
+    def test_pki_import_preflight_precedes_all_mq_node_mutations(self):
+        import yaml
+        playbook = yaml.safe_load((ROOT / "add-qm-web-pki.yml").read_text())
+        self.assertEqual(playbook[0]["hosts"], "localhost")
+        names = [task.get("name", "") for task in playbook[0]["tasks"]]
+        validation = next(i for i, name in enumerate(names) if "Validate every signed remote-admin" in name)
+        self.assertLess(validation, len(names))
+        self.assertEqual(playbook[1]["hosts"], "mq_nodes")
+        self.assertIn("remote_pki_validate.py", str(playbook[0]["tasks"][validation]))
+        source = (ROOT / "add-qm-web-pki.yml").read_text()
+        for literal in ("/opt/mqm", "/var/mqm", "Installation1"):
+            self.assertNotIn(literal, source)
+
+
 class RegistrationLock(unittest.TestCase):
     def test_lock_is_shared_by_all_qms_and_released(self):
         with tempfile.TemporaryDirectory() as d:

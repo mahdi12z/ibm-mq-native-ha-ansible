@@ -12,6 +12,19 @@ from add_qm_web import web_plan
 from pki_policy import check_ca, check_leaf, fingerprint, read, spki
 
 
+def validate_remote_identity(csr_data, leaf_data, ca, cn, expected_pin, now=None):
+    now = now or datetime.now(timezone.utc)
+    csr = x509.load_pem_x509_csr(csr_data)
+    leaf = x509.load_pem_x509_certificate(leaf_data)
+    subject = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, cn)])
+    require(csr.is_signature_valid and csr.subject == subject and leaf.subject == subject,
+            "Remote identity subject or CSR signature mismatch")
+    check_leaf(leaf, ca, {"cn": cn, "dns": [], "ips": [], "eku": ["clientAuth"]}, now)
+    require(spki(csr) == spki(leaf), "CSR and certificate key mismatch")
+    require(fingerprint(leaf) == expected_pin, "Remote leaf pin mismatch")
+    return {"certificate_sha256": fingerprint(leaf), "public_key_sha256": spki(leaf)}
+
+
 def validate_public_bundle(p, directory, now=None):
     now = now or datetime.now(timezone.utc)
     directory = Path(directory)
@@ -47,29 +60,39 @@ def validate_public_bundle(p, directory, now=None):
     result = {}
     for index, node in enumerate(sorted(base["nodes"]), 1):
         cn = f"mqrweb{index}"
-        leaf = read(public_file(directory / (node + ".crt")))
-        csr = x509.load_pem_x509_csr(public_file(directory / (node + ".csr")).read_bytes())
-        subject = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, cn)])
-        require(csr.is_signature_valid and csr.subject == subject and leaf.subject == subject,
-                "Remote identity subject or CSR signature mismatch")
-        check_leaf(leaf, ca, {"cn": cn, "dns": [], "ips": [], "eku": ["clientAuth"]}, now)
-        require(spki(csr) == spki(leaf), "CSR and certificate key mismatch")
-        require(spki(leaf) not in keys, "Remote identity key reuse")
-        require(fingerprint(leaf) == cfg["node_client_sha256"][node], "Remote leaf pin mismatch")
-        keys.add(spki(leaf))
-        result[node] = {"certificate_sha256": fingerprint(leaf), "public_key_sha256": spki(leaf)}
+        identity = validate_remote_identity(
+            public_file(directory / (node + ".csr")).read_bytes(),
+            public_file(directory / (node + ".crt")).read_bytes(),
+            ca, cn, cfg["node_client_sha256"][node], now)
+        require(identity["public_key_sha256"] not in keys, "Remote identity key reuse")
+        keys.add(identity["public_key_sha256"])
+        result[node] = identity
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("inventory", "add", "web", "bundle"):
-        parser.add_argument(name, type=Path)
+    parser.add_argument("inventory", type=Path, nargs="?")
+    parser.add_argument("add", type=Path, nargs="?")
+    parser.add_argument("web", type=Path, nargs="?")
+    parser.add_argument("legacy_bundle", type=Path, nargs="?")
+    parser.add_argument("--plan-json")
+    parser.add_argument("--bundle", type=Path)
     args = parser.parse_args()
-    base = plan(load(args.inventory / "hosts.yml"),
-                load(args.inventory / "group_vars/all/site.yml"), load(args.add))
-    p = web_plan(base, load(args.web))
-    print(json.dumps(validate_public_bundle(p, args.bundle), sort_keys=True))
+    if args.plan_json is not None:
+        p = json.loads(args.plan_json)
+        bundle = args.bundle
+    else:
+        require(args.inventory and args.add and args.web and args.legacy_bundle,
+                "Use --plan-json/--bundle or the legacy four positional arguments")
+        base = plan(load(args.inventory / "hosts.yml"),
+                    load(args.inventory / "group_vars/all/site.yml"), load(args.add))
+        p = web_plan(base, load(args.web))
+        bundle = args.legacy_bundle
+    require(isinstance(p, dict) and isinstance(p.get("base"), dict)
+            and isinstance(p.get("config"), dict) and isinstance(p.get("state_dir"), str)
+            and isinstance(bundle, Path), "Invalid immutable Web plan or bundle path")
+    print(json.dumps(validate_public_bundle(p, bundle), sort_keys=True))
 
 
 if __name__ == "__main__":

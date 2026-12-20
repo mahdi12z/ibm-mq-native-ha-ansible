@@ -33,6 +33,18 @@
           - web_enrollment_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
           - web_enrollment_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
       no_log: true
+    - name: Validate every signed remote-admin CSR, leaf, CA chain and fingerprint before touching MQ nodes
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ playbook_dir }}/bin/remote_pki_validate.py"
+          - --plan-json
+          - "{{ {'base': web_plan.base, 'config': web_plan.config, 'state_dir': web_plan.state_dir} | to_json }}"
+          - --bundle
+          - "{{ web_plan.state_dir }}/bundle"
+      changed_when: false
+      register: remote_pki_validation
+      when: web_pki_phase == 'import'
 
 - name: Prepare or import remote-console JKS on each MQ node
   hosts: mq_nodes
@@ -62,9 +74,9 @@
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
           - groups.mq_nodes | length == 3
           - qm.name is match('^[A-Z][A-Z0-9_]{0,47}$')
-          - mq_install_path == '/opt/mqm'
-          - mq_data_root == '/var/mqm'
-          - mq_installation == 'Installation1'
+          - mq_install_path is string and mq_install_path.startswith('/')
+          - mq_data_root is string and mq_data_root.startswith('/')
+          - mq_installation is string and mq_installation | length > 0
           - web_bridge_identity in ['mqrweb1', 'mqrweb2', 'mqrweb3']
     - name: Verify the selected new QM is healthy and owned by the immutable add plan
       ansible.builtin.script:
