@@ -1,0 +1,142 @@
+import importlib.util
+import json
+import pathlib
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("autodiscovery", ROOT / "monitoring" / "autodiscovery.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+ACTIVE = """QMNAME(FRA_FDCS) ROLE(Active) INSTANCE(fra02) INSYNC(yes) QUORUM(3/3) GRPLSN(<0:0:20:10578>)
+ INSTANCE(fra02) ROLE(Active) REPLADDR(mq02.example.net) CONNACTV(yes) INSYNC(yes) BACKLOG(0) HASTATUS(Normal)
+ INSTANCE(fra01) ROLE(Replica) REPLADDR(mq01.example.net) CONNACTV(yes) INSYNC(yes) BACKLOG(0) HASTATUS(Normal)
+ INSTANCE(fra03) ROLE(Replica) REPLADDR(mq03.example.net) CONNACTV(yes) INSYNC(yes) BACKLOG(0) HASTATUS(Normal)
+"""
+
+
+class DiscoveryParserTests(unittest.TestCase):
+    def test_parse_multiple_qms_sorted(self):
+        self.assertEqual(MODULE.parse_local_qm_listing(
+            "QMNAME(ZETA) STATUS(Running)\\nQMNAME(QM01) STATUS(Ended normally)\\n"
+        ), ["QM01", "ZETA"])
+
+    def test_empty_listing_is_valid(self):
+        self.assertEqual(MODULE.parse_local_qm_listing(""), [])
+
+    def test_duplicate_and_invalid_qm_names_rejected(self):
+        for output in ("QMNAME(QM01) STATUS(Running)\\nQMNAME(QM01) STATUS(Running)",
+                       "QMNAME(bad-name) STATUS(Running)"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                MODULE.parse_local_qm_listing(output)
+
+    def test_active_nativeha_view(self):
+        state = MODULE.parse_nativeha(ACTIVE, "FRA_FDCS")
+        self.assertEqual(state["role"], "Active")
+        self.assertTrue(state["healthy_local_active"])
+        self.assertEqual(state["quorum_members"], 3)
+        self.assertEqual(len(state["members"]), 3)
+
+    def test_replica_nativeha_view(self):
+        raw = ACTIVE.replace("ROLE(Active) INSTANCE(fra02)", "ROLE(Replica) INSTANCE(fra01)")
+        raw = raw.replace(" INSTANCE(fra02) ROLE(Active)", " INSTANCE(fra01) ROLE(Replica)")
+        raw = raw.replace(" INSTANCE(fra01) ROLE(Replica) REPLADDR(mq01.example.net)",
+                          " INSTANCE(fra02) ROLE(Active) REPLADDR(mq02.example.net)", 1)
+        state = MODULE.parse_nativeha(raw, "FRA_FDCS")
+        self.assertEqual(state["role"], "Replica")
+        self.assertFalse(state["healthy_local_active"])
+
+    def test_reject_incomplete_or_conflicting_nativeha_views(self):
+        cases = [
+            ACTIVE.replace("INSTANCE(fra03) ROLE(Replica)", "INSTANCE(fra02) ROLE(Replica)"),
+            ACTIVE.replace("HASTATUS(Normal)", "HASTATUS(Unknown)", 1),
+            ACTIVE.replace("ROLE(Replica)", "ROLE(Unknown)", 1),
+            ACTIVE.replace("BACKLOG(0)", "BACKLOG(-1)", 1),
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                MODULE.parse_nativeha(raw, "FRA_FDCS")
+
+    def test_quorum_loss_is_observed_but_never_marked_healthy(self):
+        state = MODULE.parse_nativeha(ACTIVE.replace("QUORUM(3/3)", "QUORUM(1/3)"), "FRA_FDCS")
+        self.assertEqual(state["quorum_members"], 1)
+        self.assertFalse(state["healthy_local_active"])
+
+    def test_group_lsn_is_optional_observation(self):
+        state = MODULE.parse_nativeha(ACTIVE.replace("GRPLSN(<0:0:20:10578>)", ""), "FRA_FDCS")
+        self.assertIsNone(state["group_lsn"])
+
+    def test_reject_wrong_qm_and_unknown_role(self):
+        with self.assertRaises(ValueError):
+            MODULE.parse_nativeha(ACTIVE, "OTHER")
+        with self.assertRaises(ValueError):
+            MODULE.parse_nativeha(ACTIVE.replace("ROLE(Active)", "ROLE(Unknown)", 1), "FRA_FDCS")
+
+
+class StateStoreTests(unittest.TestCase):
+    def sample(self):
+        return {
+            "schema_version": 1, "node": "mq01", "boot_id": "12345678-1234-1234-1234-123456789abc",
+            "observed_at_epoch": 1700000000,
+            "queue_managers": [{"qmgr": "QM01", "classification": "unknown",
+                                "state": "unknown", "reason": "nativeha_query_failed"}]
+        }
+
+    def test_atomic_write_and_load_private_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "state.json"
+            MODULE.atomic_write_state(target, self.sample())
+            self.assertEqual(MODULE.load_state(target), self.sample())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_missing_state_returns_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(MODULE.load_state(pathlib.Path(d) / "missing.json"))
+
+    def test_reject_symlink_and_permissive_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "state.json"
+            real = pathlib.Path(d) / "real.json"
+            real.write_text(json.dumps(self.sample()))
+            target.symlink_to(real)
+            with self.assertRaises(ValueError):
+                MODULE.load_state(target)
+            target.unlink()
+            target.write_text(json.dumps(self.sample()))
+            target.chmod(0o644)
+            with self.assertRaises(ValueError):
+                MODULE.load_state(target)
+
+    def test_reject_corrupt_or_invalid_schema(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "state.json"
+            target.write_text("{bad")
+            target.chmod(0o600)
+            with self.assertRaises(ValueError):
+                MODULE.load_state(target)
+            with self.assertRaises(ValueError):
+                MODULE.validate_state({"schema_version": 99})
+
+    def test_reject_duplicate_qm_and_invalid_classification(self):
+        data = self.sample()
+        data["queue_managers"].append(dict(data["queue_managers"][0]))
+        with self.assertRaises(ValueError):
+            MODULE.validate_state(data)
+        data = self.sample()
+        data["queue_managers"][0]["classification"] = "standalone"
+        with self.assertRaises(ValueError):
+            MODULE.validate_state(data)
+
+    def test_reject_config_with_unsafe_poll_interval(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "config.json"
+            p.write_text(json.dumps({"mq_bin": "/opt/mqm/bin", "state_file": "/var/lib/mq/state.json",
+                                     "poll_interval_seconds": 1}))
+            p.chmod(0o600)
+            with self.assertRaises(ValueError):
+                MODULE.load_config(str(p))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
