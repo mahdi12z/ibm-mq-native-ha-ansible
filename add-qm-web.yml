@@ -182,11 +182,17 @@
       when:
         - web_phase == 'apply'
         - web_autodiscovery_status.rc | default(1) == 0
-    - name: Record automatic Web reconciliation availability
+    - name: Report automatic Web reconciliation enabled
       ansible.builtin.debug:
-        msg: >-
-          {{ 'Automatic Web reconciliation is enabled for this QM.' if web_phase == 'apply' and web_autodiscovery_status.rc | default(1) == 0
-             else 'Web registration is verified; automatic reconciliation remains disabled because the RC7 autodiscovery service is not active or this is verify-only.' }}
+        msg: Automatic Web reconciliation is enabled for this QM.
+      when:
+        - web_phase == 'apply'
+        - web_autodiscovery_status.rc | default(1) == 0
+    - name: Report automatic Web reconciliation disabled
+      ansible.builtin.debug:
+        msg: Web registration is verified; automatic reconciliation remains disabled because the RC7 autodiscovery service is not active or this is verify-only.
+      when:
+        - web_phase == 'verify' or web_autodiscovery_status.rc | default(1) != 0
     - name: Report separate discovery, registration and connectivity states
       ansible.builtin.debug:
         msg:
