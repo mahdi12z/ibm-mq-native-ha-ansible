@@ -234,6 +234,17 @@ class StateStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.validate_state(data)
 
+    def test_reject_invalid_node_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "config.json"
+            target.write_text(json.dumps({
+                "mq_bin": "/opt/mqm/bin", "state_file": "/var/lib/mq/state.json",
+                "poll_interval_seconds": 30, "node_identity": "../mq01"
+            }))
+            target.chmod(0o600)
+            with self.assertRaises(ValueError):
+                MODULE.load_config(str(target))
+
     def test_reject_duplicate_or_invalid_approved_qms(self):
         with tempfile.TemporaryDirectory() as d:
             target = pathlib.Path(d) / "config.json"
