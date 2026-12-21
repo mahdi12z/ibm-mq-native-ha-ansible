@@ -108,7 +108,7 @@
         that: monitoring_migrate_legacy | bool or ('ActiveState=active' not in mon_legacy_timer.stdout and 'UnitFileState=enabled' not in mon_legacy_timer.stdout)
     - name: Validate actual TCP port ownership
       ansible.builtin.script:
-        cmd: "monitoring/check-ports.py {{ mon_plan.qms | to_json | quote }} {{ (monitoring_migrate_legacy | bool) | ternary('yes','no') }} {{ [monitoring_discovery_port] | to_json | quote }}"
+        cmd: "monitoring/check-ports.py {{ mon_plan.qms | to_json | quote }} {{ (monitoring_migrate_legacy | bool) | ternary('yes','no') }} {{ [monitoring_discovery_port] | to_json | quote }} {{ {(monitoring_discovery_port | string): 'ibm-mq-discovery.service'} | to_json | quote }}"
         executable: /usr/bin/python3
       changed_when: false
     - name: Stage shared account, binary and templates
