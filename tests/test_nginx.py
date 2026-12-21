@@ -1,9 +1,10 @@
+import unittest
 import shutil, tempfile, subprocess, pathlib, sys
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 nginx=shutil.which('nginx')
 if not nginx:
-    print('SKIP: nginx executable unavailable; no actual syntax test'); sys.exit(0)
+    print('SKIP: nginx executable unavailable; no actual syntax test'); raise unittest.SkipTest('nginx executable unavailable')
 with tempfile.TemporaryDirectory() as td:
     d=pathlib.Path(td)
     subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=mq.example.internal','-keyout',str(d/'frontend.key'),'-out',str(d/'frontend.crt')],check=True,capture_output=True)

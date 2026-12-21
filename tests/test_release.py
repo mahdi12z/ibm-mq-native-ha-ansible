@@ -61,14 +61,22 @@ class Release(unittest.TestCase):
     def test_pki_end_to_end_fixture(self):
         inv,site,sec=fixture(); p=plan(inv,site,sec)
         with tempfile.TemporaryDirectory() as td:
-            d=pathlib.Path(td); (d/'csr').mkdir(); (d/'client-private').mkdir(); (d/'plan.json').write_text(json.dumps(p))
+            d=pathlib.Path(td); (d/'csr').mkdir(); (d/'client-private').mkdir(mode=0o700); (d/'client-private').chmod(0o700); (d/'plan.json').write_text(json.dumps(p))
             for id,pol in p['endpoints'].items():
                 k=rsa.generate_private_key(public_exponent=65537,key_size=3072); c=x509.CertificateSigningRequestBuilder().subject_name(name(pol['cn'])).sign(k,hashes.SHA256()); (d/'csr'/f'{id}.csr').write_bytes(c.public_bytes(serialization.Encoding.PEM))
                 if pol['host'] == 'controller':
                     (d/'client-private'/f'{id}.key').write_bytes(k.private_bytes(
                         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                         serialization.NoEncryption()))
+                    (d/'client-private'/f'{id}.key').chmod(0o600)
             sign(d); self.assertEqual(len(validate_bundle(p,d/'bundle')),14)
+
+            for key in (d/'ca-private').glob('*.key'):
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+            for key in (d/'client-private').glob('*.key'):
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
             self.assertEqual(recover_mode(d,p),'signed')
             schema=d/'ccdt-schema-fixture.json'; schema.write_text('{}')
             self.assertEqual(recover_mode(d,p),'late')
