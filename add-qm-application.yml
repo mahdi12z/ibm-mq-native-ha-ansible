@@ -247,6 +247,8 @@
               - "{{ mq_install_path }}/bin"
               - --mq-data-root
               - "{{ mq_data_root }}"
+              - --mq-installation
+              - "{{ mq_installation }}"
             expand_argument_vars: false
           become_user: mqm
           register: app_configure
