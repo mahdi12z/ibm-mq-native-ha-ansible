@@ -15,6 +15,7 @@ if "runtime" not in globals():
 
 MQ_BIN = None
 DATA_ROOT = None
+MQ_INSTALLATION = None
 
 def require(ok,msg):
     if not ok: raise ValueError(msg)
@@ -48,11 +49,12 @@ def validated(p):
             "Missing queue, identity or approved issuer")
     return cfg,q
 
-def commands(p, data_root=None):
+def commands(p, qm_dir):
     cfg,q=validated(p); channel=cfg["channel_name"]; listener=cfg["listener_name"]
-    root = Path(data_root) if data_root is not None else DATA_ROOT
-    require(root is not None, "MQ data root was not supplied by inventory")
-    repo=str(root/"qmgrs"/q["name"]/"ssl"/"application"/"keystore")
+    directory = Path(qm_dir)
+    require(directory.is_absolute() and directory.resolve() == directory,
+            "Invalid discovered queue manager data directory")
+    repo=str(directory/"ssl"/"application"/"keystore")
     # Deny unspecified and default admin channels, then allow only approved certificate DN+issuer.
     deny_names=["*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel]
     out=[f"ALTER QMGR CHLAUTH(ENABLED) SSLKEYR('{repo}') CERTLABL('qm-application')",
@@ -160,8 +162,7 @@ def grant_or_verify(p,local,apply):
 def verify(p,local,control):
     cfg,q=validated(p);qm=q["name"];channel=cfg["channel_name"];listener=cfg["listener_name"]
     check_conn_auth(qm,local)
-    require(DATA_ROOT is not None, "MQ data root was not supplied by inventory")
-    expected_key_repo = str(DATA_ROOT/"qmgrs"/qm/"ssl"/"application"/"keystore")
+    expected_key_repo = str(qm_data_dir(qm)/"ssl"/"application"/"keystore")
     require_attrs(mqsc(qm,local,"DISPLAY QMGR CHLAUTH SSLKEYR CERTLABL"),
                   {"CHLAUTH":"ENABLED","SSLKEYR":expected_key_repo,
                    "CERTLABL":"qm-application"})
@@ -258,8 +259,7 @@ def recover_existing(p,local):
     active(qm,local)
 
     # Recovery requires existing ownership and TLS checkpoints.
-    require(DATA_ROOT is not None, "MQ data root was not supplied by inventory")
-    app_dir=DATA_ROOT/"qmgrs"/qm/"ssl"/"application"
+    app_dir=qm_data_dir(qm)/"ssl"/"application"
     require(app_dir.is_dir() and not app_dir.is_symlink(),
             "Invalid recovery directory")
 
@@ -306,7 +306,7 @@ def recover_existing(p,local):
                 "Recovery object inventory mismatch: "+key)
 
 
-def validate_runtime_paths(mq_bin_value, data_root_value):
+def validate_runtime_paths(mq_bin_value, data_root_value, installation):
     mq_bin = Path(mq_bin_value)
     data_root = Path(data_root_value)
     require(mq_bin.is_absolute() and mq_bin != Path("/") and not mq_bin.is_symlink()
@@ -315,12 +315,43 @@ def validate_runtime_paths(mq_bin_value, data_root_value):
     require(data_root.is_absolute() and data_root != Path("/") and not data_root.is_symlink()
             and data_root.resolve() == data_root and data_root.is_dir(),
             "Invalid inventory MQ data root")
-    return mq_bin, data_root
+    require(isinstance(installation, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation)
+            and installation not in {".", ".."}, "Invalid registered MQ installation name")
+    return mq_bin, data_root, installation
 
 
-def configure(p,local,mode,mq_bin_value,data_root_value):
-    global MQ_BIN, DATA_ROOT
-    MQ_BIN, DATA_ROOT = validate_runtime_paths(mq_bin_value, data_root_value)
+def qm_data_dir(qm):
+    require(MQ_BIN is not None and DATA_ROOT is not None and MQ_INSTALLATION is not None,
+            "MQ installation context was not supplied by inventory")
+    raw = run("dspmqinf", qm)
+    values = {}
+    for line in raw.splitlines():
+        match = re.fullmatch(r"\\s*(Name|Directory|Prefix|InstallationName)=([^\\r\\n]+)\\s*", line)
+        if match:
+            key, value = match.groups()
+            require(key not in values, "Duplicate dspmqinf field: " + key)
+            values[key] = value.strip()
+    require(set(values) == {"Name", "Directory", "Prefix", "InstallationName"}
+            and values["Name"] == qm
+            and values["InstallationName"] == MQ_INSTALLATION,
+            "Queue manager registration differs from the approved MQ installation")
+    prefix = Path(values["Prefix"])
+    directory = values["Directory"]
+    require(prefix.is_absolute() and prefix.resolve() == prefix and prefix == DATA_ROOT
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", directory)
+            and directory not in {".", ".."},
+            "Queue manager Prefix/Directory differs from the approved inventory data root")
+    result = prefix / "qmgrs" / directory
+    require(result.is_dir() and not result.is_symlink() and result.resolve() == result,
+            "Registered queue manager data directory is missing or unsafe")
+    return result
+
+
+def configure(p,local,mode,mq_bin_value,data_root_value,installation):
+    global MQ_BIN, DATA_ROOT, MQ_INSTALLATION
+    MQ_BIN, DATA_ROOT, MQ_INSTALLATION = validate_runtime_paths(
+        mq_bin_value, data_root_value, installation
+    )
     cfg,q=validated(p);qm=q["name"];listener=cfg["listener_name"]
     require(local in p["base"]["nodes"],"Unknown node")
     if mode=="verify":
@@ -333,7 +364,7 @@ def configure(p,local,mode,mq_bin_value,data_root_value):
         print("RECOVERY: Existing application objects verified")
     else:
         check_fresh(qm,local)
-        for statement in commands(p, DATA_ROOT): mqsc(qm,local,statement)
+        for statement in commands(p, qm_data_dir(qm)): mqsc(qm,local,statement)
         grant_or_verify(p,local,True)
     verify(p,local,"MANUAL")
     mqsc(qm,local,"REFRESH SECURITY TYPE(SSL)")
@@ -370,6 +401,7 @@ if __name__=="__main__":
     a.add_argument("plan");a.add_argument("node");a.add_argument("mode",choices=["apply","verify","recover"])
     a.add_argument("--mq-bin", required=True)
     a.add_argument("--mq-data-root", required=True)
+    a.add_argument("--mq-installation", required=True)
     args=a.parse_args()
-    try: configure(json.loads(args.plan),args.node,args.mode,args.mq_bin,args.mq_data_root)
+    try: configure(json.loads(args.plan),args.node,args.mode,args.mq_bin,args.mq_data_root,args.mq_installation)
     except Exception as exc: raise SystemExit("STOP: "+str(exc))
