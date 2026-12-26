@@ -114,6 +114,7 @@ class Recovery(unittest.TestCase):
 
     def test_failed_recovery_never_starts_listener(self):
         with patch.object(objects, "active"), \
+             patch.object(objects, "verify_registered_installation"), \
              patch.object(objects, "check_conn_auth"), \
              patch.object(objects, "recover_existing",
                           side_effect=ValueError("Checkpoint mismatch")), \
