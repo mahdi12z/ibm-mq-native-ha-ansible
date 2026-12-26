@@ -25,8 +25,6 @@
           - app_plan.base.nodes.keys() | list | sort == groups.mq_nodes | sort
           - mq_queue_managers == add_qm_plan.existing
           - mq_license_profile == 'developer_lab'
-          - mq_install_path == '/opt/mqm'
-          - mq_data_root == '/var/mqm'
     - name: Inspect application folder and ownership markers
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -245,6 +243,10 @@
               - "{{ app_plan | to_json }}"
               - "{{ inventory_hostname }}"
               - "{{ 'verify' if app_complete else ('recover' if app_tls_ready and lookup('ansible.builtin.env', 'MQ_APP_RECOVERY_FINGERPRINT') == app_plan.fingerprint else 'apply') }}"
+              - --mq-bin
+              - "{{ mq_install_path }}/bin"
+              - --mq-data-root
+              - "{{ mq_data_root }}"
             expand_argument_vars: false
           become_user: mqm
           register: app_configure
