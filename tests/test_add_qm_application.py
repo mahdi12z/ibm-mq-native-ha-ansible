@@ -60,6 +60,7 @@ class Application(unittest.TestCase):
         with patch.object(objects,"run",return_value=bad_install):
             with self.assertRaises(ValueError):
                 objects.verify_registered_installation()
+        with self.assertRaises(ValueError):
             objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
         with self.assertRaises(ValueError):
             objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root/".."/"data"),"InstallTest")
