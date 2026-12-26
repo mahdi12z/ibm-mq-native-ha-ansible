@@ -326,7 +326,7 @@ def qm_data_dir(qm):
     raw = run("dspmqinf", qm)
     values = {}
     for line in raw.splitlines():
-        match = re.fullmatch(r"\\s*(Name|Directory|Prefix|InstallationName)=([^\\r\\n]+)\\s*", line)
+        match = re.fullmatch(r"\s*(Name|Directory|Prefix|InstallationName)=([^\r\n]+)\s*", line)
         if match:
             key, value = match.groups()
             require(key not in values, "Duplicate dspmqinf field: " + key)
