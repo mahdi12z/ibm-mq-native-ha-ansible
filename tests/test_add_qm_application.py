@@ -42,7 +42,7 @@ class Application(unittest.TestCase):
         self.assertEqual(d["channel"][0]["clientConnection"]["connection"][0]["host"],"client-1.example.net")
         self.assertEqual(len(d["channel"][0]["clientConnection"]["connection"]),3)
     def test_runtime_paths_are_explicit_and_canonical(self):
-        mq_bin,data_root=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root),"InstallTest")
+        mq_bin,data_root,installation=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertEqual(mq_bin,self.mq_bin)
         self.assertEqual(data_root,self.data_root)
         self.data_root.joinpath("qmgrs","QM02").mkdir(parents=True)
@@ -96,10 +96,10 @@ class Application(unittest.TestCase):
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=lambda *a:events.append("OAM")),patch.object(objects,"verify",side_effect=lambda p,n,mode:events.append("VERIFY "+mode)),patch.object(objects,"running",side_effect=lambda *a:events.append("RUNNING")):
-            objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
+            objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
             self.assertLess(events.index("OAM"),events.index("VERIFY MANUAL"))
             self.assertLess(events.index("VERIFY MANUAL"),events.index("START LISTENER('APP.LISTENER')"))
-            events.clear();objects.configure(p,"ibmmq2","verify",str(self.mq_bin),str(self.data_root))
+            events.clear();objects.configure(p,"ibmmq2","verify",str(self.mq_bin),str(self.data_root),"InstallTest")
             self.assertEqual(events,["VERIFY QMGR","RUNNING"])
     def test_readback_failure_attempts_safe_listener_stop(self):
         p=self.prepared();events=[]
