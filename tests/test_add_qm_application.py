@@ -42,13 +42,19 @@ class Application(unittest.TestCase):
         self.assertEqual(d["channel"][0]["clientConnection"]["connection"][0]["host"],"client-1.example.net")
         self.assertEqual(len(d["channel"][0]["clientConnection"]["connection"]),3)
     def test_runtime_paths_are_explicit_and_canonical(self):
-        mq_bin,data_root=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root))
+        mq_bin,data_root=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertEqual(mq_bin,self.mq_bin)
         self.assertEqual(data_root,self.data_root)
+        self.data_root.joinpath("qmgrs","QM02").mkdir(parents=True)
+        objects.MQ_BIN=self.mq_bin
+        objects.DATA_ROOT=self.data_root
+        objects.MQ_INSTALLATION="InstallTest"
+        with patch.object(objects,"run",return_value="QueueManager:\n   Name=QM02\n   Directory=QM02\n   Prefix="+str(self.data_root)+"\n   InstallationName=InstallTest\n"):
+            self.assertEqual(objects.qm_data_dir("QM02"),self.data_root/"qmgrs"/"QM02")
         with self.assertRaises(ValueError):
-            objects.validate_runtime_paths("relative/bin",str(self.data_root))
+            objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
         with self.assertRaises(ValueError):
-            objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root/".."/"data"))
+            objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root/".."/"data"),"InstallTest")
 
     def test_no_injection_or_privileged_user(self):
         for value in ("SYSTEM.ADMIN.SVRCONN","APP') START LISTENER('X","*"):
@@ -66,7 +72,7 @@ class Application(unittest.TestCase):
             cfg=copy.deepcopy(self.cfg);cfg["clients"][0]["permissions"]=grants
             with self.assertRaises(ValueError):application_plan(self.base,cfg)
     def test_commands_secure_and_listener_manual(self):
-        statements=objects.commands(self.prepared(),self.data_root)
+        statements=objects.commands(self.prepared(),self.data_root/"qmgrs"/"QM02")
         joined="\n".join(statements)
         self.assertIn("SSLCAUTH(REQUIRED)",joined)
         self.assertIn("SSLKEYR('"+str(self.data_root)+"/qmgrs/QM02/ssl/application/keystore')",joined)
@@ -83,7 +89,7 @@ class Application(unittest.TestCase):
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
-            with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
+            with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertFalse(any("START LISTENER" in x or "CONTROL(QMGR)" in x for x in events))
     def test_successful_sequence_and_verify_only(self):
         p=self.prepared();events=[]
