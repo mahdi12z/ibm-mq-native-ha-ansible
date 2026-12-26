@@ -320,6 +320,33 @@ def validate_runtime_paths(mq_bin_value, data_root_value, installation):
     return mq_bin, data_root, installation
 
 
+def verify_registered_installation():
+    require(MQ_BIN is not None and MQ_INSTALLATION is not None,
+            "MQ installation context was not supplied by inventory")
+    raw = run("dspmqinst")
+    records = []
+    current = {}
+    for line in raw.splitlines():
+        match = re.fullmatch(r"\\s*(InstName|InstPath|State):\\s*(.*?)\\s*", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        if key == "InstName" and current:
+            records.append(current)
+            current = {}
+        require(key not in current, "Duplicate dspmqinst field: " + key)
+        current[key] = value.strip()
+    if current:
+        records.append(current)
+    expected_path = str(MQ_BIN.parent)
+    matches = [item for item in records
+               if item.get("InstName") == MQ_INSTALLATION
+               and item.get("InstPath") == expected_path
+               and item.get("State") == "Available"]
+    require(len(matches) == 1,
+            "Registered IBM MQ installation name/path does not match inventory")
+
+
 def qm_data_dir(qm):
     require(MQ_BIN is not None and DATA_ROOT is not None and MQ_INSTALLATION is not None,
             "MQ installation context was not supplied by inventory")
@@ -352,6 +379,7 @@ def configure(p,local,mode,mq_bin_value,data_root_value,installation):
     MQ_BIN, DATA_ROOT, MQ_INSTALLATION = validate_runtime_paths(
         mq_bin_value, data_root_value, installation
     )
+    verify_registered_installation()
     cfg,q=validated(p);qm=q["name"];listener=cfg["listener_name"]
     require(local in p["base"]["nodes"],"Unknown node")
     if mode=="verify":
