@@ -16,7 +16,7 @@ def fixture():
     hosts={f'ibmmq{i}':{'ansible_host':f'192.0.2.{i}','replication_address':f'ibmmq{i}.example.internal'} for i in range(1,4)}
     inv={'all':{'vars':{'ansible_user':'dev','ansible_port':22},'children':{'mq_nodes':{'hosts':hosts},'nginx_nodes':{'hosts':{'nginx':{'ansible_host':'192.0.2.4'}}}}}}
     site={k:True for k in ('nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required')}
-    site.update(nginx_allow_ip_frontend=False,site_deployment_ready=False,mq_storage_mode='independent_local',mq_client_route='direct_ccdt',mqweb_backend_tls_name='ibmmq-backend.internal',nginx_public_fqdn='mq.example.internal',mqweb_port=9443,nginx_https_port=443,mq_queue_managers=[dict(name='QM01',replication_port=9501,listener_port=14101,log_file_pages=8192,log_primary=10,log_secondary=10)])
+    site.update(nginx_allow_ip_frontend=False,site_deployment_ready=False,mq_storage_mode='independent_local',mq_client_route='direct_ccdt',mqweb_backend_tls_name='ibmmq-backend.internal',nginx_public_fqdn='mq.example.internal',mqweb_port=9443,nginx_https_port=443,mq_queue_managers=[dict(name='QM01',replication_port=9501,listener_port=14101,log_file_pages=8192,log_primary=10,log_secondary=10)],mq_install_path='/opt/mqm',mq_data_root='/var/mqm',mq_installation='Installation1')
     sec=dict(firewall_mode='unmanaged',management_cidrs=[],application_cidrs=[],ssh_cidrs=[],web_accounts=[dict(name='mqadmin',role='MQWebAdmin')],client_identities=[dict(name='mqapp01',queue_manager='QM01',certificate_dn='CN=mqapp01')])
     return inv,site,sec
 class Release(unittest.TestCase):
@@ -46,6 +46,16 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError): plan(inv,site,sec)
         inv,site,sec=fixture(); sec['client_identities'][0]['name']='mqm'
         with self.assertRaises(ValueError): plan(inv,site,sec)
+    def test_custom_mq_paths_are_inventory_driven(self):
+        inv,site,sec=fixture()
+        site.update(mq_install_path='/srv/ibm/mq',mq_data_root='/data/ibm-mq',mq_installation='MQProduction')
+        plan(inv,site,sec)
+        for key,value in (('mq_install_path','relative/mq'),('mq_data_root','/data/../mq'),
+                          ('mq_install_path','/'),('mq_installation','../escape')):
+            invalid=dict(site); invalid[key]=value
+            with self.assertRaises(ValueError):
+                plan(inv,invalid,sec)
+
     def test_certificate_validity_limits(self):
         starts = datetime(2024, 2, 29, 12, 0, tzinfo=timezone.utc)
         ends = datetime(2034, 2, 28, 12, 0, tzinfo=timezone.utc)
