@@ -12,14 +12,44 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 from add_qm_plan import load, plan, require
 from pki_policy import read, fingerprint, spki, check_leaf, check_ca
+from check_contract import fqdn
+from remote_identity import RESERVED, configured
+
+def remote_users(base):
+    return configured(base["nodes"], base)
 
 def object_name(name, maxlen):
     return (isinstance(name, str) and re.fullmatch(r"[A-Z][A-Z0-9_.]{0,"+str(maxlen-1)+r"}", name)
             and not name.startswith(("SYSTEM.", "AMQ.")))
 
+def client_dns(base, config):
+    """Explicit late endpoint overlay; never modify the signed Add-QM base."""
+    nodes = base["nodes"]
+    require(len(nodes) == 3, "Exactly three client DNS endpoints required")
+    present = {n: h["mq_client_connection_host"] for n, h in nodes.items()
+               if "mq_client_connection_host" in h}
+    require(len(present) in (0, 3), "Partial inventory client DNS contract")
+    if "client_endpoints" in config:
+        mapping = config["client_endpoints"]
+        require(isinstance(mapping, dict) and set(mapping) == set(nodes),
+                "Explicit client DNS map must cover exactly the inventory nodes")
+        require(not present or mapping == present, "Cannot override existing inventory client DNS")
+    else:
+        mapping = present
+    require(set(mapping) == set(nodes) and all(fqdn(v) for v in mapping.values())
+            and len(set(mapping.values())) == 3, "Explicit distinct client DNS on all three nodes required")
+    return {n: mapping[n] for n in nodes}
+
+
+def require_same_client_dns(base, app, web):
+    require(client_dns(base, app) == client_dns(base, web),
+            "Application and Web client DNS contracts differ")
+
+
 def application_plan(base, config):
-    require(set(config) == {"authorize_application","listener_name","channel_name","queues",
-                            "clients","server_ca_sha256","client_ca_sha256"}, "Invalid application config fields")
+    keys = {"authorize_application","listener_name","channel_name","queues",
+            "clients","server_ca_sha256","client_ca_sha256"}
+    require(set(config) in (keys, keys | {"client_endpoints"}), "Invalid application config fields")
     require(type(config["authorize_application"]) is bool, "Explicit boolean approval required")
     require(object_name(config["listener_name"],48) and object_name(config["channel_name"],20),
             "Invalid listener or channel name")
@@ -33,10 +63,11 @@ def application_plan(base, config):
         names.add(q["name"])
     require(isinstance(config["clients"],list) and 1 <= len(config["clients"]) <= 100,"Invalid client list")
     users=set()
+    blocked=RESERVED | set(remote_users(base).values())
     for u in config["clients"]:
         require(isinstance(u,dict) and set(u)=={"name","permissions"}
                 and isinstance(u["name"],str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,11}",u["name"])
-                and u["name"] not in {"root","mqm","sudo","nobody","mqmetrics","mqrweb1","mqrweb2","mqrweb3"}
+                and u["name"] not in blocked
                 and u["name"] not in users,"Invalid or duplicate dedicated identity")
         users.add(u["name"])
         perms=u["permissions"]
@@ -49,8 +80,7 @@ def application_plan(base, config):
         require(isinstance(config[key],str) and re.fullmatch(r"[a-f0-9]{64}",config[key]),"Invalid CA pin")
     require(len({base["ca_sha256"],config["server_ca_sha256"],config["client_ca_sha256"]})==3,
             "Replication, application server and application client trust must be separate")
-    require(all("mq_client_connection_host" in n for n in base["nodes"].values()),
-            "Explicit client DNS on all three nodes is required for new application exposure")
+    client_dns(base, config)
     p={"base":base,"config":{k:v for k,v in config.items() if k!="authorize_application"},
        "state_dir":str(Path(base["state_dir"])/"application")}
     p["fingerprint"]=hashlib.sha256(json.dumps(p,sort_keys=True).encode()).hexdigest()
@@ -99,7 +129,7 @@ def validate_signed(p):
     for node,host in p["base"]["nodes"].items():
         leaf=read(public_file(signed/("server-"+node+".crt")))
         csr=x509.load_pem_x509_csr(public_file(state/"csr"/("server-"+node+".csr")).read_bytes())
-        dns=host["mq_client_connection_host"]
+        dns=client_dns(p["base"], p["config"])[node]
         check_leaf(leaf,ca_server,{"cn":dns,"dns":[dns],"ips":[],"eku":["serverAuth"]},now)
         require(csr.is_signature_valid and spki(csr)==spki(leaf),"Application server CSR mismatch")
         require(spki(leaf) not in keys,"Reused application key")
@@ -118,8 +148,8 @@ def ccdt(p):
     q=p["base"]["qm"]
     return {"channel":[{"name":p["config"]["channel_name"],"type":"clientConnection",
              "clientConnection":{"queueManager":q["name"],"connection":[
-                {"host":h["mq_client_connection_host"],"port":q["listener_port"]}
-                for h in p["base"]["nodes"].values()]},
+                {"host":dns,"port":q["listener_port"]}
+                for dns in client_dns(p["base"], p["config"]).values()]},
              "transmissionSecurity":{"cipherSpecification":"ANY_TLS12"}}]}
 
 def verify_schema(p, write=True):
@@ -155,6 +185,8 @@ def main():
         private_dir(state/"csr",create=a.phase=="prepare")
         if a.phase in ("activate","verify"):
             validate_signed(p);verify_schema(p,write=a.phase=="activate")
+    # Runtime-only metadata: never change the persisted application fingerprint.
+    p["remote_admin_identities"]=remote_users(base)
     print(json.dumps({"add_qm_plan":base,"app_plan":p,"app_phase":a.phase}))
 
 if __name__=="__main__":

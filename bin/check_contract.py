@@ -5,6 +5,7 @@ import re
 import sys
 from pathlib import Path
 import yaml
+from remote_identity import configured
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ def dns_hostname(value):
     return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label, re.I) for label in value.split('.'))
 
 def validate(inventory, site):
-    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile','nginx_status_bind_address','nginx_status_port','nginx_status_path','nginx_status_allowed_cidrs','nginx_exporter_bind_address','nginx_exporter_port'}
+    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile','nginx_status_bind_address','nginx_status_port','nginx_status_path','nginx_status_allowed_cidrs','nginx_exporter_bind_address','nginx_exporter_port','remote_admin_identities'}
     require(set(site)<=allowed_site,'Unexpected site variable; do not override safety gates')
     a = inventory['all']; groups = a['children']
     require(set(inventory) == {'all'} and set(a) == {'vars','children'}, 'Unexpected inventory root')
@@ -36,6 +37,7 @@ def validate(inventory, site):
     require(set(a['vars']) == {'ansible_user','ansible_port'}, 'Unexpected global connection variables')
     require(isinstance(a['vars']['ansible_user'],str) and re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',a['vars']['ansible_user']), 'SSH user missing or invalid')
     require(type(a['vars']['ansible_port']) is int and 1 <= a['vars']['ansible_port'] <= 65535, 'Invalid SSH port')
+    configured(mq, site, occupied=[a['vars']['ansible_user']])
     require(len({x.lower() for x in mq | proxy}) == 4, 'Aliases must be case-insensitively distinct')
     addresses=[]; repl=[]; client=[]
     for name, host in (mq | proxy).items():

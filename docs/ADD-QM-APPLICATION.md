@@ -71,4 +71,17 @@ For serial multi-QM lifecycle orchestration with optional application/monitoring
 
 ## Web bridge provisioning for the approved QM
 
-The application activation template also defines the dedicated `FOURVM.WEB.SVRCONN` bridge channel and deny-by-default CHLAUTH mappings for the three pre-created, non-privileged bridge identities (`mqrweb1/2/3`). The `tasks/remote-oam.yml` step grants their approved minimum console authorities on the verified Active. These identities are created once by the base installation on all MQ nodes and reused for each new QM; no per-QM manual OS user or MQ channel creation is required. The per-QM remote-admin client certificates and node-local JKS/trust material remain separate PKI inputs and must be signed/imported before the Web enrollment stage. See [WEB-CONSOLE.md](WEB-CONSOLE.md) and [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md).
+For the **initial deployment**, the application template defines the dedicated
+Web bridge channel and exact deny-by-default CHLAUTH mappings, and
+`tasks/remote-oam.yml` applies the approved minimum console authorities on the
+verified Active. Bridge account names come from the approved inventory
+identity contract, not the queue manager name.
+
+For the **add-QM workflow**, `bin/add_qm_app_objects.py` only configures the
+application channel, its application users/queues and listener. Remote-console
+CA import into the application CMS, dedicated Web channel/CHLAUTH and approved
+Web OAM must be separately provisioned and verified for this new QM before
+`add-qm-web.sh` can register it. The Web stage verifies these prerequisites and
+does not create them implicitly or relax access. Existing bridge identities and
+certificates must match the immutable identity mapping. See
+[WEB-CONSOLE.md](WEB-CONSOLE.md) and [STAGE10-INTEGRATION.md](STAGE10-INTEGRATION.md).

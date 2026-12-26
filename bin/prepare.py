@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import hashes,serialization as s
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pki import pem, name, write
 from check_contract import validate
+from remote_identity import RESERVED, configured, resolve
 from csr_policy import check_csr, check_issued
 
 def require(ok,msg):
@@ -16,11 +17,13 @@ def plan(inv,site,security):
     domain=validate(inv,site); require(domain,'Frontend FQDN required')
     require(security['firewall_mode']=='unmanaged' and all(security[k]==[] for k in ('management_cidrs','application_cidrs','ssh_cidrs')),'Firewall must be unmanaged')
     nodes=inv['all']['children']['mq_nodes']['hosts']; nginx=inv['all']['children']['nginx_nodes']['hosts']; e={}
+    identities = configured(nodes, site, occupied=[inv['all']['vars']['ansible_user']])
+    reserved = RESERVED | set(identities.values()) | {inv['all']['vars']['ansible_user']}
     def add(id,host,cn,dns,ips,eku,trust,repo):
         require(len(cn)<=64 and len(trust)<=57,'Certificate name too long'); e[id]=dict(host=host,cn=cn,dns=dns,ips=ips,eku=eku,trust_domain=trust,repository=repo)
     add('frontend',next(iter(nginx)),domain,[domain],[],['serverAuth'],'web-frontend','PEM')
     for node,v in nodes.items():
-        svc='mqrweb'+str(sorted(nodes).index(node)+1)
+        svc=identities[node]
         add('web-'+node,node,node,[node.lower(),site['mqweb_backend_tls_name']],[v['ansible_host']],['serverAuth'],'web-backend','JKS')
         for q in site['mq_queue_managers']:
             n=q['name']; require(re.fullmatch('[A-Z][A-Z0-9_]{0,47}',n),'Unsupported QM name')
@@ -29,14 +32,24 @@ def plan(inv,site,security):
             add(f'remote-{n}-{node}',node,svc,[],[],['clientAuth'],f'remote-admin-{n}','JKS')
     names=set(q['name'] for q in site['mq_queue_managers']); used=set()
     for a in security['client_identities']:
-        u=a['name']; q=a['queue_manager']; require(re.fullmatch('[a-z][a-z0-9_-]{0,11}',u) and u not in ('root','mqm','mqrweb1','mqrweb2','mqrweb3') and q in names and a['certificate_dn']=='CN='+u and u not in used,'Expected distinct client and exact CN=name'); used.add(u)
+        u=a['name']; q=a['queue_manager']; require(re.fullmatch('[a-z][a-z0-9_-]{0,11}',u) and u not in reserved and q in names and a['certificate_dn']=='CN='+u and u not in used,'Expected distinct client and exact CN=name'); used.add(u)
         add(f'client-{q}-{u}','controller',u,[],[],['clientAuth'],f'application-client-{q}','PEM')
     require(all(any(a['queue_manager']==q for a in security['client_identities']) for q in names),'Each QM needs approved client identity')
     web=set()
     for a in security['web_accounts']:
-        u=a['name']; require(re.fullmatch('[a-z][a-z0-9_-]{0,11}',u) and u not in ('root','mqm','mqrweb1','mqrweb2','mqrweb3') and u not in web|used and a['role'] in ('MQWebAdmin','MQWebAdminRO','MQWebUser'),'Invalid Web identity'); web.add(u)
+        u=a['name']; require(re.fullmatch('[a-z][a-z0-9_-]{0,11}',u) and u not in reserved and u not in web|used and a['role'] in ('MQWebAdmin','MQWebAdminRO','MQWebUser'),'Invalid Web identity'); web.add(u)
     require(any(a['role']=='MQWebAdmin' for a in security['web_accounts']),'Web admin required')
     return {'frontend':domain,'endpoints':e}
+def resolve_plan_identities(p):
+    identities = {}
+    for endpoint in p['endpoints'].values():
+        if endpoint['trust_domain'].startswith('remote-admin-'):
+            node, cn = endpoint['host'], endpoint['cn']
+            require(node not in identities or identities[node] == cn,
+                    'Remote identity differs across queue managers')
+            identities[node] = cn
+    return resolve(identities, identities)
+
 def validate_debs(d):
     d=Path(d); require(d.is_dir() and not d.is_symlink(),'Missing approved DEB directory'); entries={}
     for line in (d/'SHA256SUMS').read_text().splitlines():
@@ -188,7 +201,7 @@ def recover_mode(state, expected_plan):
         return 'pre-jks'
 
 if __name__=='__main__':
-    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-initial','recover-mode','resume-tls','resume-web','resume-nginx','controller-check']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
+    os.umask(0o077); a=argparse.ArgumentParser(); a.add_argument('mode',choices=['check','init','resume-initial','recover-mode','resume-tls','resume-web','resume-nginx','controller-check']); a.add_argument('inventory',type=Path); a.add_argument('config',type=Path); a.add_argument('--identity-output',action='store_true'); x=a.parse_args(); cfg=readyaml(x.config); p=prepare(x.inventory,cfg); state=Path(cfg['release_state_dir'])
     if x.mode == 'recover-mode':
         print(recover_mode(state,p)); raise SystemExit(0)
     if x.mode == 'resume-initial':
@@ -206,4 +219,7 @@ if __name__=='__main__':
         for id,pol in p['endpoints'].items():
             if pol['host']!='controller': continue
             k=rsa.generate_private_key(public_exponent=65537,key_size=3072); c=x509.CertificateSigningRequestBuilder().subject_name(name(pol['cn'])).sign(k,hashes.SHA256()); write(state/'csr'/f'{id}.csr',c.public_bytes(s.Encoding.PEM)); write(state/'client-private'/f'{id}.key',pem(k))
-    print('CONTROLLER INPUTS VERIFIED')
+    if x.identity_output:
+        print(json.dumps(resolve_plan_identities(p), sort_keys=True))
+    else:
+        print('CONTROLLER INPUTS VERIFIED')

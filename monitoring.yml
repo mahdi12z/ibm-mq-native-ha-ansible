@@ -39,7 +39,7 @@
         argv:
           - python3
           - "{{ playbook_dir }}/monitoring/plan.py"
-          - "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'reserved': [mqweb_port, nginx_https_port, monitoring_discovery_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"
+          - "{{ {'qms': mq_queue_managers, 'ports': monitoring_ports, 'identity_context': {'nodes': groups.mq_nodes, 'source': ({'remote_admin_identities': remote_admin_identities} if remote_admin_identities is defined else {}), 'user': monitoring_user, 'group': monitoring_group}, 'reserved': [mqweb_port, nginx_https_port, monitoring_discovery_port, ansible_port | default(22) | int], 'nodes': groups.mq_nodes | map('extract', hostvars, 'ansible_host') | list, 'cluster': monitoring_cluster} | to_json }}"
       delegate_to: localhost
       become: false
       changed_when: false

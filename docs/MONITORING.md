@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-  A[MQ Native HA active] -->|local bindings / mqmetrics| E[mq_prometheus :9157]
+  A[MQ Native HA active] -->|local bindings / mqmetrics| E[mq_prometheus :configured per-QM port]
   B[MQ replica 1] --> C[Local role collector]
   D[MQ replica 2] --> C
   A --> C
@@ -22,7 +22,7 @@ All three MQ nodes receive identical binary and configuration; local role decide
 
 ## Scope and compatibility
 
-Existing healthy three-node Native HA groups, one or multiple queue managers, Ubuntu 24.04 amd64, same exact configured MQ release and installation path. Existing inventory group mq_nodes and mq_queue_managers are authoritative. Each enrolled QM must have a unique stable exporter port. For new QMs, use the existing inventory/monitoring enrollment workflow; discovery does not grant privileges to arbitrary unregistered QMs. The default configuration follows the tested manual lab except keepRunning=false and role-gated systemd, to prevent replica reconnect storms. Optional Node Exporter includes nginx_nodes for host metrics. The NGINX playbook also installs the Noble NGINX exporter from the offline dependency bundle and configures stub_status. Certificate probes, security log collection, synthetic application transactions and a full Grafana dashboard remain separate follow-on work.
+Existing healthy three-node Native HA groups, one or multiple queue managers, Ubuntu 24.04 amd64, same exact configured MQ release and installation path. Existing inventory group mq_nodes and mq_queue_managers are authoritative. Each enrolled QM must have a unique stable exporter port, supplied explicitly in `monitoring_ports` even for one QM. Empty maps no longer implicitly assume a port. Record actual approved existing ports before enrollment; never renumber an exporter as part of Add-QM. For new QMs, use the existing inventory/monitoring enrollment workflow; discovery does not grant privileges to arbitrary unregistered QMs. The default configuration follows the tested manual lab except keepRunning=false and role-gated systemd, to prevent replica reconnect storms. Optional Node Exporter includes nginx_nodes for host metrics. The NGINX playbook also installs the Noble NGINX exporter from the offline dependency bundle and configures stub_status. Certificate probes, security log collection, synthetic application transactions and a full Grafana dashboard remain separate follow-on work.
 
 ## 1. Prepare online build host
 
@@ -60,7 +60,7 @@ Use the existing project virtualenv and controller requirements.txt. Copy monito
 export INV=/absolute/path/to/existing/inventory
 export MON=/absolute/path/to/private/monitoring.yml
 cp monitoring.example.yml "$MON"
-# Edit MON: set monitoring_bundle_dir.
+# Edit MON: set monitoring_bundle_dir and monitoring_ports for every inventory QM.
 ansible-inventory -i "$INV" --graph
 ansible-playbook -i "$INV" monitoring.yml -e "@$MON" --syntax-check
 bash monitoring/validate.sh
@@ -113,7 +113,7 @@ The optional play targets all MQ and NGINX hosts. No Docker. Node Exporter reads
 
 ## 5. Central Prometheus
 
-Local loopback is the default for both exporters. Before opening the endpoints, restrict inbound TCP 9157 and 9100 to the trusted central scraper IP(s) using the existing firewall. Set monitoring_bind_address and monitoring_node_bind to approved private bind addresses (per-host extra vars/inventory if needed; example file extra-vars overrides host vars). Explicitly set the respective allow_remote_http flag. This implementation uses HTTP and is not appropriate for untrusted networks without a protected transport. Use an existing authenticated TLS proxy if required; not deployed by this add-on. Reapply the relevant playbook after approving access. Do not expose publicly.
+Local loopback is the default for both exporters. Before opening the endpoints, restrict inbound TCP on the approved per-QM exporter ports and the configured Node Exporter port (default 9100) to the trusted central scraper IP(s) using the existing firewall. Set monitoring_bind_address and monitoring_node_bind to approved private bind addresses (per-host extra vars/inventory if needed; example file extra-vars overrides host vars). Explicitly set the respective allow_remote_http flag. This implementation uses HTTP and is not appropriate for untrusted networks without a protected transport. Use an existing authenticated TLS proxy if required; not deployed by this add-on. Reapply the relevant playbook after approving access. Do not expose publicly.
 
 Merge monitoring/prometheus.example.yml and monitoring/alerts.example.yml into central Prometheus configuration; replace example addresses and cluster label. Run promtool check config and promtool check rules before reloading. The replicas' MQ exporter endpoints are intentionally down; alert on aggregate active reachability, not each individual MQ target. Node Exporter should be reachable on every target. Keep the existing Grafana/Alertmanager installation independent.
 

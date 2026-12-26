@@ -81,6 +81,7 @@
     mode: '0755'
   loop:
     - {src: "{{ playbook_dir }}/monitoring/web_reconcile.py", dest: /opt/mq-exporter/web_reconcile.py}
+    - {src: "{{ playbook_dir }}/bin/remote_identity.py", dest: /opt/mq-exporter/remote_identity.py}
     - {src: "{{ playbook_dir }}/bin/add_qm_web_verify.py", dest: /opt/mq-exporter/add_qm_web_verify.py}
     - {src: "{{ playbook_dir }}/bin/register_remote.py", dest: /opt/mq-exporter/register_remote.py}
 

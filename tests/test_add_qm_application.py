@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"bin"))
 from add_qm_plan import load,plan
-from add_qm_app import application_plan,ccdt
+from add_qm_app import application_plan,ccdt,remote_users
 import add_qm_app_objects as objects
 
 class Application(unittest.TestCase):
@@ -23,6 +23,7 @@ class Application(unittest.TestCase):
         self.cfg.update(server_ca_sha256="b"*64,client_ca_sha256="c"*64)
     def prepared(self):
         p=application_plan(self.base,self.cfg)
+        p["remote_admin_identities"]=remote_users(self.base)
         p["client_issuer"]="CN=approved client CA"
         return p
     def test_dns_ccdt_and_isolation(self):
@@ -83,7 +84,7 @@ class Application(unittest.TestCase):
             if control=="QMGR":raise ValueError("readback mismatch")
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify"),patch.object(objects,"verify",side_effect=verify),patch.object(objects,"running"):
             with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply")
-        self.assertEqual(events[-2:],["ALTER LISTENER('APP.LISTENER') CONTROL(MANUAL)","STOP LISTENER('APP.LISTENER')"])
+        self.assertEqual(events[-2:],["ALTER LISTENER('APP.LISTENER') TRPTYPE(TCP) CONTROL(MANUAL)","STOP LISTENER('APP.LISTENER')"])
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

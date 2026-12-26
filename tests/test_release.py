@@ -115,6 +115,6 @@ class Release(unittest.TestCase):
         nginx=env.get_template('ibmmq-web.conf.j2').render(**s,nginx_tls_dir='/test',nginx_log_dir='/test',mqweb_backend_nodes=[{'address':f'192.0.2.{i}'} for i in range(1,4)])
         self.assertIn('ssl_reject_handshake on',nginx); self.assertIn('proxy_ssl_verify on',nginx); self.assertIn('server_name mq.example.internal',nginx)
         web=env.get_template('mqwebuser.xml.j2').render(**s,mqweb_pki_dir='/test',mqweb_accounts=sec['web_accounts'],mqweb_encoded_passwords={'keystore':'{aes}TEST','mqadmin':'{aes}TEST'},mqweb_bind_address='192.0.2.1'); ET.fromstring(web)
-        mqsc=env.get_template('application.mqsc.j2').render(qm=s['mq_queue_managers'][0],mq_data_root='/var/mqm',security_inputs=sec,release_lab_queue='LAB.TEST'); self.assertIn('SSLCAUTH(REQUIRED)',mqsc); self.assertIn('USERSRC(NOACCESS)',mqsc); self.assertNotIn('CHLAUTH(DISABLED)',mqsc); self.assertNotIn("MCAUSER('mqm')",mqsc)
+        mqsc=env.get_template('application.mqsc.j2').render(qm=s['mq_queue_managers'][0],mq_data_root='/var/mqm',security_inputs=sec,release_lab_queue='LAB.TEST',hostvars={'localhost':{'approved_remote_identities':{'node-a':'bridgea','node-b':'bridgeb','node-c':'bridgec'}}}); self.assertIn('SSLCAUTH(REQUIRED)',mqsc); self.assertIn('USERSRC(NOACCESS)',mqsc); self.assertNotIn('CHLAUTH(DISABLED)',mqsc); self.assertNotIn("MCAUSER('mqm')",mqsc)
 if __name__=='__main__':
     os.umask(0o077); unittest.main(verbosity=2)

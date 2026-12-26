@@ -32,3 +32,11 @@ mq_installation: Installation1
 mq_license_profile: developer_lab
 mq_version: 10.0.0.5
 mq_nofile: 10240
+
+# Optional for a fresh approved deployment only. Use exact MQ inventory aliases
+# and unique already-approved nonprivileged bridge account names (<=12 chars).
+# Do not retrofit this map into an existing deployment/add checkpoint.
+# remote_admin_identities:
+#   ibmmq1: bridge_e
+#   ibmmq2: bridge_w
+#   ibmmq3: bridge_c

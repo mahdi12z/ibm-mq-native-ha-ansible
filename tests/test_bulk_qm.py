@@ -130,18 +130,18 @@ class BulkQM(unittest.TestCase):
         with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
              patch.object(bulk_qm, 'signed_ready', return_value=False):
             self.assertEqual(bulk_qm.advance(result, [], validate_only=False), 3)
-        self.assertEqual(calls, [('QM02', 'prepare')])
+        self.assertEqual(calls, [('QM02', 'prepare'), ('QM02', 'sign')])
         self.assertEqual(bulk_qm.read_progress(result)['QM02'], 'prepared')
         calls.clear()
         with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
              patch.object(bulk_qm, 'signed_ready', side_effect=[True, False]):
             self.assertEqual(bulk_qm.advance(result, [], validate_only=False), 3)
-        self.assertEqual(calls, [('QM02', 'activate'), ('QM02', 'health'), ('QM03', 'prepare')])
+        self.assertEqual(calls, [('QM02', 'sign'), ('QM02', 'activate'), ('QM02', 'health'), ('QM03', 'prepare'), ('QM03', 'sign')])
         calls.clear()
         with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
              patch.object(bulk_qm, 'signed_ready', return_value=True):
             self.assertEqual(bulk_qm.advance(result, [], validate_only=False), 0)
-        self.assertEqual(calls, [('QM02', 'health'), ('QM03', 'activate'), ('QM03', 'health')])
+        self.assertEqual(calls, [('QM02', 'health'), ('QM03', 'sign'), ('QM03', 'activate'), ('QM03', 'health')])
         self.assertEqual(set(bulk_qm.read_progress(result).values()), {'complete'})
 
     def test_remote_failure_stops_and_resume_replays_only_same_phase(self):
@@ -158,7 +158,7 @@ class BulkQM(unittest.TestCase):
         with patch.object(bulk_qm, 'run_phase', side_effect=lambda step, action, flags: calls.append(action)), \
              patch.object(bulk_qm, 'signed_ready', return_value=False):
             self.assertEqual(bulk_qm.advance(result, [], validate_only=False), 3)
-        self.assertEqual(calls, ['prepare', 'prepare'])
+        self.assertEqual(calls, ['prepare', 'prepare', 'sign'])
 
     def test_failed_live_health_blocks_later_queue(self):
         result = self.one_step()
@@ -172,7 +172,27 @@ class BulkQM(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 bulk_qm.advance(result, [], validate_only=False)
         self.assertEqual(bulk_qm.read_progress(result)['QM02'], 'activating')
-        self.assertEqual(calls, [('QM02', 'prepare'), ('QM02', 'activate'), ('QM02', 'health')])
+        self.assertEqual(calls, [('QM02', 'prepare'), ('QM02', 'sign'), ('QM02', 'activate'), ('QM02', 'health')])
+
+    def test_sign_failure_blocks_activation_and_preserves_prepared_state(self):
+        result = self.one_step()
+        calls = []
+
+        def remote(step, action, flags):
+            calls.append(action)
+            if action == 'sign':
+                raise RuntimeError('simulated PKI signing failure')
+
+        with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
+             patch.object(bulk_qm, 'signed_ready', return_value=True):
+            with self.assertRaises(RuntimeError):
+                bulk_qm.advance(result, [], validate_only=False)
+
+        self.assertEqual(calls, ['prepare', 'sign'])
+        self.assertEqual(
+            bulk_qm.read_progress(result)['QM02'],
+            'prepared'
+        )
 
     def integrations_fixture(self):
         self.config['queue_managers'] = self.config['queue_managers'][:2]
@@ -206,7 +226,7 @@ class BulkQM(unittest.TestCase):
              patch.object(bulk_qm, 'signed_ready', return_value=True), \
              patch.object(bulk_qm, 'application_signed_ready', return_value=False):
             self.assertEqual(bulk_qm.advance(plan, [], validate_only=False), 3)
-        self.assertEqual(calls, [('QM02','prepare'),('QM02','activate'),('QM02','health'),('QM02','monitor'),('QM02','app_prepare')])
+        self.assertEqual(calls, [('QM02','prepare'),('QM02','sign'),('QM02','activate'),('QM02','health'),('QM02','monitor'),('QM02','app_prepare')])
         self.assertEqual(bulk_qm.read_progress(plan)['QM02'], 'app_prepared')
         calls.clear()
         with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
@@ -314,6 +334,85 @@ class BulkQM(unittest.TestCase):
         progress.write_text(json.dumps({'QM02': 'pending', 'QM03': 'complete'}))
         with self.assertRaises(ValueError):
             bulk_qm.read_progress(result)
+
+
+    def _make_signed_readiness_fixture(self):
+        result = self.one_step()
+        step = result['steps'][0]
+
+        state = Path(step['request']['state_dir'])
+        csr_dir = state / 'csr'
+        signed_dir = state / 'signed'
+
+        csr_dir.mkdir(mode=0o700)
+        signed_dir.mkdir(mode=0o700)
+
+        inv = bulk_qm.load(Path(step['inventory_path']) / 'hosts.yml')
+        nodes = inv['all']['children']['mq_nodes']['hosts']
+
+        paths = [
+            signed_dir / 'replication-ca.crt',
+            signed_dir / 'manifest.json',
+            *(signed_dir / (node + '.crt') for node in nodes),
+            *(csr_dir / (node + '.csr') for node in nodes),
+        ]
+
+        for path in paths:
+            path.write_bytes(b'test-fixture')
+            path.chmod(0o600)
+
+        return step, signed_dir, csr_dir, nodes
+
+    def test_signed_ready_accepts_complete_structural_bundle(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+        self.assertTrue(bulk_qm.signed_ready(step))
+
+    def test_signed_ready_rejects_missing_manifest(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+        (signed / 'manifest.json').unlink()
+        self.assertFalse(bulk_qm.signed_ready(step))
+
+    def test_signed_ready_rejects_missing_node_csr(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+        (csr / (next(iter(nodes)) + '.csr')).unlink()
+        self.assertFalse(bulk_qm.signed_ready(step))
+
+    def test_signed_ready_rejects_missing_node_certificate(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+        (signed / (next(iter(nodes)) + '.crt')).unlink()
+        self.assertFalse(bulk_qm.signed_ready(step))
+
+    def test_signed_ready_rejects_manifest_symlink(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+
+        manifest = signed / 'manifest.json'
+        target = signed / 'manifest-target'
+        manifest.rename(target)
+        manifest.symlink_to(target)
+
+        with self.assertRaises(ValueError):
+            bulk_qm.signed_ready(step)
+
+    def test_signed_ready_rejects_group_writable_certificate(self):
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+
+        cert = signed / (next(iter(nodes)) + '.crt')
+        cert.chmod(0o620)
+
+        with self.assertRaises(ValueError):
+            bulk_qm.signed_ready(step)
+
+    def test_signed_ready_rejects_wrong_file_owner(self):
+        if os.geteuid() != 0:
+            self.skipTest('Requires root to create a foreign-owned test file')
+
+        step, signed, csr, nodes = self._make_signed_readiness_fixture()
+
+        csr_file = csr / (next(iter(nodes)) + '.csr')
+        os.chown(csr_file, 65534, 65534)
+
+        with self.assertRaises(ValueError):
+            bulk_qm.signed_ready(step)
 
 
 if __name__ == '__main__':

@@ -9,8 +9,17 @@ from pathlib import Path
 
 import jsonschema
 from add_qm_plan import load, plan, require, ROOT
-from add_qm_app import exact_json, object_name, private_dir, public_file
-from check_contract import fqdn
+from add_qm_app import exact_json, object_name, private_dir, public_file, client_dns, require_same_client_dns
+from remote_identity import configured
+
+
+def web_identities(p):
+    require(not {"identities", "remote_admin_identities"} & set(p["config"]),
+            "Web identities must come from the approved inventory, not the Web request")
+    mapping = configured(p["base"]["nodes"], p["base"])
+    if "remote_admin_identities" in p:
+        require(p["remote_admin_identities"] == mapping, "Runtime Web identity mapping drift")
+    return mapping
 
 
 def pin(value):
@@ -23,17 +32,14 @@ def web_plan(base, config):
         "server_ca_sha256", "client_ca_sha256", "node_client_sha256",
         "node_server_sha256", "vault_file",
     }
-    require(set(config) == keys, "Missing or unexpected web config fields")
+    require(set(config) in (keys, keys | {"client_endpoints"}), "Missing or unexpected web config fields")
     require(type(config["authorize_web"]) is bool, "Explicit boolean web approval required")
     require(object_name(config["channel_name"], 20), "Invalid dedicated web channel")
     require(isinstance(config["issuer_cn"], str) and
             re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}", config["issuer_cn"]),
             "Require a simple exact CN-only remote-admin CA subject")
-    require(all(fqdn(node.get("mq_client_connection_host")) for node in base["nodes"].values()),
-            "All three explicit client DNS endpoints required")
+    client_dns(base, config)
     names = set(base["nodes"])
-    require(len(names) == 3 and len({node["mq_client_connection_host"] for node in base["nodes"].values()}) == 3,
-            "Distinct endpoint DNS required")
     pins = [base["ca_sha256"]]
     pins.extend(config[k] for k in ("remote_ca_sha256", "server_ca_sha256", "client_ca_sha256"))
     for key in ("node_client_sha256", "node_server_sha256"):
@@ -46,6 +52,7 @@ def web_plan(base, config):
             path.resolve() == path and ROOT not in path.parents, "Vault must be an absolute private external file")
     output = {"base": base, "config": {k: v for k, v in config.items() if k != "authorize_web"},
               "state_dir": str(Path(base["state_dir"]) / "web")}
+    web_identities(output)
     output["fingerprint"] = hashlib.sha256(json.dumps(output, sort_keys=True).encode()).hexdigest()
     return output
 
@@ -54,7 +61,7 @@ def ccdt(p):
     q = p["base"]["qm"]
     return {"channel": [{"name": p["config"]["channel_name"], "type": "clientConnection",
             "clientConnection": {"queueManager": q["name"], "connection": [
-                {"host": p["base"]["nodes"][node]["mq_client_connection_host"],
+                {"host": client_dns(p["base"], p["config"])[node],
                  "port": q["listener_port"]} for node in sorted(p["base"]["nodes"])]},
             "transmissionSecurity": {"cipherSpecification": "ANY_TLS12"}}]}
 
@@ -76,6 +83,7 @@ def prepare_state(p, phase):
             app["config"]["channel_name"] != p["config"]["channel_name"] and
             all(app["config"][key] == p["config"][key] for key in ("server_ca_sha256", "client_ca_sha256")),
             "Approved separate application channel and matching CA pins required")
+    require_same_client_dns(p["base"], app["config"], p["config"])
     require(pin(app["fingerprint"]), "Missing application fingerprint")
     vault = public_file(Path(p["config"]["vault_file"]))
     require(vault.stat().st_mode & 0o077 == 0, "Vault file must be private")
@@ -101,7 +109,7 @@ def prepare_state(p, phase):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("phase", choices=["plan", "apply", "verify"])
+    parser.add_argument("phase", choices=["plan", "secure", "apply", "verify"])
     parser.add_argument("inventory", type=Path)
     parser.add_argument("add", type=Path)
     parser.add_argument("web", type=Path)
@@ -113,7 +121,22 @@ def main():
     if args.phase != "plan":
         require(request["authorize_add"] is True and cfg["authorize_web"] is True,
                 "Explicit add and Web Console approvals required")
-        prepare_state(p, args.phase)
+        if args.phase == "secure":
+            from remote_pki_validate import validate_public_bundle
+            validate_public_bundle(p, Path(p["state_dir"])/"bundle")
+        prepare_state(p, "apply" if args.phase == "secure" else args.phase)
+    if args.phase == "secure":
+        # Runtime-only context; preserve original persistent Web plan fingerprint.
+        from add_qm_app import validate_signed
+        app = load(Path(base["state_dir"])/"application"/"app-plan.json")
+        validate_signed(app)
+        require(app["client_issuer"] != "CN=" + cfg["issuer_cn"],
+                "Remote and application client issuer subjects must be distinct")
+        p["application_channel"] = app["config"]["channel_name"]
+        p["application_issuer"] = app["client_issuer"]
+        p["application_users"] = [client["name"] for client in app["config"]["clients"]]
+    # Runtime-only for legacy plans; an explicit map is already frozen in base.
+    p["remote_admin_identities"] = web_identities(p)
     print(json.dumps({"add_qm_plan": base, "web_plan": p, "web_phase": args.phase}, sort_keys=True))
 
 

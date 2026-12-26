@@ -7,8 +7,8 @@ from pathlib import Path
 
 from cryptography import x509
 from add_qm_plan import load, plan, require
-from add_qm_app import private_dir, public_file
-from add_qm_web import web_plan
+from add_qm_app import private_dir, public_file, client_dns
+from add_qm_web import web_plan, web_identities
 from pki_policy import check_ca, check_leaf, fingerprint, read, spki
 
 
@@ -72,9 +72,11 @@ def validate_public_bundle(p, directory, now=None):
             if path.parent == app:
                 require(fingerprint(cert) == cfg["node_server_sha256"][node],
                         "Application server pin mismatch")
+                if "client_endpoints" in cfg:
+                    dns = client_dns(base, cfg)[node]
+                    check_leaf(cert, server, {"cn":dns,"dns":[dns],"ips":[],"eku":["serverAuth"]}, now)
     result = {}
-    for index, node in enumerate(sorted(base["nodes"]), 1):
-        cn = f"mqrweb{index}"
+    for node, cn in web_identities(p).items():
         identity = validate_remote_identity(
             public_file(remote_bundle_paths(p, directory, node)["csr"]).read_bytes(),
             public_file(remote_bundle_paths(p, directory, node)["leaf"]).read_bytes(),
@@ -93,6 +95,7 @@ def main():
     parser.add_argument("legacy_bundle", type=Path, nargs="?")
     parser.add_argument("--plan-json")
     parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--identities-only", action="store_true")
     args = parser.parse_args()
     if args.plan_json is not None:
         p = json.loads(args.plan_json)
@@ -104,6 +107,10 @@ def main():
                     load(args.inventory / "group_vars/all/site.yml"), load(args.add))
         p = web_plan(base, load(args.web))
         bundle = args.legacy_bundle
+    if args.identities_only:
+        require(args.plan_json is not None, "Explicit plan required")
+        print(json.dumps(web_identities(p), sort_keys=True))
+        return
     require(isinstance(p, dict) and isinstance(p.get("base"), dict)
             and isinstance(p.get("config"), dict) and isinstance(p.get("state_dir"), str)
             and isinstance(bundle, Path), "Invalid immutable Web plan or bundle path")

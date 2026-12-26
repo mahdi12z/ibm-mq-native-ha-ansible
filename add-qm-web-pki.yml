@@ -10,9 +10,27 @@
     - name: Validate staged PKI phase and immutable plan
       ansible.builtin.assert:
         that:
-          - web_pki_phase in ['prepare', 'import']
+          - web_pki_phase in ['prepare', 'import', 'verify']
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
+    - name: Resolve approved Web identities before touching MQ nodes
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/bin/remote_pki_validate.py"
+          - --plan-json
+          - "{{ web_plan | to_json }}"
+          - --identities-only
+      register: web_identity_resolution
+      changed_when: false
+    - name: Publish validated identity mapping
+      ansible.builtin.set_fact:
+        resolved_web_identities: "{{ web_identity_resolution.stdout | from_json }}"
+    - name: Require exact controller map before any PKI mutation
+      ansible.builtin.assert:
+        that:
+          - resolved_web_identities == web_plan.remote_admin_identities
+          - resolved_web_identities.keys() | list | sort == groups.mq_nodes | sort
     - name: Create private PKI state and CSR directories on controller
       ansible.builtin.file:
         path: "{{ item }}"
@@ -36,15 +54,15 @@
     - name: Validate every signed remote-admin CSR, leaf, CA chain and fingerprint before touching MQ nodes
       ansible.builtin.command:
         argv:
-          - /usr/bin/python3
+          - "{{ ansible_playbook_python }}"
           - "{{ playbook_dir }}/bin/remote_pki_validate.py"
           - --plan-json
-          - "{{ {'base': web_plan.base, 'config': web_plan.config, 'state_dir': web_plan.state_dir} | to_json }}"
+          - "{{ web_plan | to_json }}"
           - --bundle
           - "{{ web_plan.state_dir }}/bundle"
       changed_when: false
       register: remote_pki_validation
-      when: web_pki_phase == 'import'
+      when: web_pki_phase in ['import', 'verify']
 
 - name: Prepare or import remote-console JKS on each MQ node
   hosts: mq_nodes
@@ -58,7 +76,7 @@
     mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
     remote_dir: "{{ mqweb_pki_dir }}/remote/{{ qm.name }}"
     remote_jks_password: "{{ (hostvars.localhost.web_enrollment_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
-    web_bridge_identity: "{{ ['mqrweb1', 'mqrweb2', 'mqrweb3'][(groups.mq_nodes | sort).index(inventory_hostname)] }}"
+    web_bridge_identity: "{{ hostvars.localhost.resolved_web_identities[inventory_hostname] }}"
     endpoint:
       key: "{{ inventory_hostname }}"
       value:
@@ -69,7 +87,7 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - web_pki_phase in ['prepare', 'import']
+          - web_pki_phase in ['prepare', 'import', 'verify']
           - web_plan.base == add_qm_plan
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
           - groups.mq_nodes | length == 3
@@ -77,7 +95,8 @@
           - mq_install_path == '/opt/mqm'
           - mq_data_root == '/var/mqm'
           - mq_installation == 'Installation1'
-          - web_bridge_identity in ['mqrweb1', 'mqrweb2', 'mqrweb3']
+          - hostvars.localhost.resolved_web_identities.keys() | list | sort == groups.mq_nodes | sort
+          - web_bridge_identity is match('^[a-z][a-z0-9_-]{0,11}$')
     - name: Verify the selected new QM is healthy and owned by the immutable add plan
       ansible.builtin.script:
         cmd: >-
@@ -85,6 +104,12 @@
           --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
           --data-root {{ mq_data_root | quote }} --allow-listener
         executable: /usr/bin/python3
+      changed_when: false
+    - name: Require existing locked and isolated bridge identities on every MQ node
+      ansible.builtin.script:
+        cmd: "bin/add_qm_app_users.py {{ item | quote }} verify"
+        executable: /usr/bin/python3
+      loop: "{{ hostvars.localhost.resolved_web_identities | dictsort | map(attribute=1) | list }}"
       changed_when: false
     - name: Inspect remote JKS directory without following symlinks
       ansible.builtin.stat:
@@ -122,6 +147,9 @@
           - web_pki_phase != 'import' or remote_client_jks.stat.isreg | default(false)
           - web_pki_phase != 'import' or remote_csr.stat.isreg | default(false)
           - web_pki_phase != 'import' or not remote_trust_jks.stat.exists
+          - web_pki_phase != 'verify' or remote_trust_jks.stat.isreg | default(false)
+          - web_pki_phase != 'verify' or remote_client_jks.stat.isreg | default(false)
+          - web_pki_phase != 'verify' or remote_csr.stat.isreg | default(false)
         fail_msg: Existing or partial PKI state detected; preserve it and investigate rather than overwrite.
     - name: Generate the node-local private key and CSR only when absent
       ansible.builtin.include_tasks: tasks/remote-csr.yml
@@ -178,34 +206,20 @@
       vars:
         endpoint_qm: "{{ qm.name }}"
       when: web_pki_phase == 'import'
-    - name: Inspect imported client identity store
+    - name: Verify exact node-local JKS aliases, entry types, certificate pins and chain
       ansible.builtin.command:
-        argv: ["{{ mq_install_path }}/bin/runmqktool", -list, -v, -keystore, "{{ remote_dir }}/client.jks", -storetype, JKS, -storepass:env, FOURVM_JKS]
+        argv: >-
+          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+               '--plan', web_plan | to_json, '--node', inventory_hostname,
+               '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+               '--mq-installation', mq_installation, '--jks-only'] }}
+        expand_argument_vars: false
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
       become_user: mqm
-      environment:
-        FOURVM_JKS: "{{ remote_jks_password }}"
-      register: remote_client_store
       changed_when: false
       no_log: true
-      when: web_pki_phase == 'import'
-    - name: Inspect imported server trust store
-      ansible.builtin.command:
-        argv: ["{{ mq_install_path }}/bin/runmqktool", -list, -v, -keystore, "{{ remote_dir }}/trust.jks", -storetype, JKS, -storepass:env, FOURVM_JKS]
-      become_user: mqm
-      environment:
-        FOURVM_JKS: "{{ remote_jks_password }}"
-      register: remote_trust_store
-      changed_when: false
-      no_log: true
-      when: web_pki_phase == 'import'
-    - name: Require expected aliases in both JKS stores
-      ansible.builtin.assert:
-        that:
-          - "'remote-console' in remote_client_store.stdout"
-          - "'site-ca' in remote_client_store.stdout"
-          - "'server-ca' in remote_trust_store.stdout"
-      no_log: true
-      when: web_pki_phase == 'import'
+      when: web_pki_phase in ['import', 'verify']
     - name: Report only the staged outcome
       ansible.builtin.debug:
         msg: >-

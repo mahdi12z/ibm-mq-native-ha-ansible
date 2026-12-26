@@ -1,5 +1,5 @@
 ---
-# Only the separately approved new QM's remote registration; no MQSC writes or mqweb restarts.
+# Approved new QM security enrollment (secure phase only), registration and readback. No mqweb restarts.
 - name: Load original encrypted controller Vault
   hosts: localhost
   connection: local
@@ -10,9 +10,21 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - web_phase in ['apply', 'verify']
+          - web_phase in ['secure', 'apply', 'verify']
+          - web_phase != 'secure' or web_security_refresh_authorized | default(false) | bool
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
+    - name: Resolve approved Web identity map before any enrollment
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/bin/remote_pki_validate.py",
+               --plan-json, "{{ web_plan | to_json }}", --identities-only]
+      register: web_identity_resolution
+      changed_when: false
+    - name: Require exact approved mapping
+      ansible.builtin.assert:
+        that:
+          - (web_identity_resolution.stdout | from_json) == web_plan.remote_admin_identities
+          - web_plan.remote_admin_identities.keys() | list | sort == groups.mq_nodes | sort
     - name: Decrypt original Vault without logging any fields
       ansible.builtin.include_vars:
         file: "{{ web_plan.config.vault_file }}"
@@ -42,7 +54,8 @@
       ansible.builtin.assert:
         that:
           - not ansible_check_mode
-          - web_phase in ['apply', 'verify']
+          - web_phase in ['secure', 'apply', 'verify']
+          - web_phase != 'secure' or web_security_refresh_authorized | default(false) | bool
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
@@ -73,7 +86,7 @@
         web_active_node: "{{ (web_roles[qm.name] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | list | first) }}"
     - name: Resolve all explicit application DNS names on each MQ VM
       ansible.builtin.command:
-        argv: [getent, ahostsv4, "{{ add_qm_plan.nodes[item].mq_client_connection_host }}"]
+        argv: [getent, ahostsv4, "{{ (web_plan.config.client_endpoints[item] if web_plan.config.client_endpoints is defined else add_qm_plan.nodes[item].mq_client_connection_host) }}"]
       loop: "{{ groups.mq_nodes | sort }}"
       register: web_dns
       changed_when: false
@@ -96,14 +109,21 @@
           - web_dns_addresses | unique | list | length == 3
           - groups.mq_nodes | map('extract',hostvars,'web_dns_addresses') | unique | list | length == 1
           - web_dns_addresses[(groups.mq_nodes | sort).index(inventory_hostname)] in ansible_facts.all_ipv4_addresses
+    - name: Require existing locked and isolated bridge identities on every MQ node
+      ansible.builtin.script:
+        cmd: "bin/add_qm_app_users.py {{ item | quote }} verify"
+        executable: /usr/bin/python3
+      loop: "{{ web_plan.remote_admin_identities | dictsort | map(attribute=1) | list }}"
+      changed_when: false
     - name: Verify the certificate-only bridge and per-node public certificate pins without mutating security
       ansible.builtin.command:
         argv: >-
-          {{ ['/usr/bin/python3', '-c', lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py'),
+          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
                '--plan', web_plan | to_json, '--node', inventory_hostname,
                '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
                '--mq-installation', mq_installation]
              + (['--active'] if inventory_hostname == web_active_node else []) }}
+        expand_argument_vars: false
         stdin: "{{ remote_jks_password }}"
         stdin_add_newline: false
       become_user: mqm
@@ -111,10 +131,11 @@
       register: web_preflight
       failed_when: false
       no_log: true
+      when: web_phase != 'secure'
     - name: Report only fixed diagnostic stage on failure
       ansible.builtin.debug:
         msg: "{{ web_preflight.stdout | default('') | regex_findall('(?m)^WEB_PREFLIGHT_STOP=[a-z_]+$') }}"
-      when: web_preflight.rc | default(-1) != 0
+      when: web_phase != 'secure' and web_preflight.rc | default(-1) != 0
     - name: Require every node's preflight to pass before any registration mutation
       ansible.builtin.assert:
         that:
@@ -123,7 +144,8 @@
         fail_msg: >-
           WEB_PREFLIGHT_FAILED. Review dedicated JKS, certificate pins and private permissions,
           remoteKeyfile property, bridge rules, OAM and exact application checkpoint.
-          No automated security change, restart or overwrite is permitted.
+          No registration or overwrite is permitted.
+      when: web_phase != 'secure'
     - name: Check existing registration before any modification
       ansible.builtin.command:
         argv:
@@ -157,10 +179,11 @@
           - web_registration_probe.rc | default(-1) in [0, 10]
           - web_registration_probe.rc != 0 or web_ccdt_exists.stat.isreg | default(false)
           - web_phase != 'verify' or web_registration_probe.rc == 0
+          - web_phase != 'secure' or web_registration_probe.rc == 10
         fail_msg: Existing registration or CCDT differs; do not overwrite or implicitly adopt it.
     - name: Prove each mqweb node can reach the agreed Active listener over TCP
       ansible.builtin.wait_for:
-        host: "{{ add_qm_plan.nodes[web_active_node].mq_client_connection_host }}"
+        host: "{{ (web_plan.config.client_endpoints[web_active_node] if web_plan.config.client_endpoints is defined else add_qm_plan.nodes[web_active_node].mq_client_connection_host) }}"
         port: "{{ qm.listener_port }}"
         state: started
         connect_timeout: 3
@@ -171,25 +194,31 @@
       register: web_autodiscovery_status
       changed_when: false
       failed_when: false
-      when: web_phase == 'apply'
+      when: web_phase in ['secure', 'apply']
     - name: Inspect RC7 autodiscovery enablement on every MQ node before Web apply
       ansible.builtin.command:
         argv: [systemctl, is-enabled, --quiet, ibm-mq-autodiscovery.service]
       register: web_autodiscovery_enabled_status
       changed_when: false
       failed_when: false
-      when: web_phase == 'apply'
+      when: web_phase in ['secure', 'apply']
     - name: Require autodiscovery active on all three nodes before any Web registration mutation
       ansible.builtin.assert:
         that:
           - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
           - groups['mq_nodes'] | map('extract', hostvars, 'web_autodiscovery_enabled_status') | selectattr('rc', 'equalto', 0) | list | length == groups['mq_nodes'] | length
         fail_msg: Enable and verify monitoring_autodiscovery_enabled on all three MQ nodes before Web apply.
-      when: web_phase == 'apply'
+      when: web_phase in ['secure', 'apply']
       run_once: true
     - name: Validate systemd credentials and fresh local Native HA observation before Web registration
       ansible.builtin.include_tasks: tasks/remote-autodiscovery-preflight.yml
-      when: web_phase == 'apply'
+      when: web_phase in ['secure', 'apply']
+    - name: Enroll dedicated security only after all read-only gates
+      ansible.builtin.include_tasks: tasks/remote-security-enrollment.yml
+      when: web_phase == 'secure'
+    - name: End security-only phase without Web registration
+      ansible.builtin.meta: end_play
+      when: web_phase == 'secure'
     - name: Register only missing definitions with the existing IBM helper
       ansible.builtin.include_tasks: tasks/remote-register.yml
       when:

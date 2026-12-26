@@ -11,6 +11,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import yaml
 from check_contract import validate
+from remote_identity import configured
 
 ROOT = Path(__file__).resolve().parents[1]
 def require(ok, message):
@@ -79,36 +80,140 @@ def plan(inv, site, request):
             "state_dir": str(state), "min_free_mib": request["min_free_mib"],
             "monitoring_ports": ports, "discovery_port": request["discovery_port"],
             "additional_reserved_ports": extra, "ca_sha256": request["replication_ca_sha256"]}
+    # Do not change any legacy add-plan fingerprint. New explicit mappings are
+    # part of the immutable base plan and cannot be changed on resume.
+    if "remote_admin_identities" in site:
+        data["remote_admin_identities"] = configured(nodes, site, occupied=[inv["all"]["vars"]["ansible_user"]])
     data["fingerprint"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     return data
 
 def verify_certificates(p):
     from cryptography import x509
     from pki_policy import read, fingerprint, spki, check_leaf, check_ca
+
     state = Path(p["state_dir"])
-    signed = state/"signed"
-    require(signed.is_dir() and not signed.is_symlink() and signed.stat().st_uid == os.getuid() and signed.stat().st_mode & 0o022 == 0, "Unsafe signed certificate directory")
-    for path in [signed/"replication-ca.crt"] + [signed/(node+".crt") for node in p["nodes"]] + [state/"csr"/(node+".csr") for node in p["nodes"]]:
-        require(path.is_file() and not path.is_symlink() and path.stat().st_uid == os.getuid() and path.stat().st_mode & 0o022 == 0, "Unsafe public certificate or CSR file")
-    ca = read(signed/"replication-ca.crt")
+    signed = state / "signed"
+
+    require(
+        signed.is_dir() and not signed.is_symlink()
+        and signed.stat().st_uid == os.getuid()
+        and signed.stat().st_mode & 0o077 == 0,
+        "Unsafe signed certificate directory"
+    )
+
+    manifest_path = signed / "manifest.json"
+    paths = [
+        signed / "replication-ca.crt",
+        manifest_path,
+        *(signed / (node + ".crt") for node in p["nodes"]),
+        *(state / "csr" / (node + ".csr") for node in p["nodes"])
+    ]
+
+    for path in paths:
+        require(
+            path.is_file() and not path.is_symlink()
+            and path.stat().st_uid == os.getuid()
+            and path.stat().st_mode & 0o077 == 0,
+            "Unsafe public certificate, CSR or manifest file"
+        )
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "Duplicate Manifest JSON key")
+            result[key] = value
+        return result
+
+    try:
+        manifest = json.loads(
+            manifest_path.read_text(),
+            object_pairs_hook=unique_object
+        )
+    except (ValueError, OSError, UnicodeError) as exc:
+        raise ValueError("Invalid signed certificate manifest") from exc
+
+    require(
+        isinstance(manifest, dict)
+        and set(manifest) == {"queue_manager", "ca_sha256", "nodes"},
+        "Invalid Manifest structure"
+    )
+
+    ca = read(signed / "replication-ca.crt")
     now = datetime.now(timezone.utc)
     check_ca(ca, now)
-    require(fingerprint(ca) == p["ca_sha256"], "CA fingerprint mismatch")
+
+    ca_fp = fingerprint(ca)
+    require(ca_fp == p["ca_sha256"], "CA fingerprint mismatch")
+
+    require(
+        manifest["queue_manager"] == p["qm"]["name"],
+        "Manifest Queue Manager mismatch"
+    )
+    require(
+        manifest["ca_sha256"] == ca_fp,
+        "Manifest CA fingerprint mismatch"
+    )
+
+    require(
+        isinstance(manifest["nodes"], dict)
+        and set(manifest["nodes"]) == set(p["nodes"]),
+        "Manifest node inventory mismatch"
+    )
+
     keys = set()
     fingerprints = {}
+    expected_manifest_nodes = {}
+
+    ca_bytes = (signed / "replication-ca.crt").read_bytes()
+
     for node, host in p["nodes"].items():
-        cert = read(state/"signed"/(node+".crt"))
-        csr = x509.load_pem_x509_csr((state/"csr"/(node+".csr")).read_bytes())
-        policy = {"cn": host["replication_address"], "dns": [host["replication_address"]],
-                  "ips": [], "eku": ["serverAuth", "clientAuth"]}
+        cert_path = signed / (node + ".crt")
+        csr_path = state / "csr" / (node + ".csr")
+
+        cert_bytes = cert_path.read_bytes()
+        csr_bytes = csr_path.read_bytes()
+
+        cert = read(cert_path)
+        csr = x509.load_pem_x509_csr(csr_bytes)
+
+        policy = {
+            "cn": host["replication_address"],
+            "dns": [host["replication_address"]],
+            "ips": [],
+            "eku": ["serverAuth", "clientAuth"]
+        }
+
         check_leaf(cert, ca, policy, now)
-        require(csr.is_signature_valid and spki(cert) == spki(csr), "CSR signature or key mismatch")
-        require(spki(cert) not in keys, "Reused endpoint key")
-        keys.add(spki(cert))
-        fingerprints[node] = {"leaf": hashlib.sha256((state/"signed"/(node+".crt")).read_bytes()).hexdigest(),
-                              "ca": hashlib.sha256((state/"signed"/"replication-ca.crt").read_bytes()).hexdigest(),
-                              "leaf_der": fingerprint(cert), "ca_der": fingerprint(ca)}
+
+        require(
+            csr.is_signature_valid and spki(cert) == spki(csr),
+            "CSR signature or key mismatch"
+        )
+
+        digest = spki(cert)
+        require(digest not in keys, "Reused endpoint key")
+        keys.add(digest)
+
+        expected_manifest_nodes[node] = {
+            "serial": format(cert.serial_number, "x"),
+            "certificate_sha256": fingerprint(cert),
+            "csr_sha256": hashlib.sha256(csr_bytes).hexdigest()
+        }
+
+        fingerprints[node] = {
+            "leaf": hashlib.sha256(cert_bytes).hexdigest(),
+            "ca": hashlib.sha256(ca_bytes).hexdigest(),
+            "leaf_der": fingerprint(cert),
+            "ca_der": ca_fp
+        }
+
+    require(
+        manifest["nodes"] == expected_manifest_nodes,
+        "Manifest certificate or CSR evidence mismatch"
+    )
+
     return fingerprints
+
 
 def main():
     parser = argparse.ArgumentParser()

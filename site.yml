@@ -28,6 +28,11 @@
     ansible.builtin.include_vars:
       file: '{{ release_state_dir }}/plan.json'
       name: pki_plan
+  - name: Require persisted plan remote identities to match approved identities
+    ansible.builtin.assert:
+      that:
+      - approved_remote_identities[item.value.host] == item.value.cn
+    loop: '{{ pki_plan.endpoints | dict2items | selectattr("value.trust_domain","match","^remote-admin-") | list }}'
 - name: Install MQ dependencies and MQ from local media
   hosts: mq_nodes
   become: true
@@ -58,7 +63,7 @@
     ansible.builtin.group:
       name: '{{ item }}'
       system: true
-    loop: '{{ [''mqrweb1'',''mqrweb2'',''mqrweb3''] + (hostvars.localhost.security_inputs.client_identities
+    loop: '{{ (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) + (hostvars.localhost.security_inputs.client_identities
       | map(attribute=''name'') | list) + (hostvars.localhost.security_inputs.web_accounts
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
       list) }}'
@@ -73,10 +78,7 @@
       group: '{{ item }}'
       groups: ''
       append: false
-    loop:
-    - mqrweb1
-    - mqrweb2
-    - mqrweb3
+    loop: '{{ (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) }}'
     when: not (release_resume_tls | default(false) | bool)
   - name: Verify bridge service principals are not members of administrative groups
     ansible.builtin.command:
@@ -84,10 +86,7 @@
       - id
       - -nG
       - '{{ item }}'
-    loop:
-    - mqrweb1
-    - mqrweb2
-    - mqrweb3
+    loop: '{{ (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) }}'
     register: bridge_groups
     changed_when: false
     failed_when: bridge_groups.rc != 0 or 'mqm' in bridge_groups.stdout.split() or

@@ -1,0 +1,74 @@
+---
+# All hosts run each preflight before any writes (linear, any_errors_fatal).
+- name: Preflight all local CMS stores and the agreed Active security
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-c', 'import sys; exec(compile(sys.argv.pop(1), "web-security", "exec"), {"__name__": "web_security_entry"})', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+           '--plan', web_plan | to_json, '--node', inventory_hostname,
+           '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+           '--mq-installation', mq_installation, '--security-preflight']
+         + (['--active'] if inventory_hostname == web_active_node else []) }}
+    expand_argument_vars: false
+    stdin: "{{ remote_jks_password }}"
+    stdin_add_newline: false
+  become_user: mqm
+  changed_when: false
+  no_log: true
+
+- name: Enroll only the pinned public remote CA in each application CMS
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-c', 'import sys; exec(compile(sys.argv.pop(1), "web-security", "exec"), {"__name__": "web_security_entry"})', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+           '--plan', web_plan | to_json, '--node', inventory_hostname,
+           '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+           '--mq-installation', mq_installation, '--cms-enroll']
+         + (['--active'] if inventory_hostname == web_active_node else []) }}
+    expand_argument_vars: false
+    stdin: "{{ remote_jks_password }}"
+    stdin_add_newline: false
+  become_user: mqm
+  throttle: 1
+  no_log: true
+
+- name: Authorize only the selected synchronized Active and refresh its TLS
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-c', 'import sys; exec(compile(sys.argv.pop(1), "web-security", "exec"), {"__name__": "web_security_entry"})', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+           '--plan', web_plan | to_json, '--node', inventory_hostname,
+           '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+           '--mq-installation', mq_installation, '--authorize-active', '--active'] }}
+    expand_argument_vars: false
+    stdin: "{{ remote_jks_password }}"
+    stdin_add_newline: false
+  become_user: mqm
+  no_log: true
+  when: inventory_hostname == web_active_node
+
+- name: Recheck all instances and require the role map to remain unchanged
+  ansible.builtin.script:
+    cmd: >-
+      acceptance/check-add-qm.py --plan {{ add_qm_plan | to_json | quote }}
+      --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+      --data-root {{ mq_data_root | quote }} --allow-listener
+    executable: /usr/bin/python3
+  changed_when: false
+  register: web_security_health
+
+- name: Refuse role drift after security mutation
+  ansible.builtin.assert:
+    that: (web_security_health.stdout | trim | from_json) == web_roles
+
+- name: Verify all final JKS and CMS pins and Active authorization before reporting success
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+           '--plan', web_plan | to_json, '--node', inventory_hostname,
+           '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+           '--mq-installation', mq_installation]
+         + (['--active'] if inventory_hostname == web_active_node else []) }}
+    expand_argument_vars: false
+    stdin: "{{ remote_jks_password }}"
+    stdin_add_newline: false
+  become_user: mqm
+  changed_when: false
+  no_log: true

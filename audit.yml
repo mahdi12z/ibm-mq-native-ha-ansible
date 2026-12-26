@@ -104,7 +104,7 @@
       - getent
       - passwd
       - '{{ item }}'
-    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
@@ -121,7 +121,7 @@
       - getent
       - group
       - '{{ item }}'
-    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |

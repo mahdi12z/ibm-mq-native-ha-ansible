@@ -170,7 +170,7 @@ def configure_integrations(inv, steps, config):
     if 'integrations' not in config:
         return None
     from add_qm_enroll import enrollment
-    from add_qm_app import application_plan
+    from add_qm_app import application_plan, require_same_client_dns
     from add_qm_web import web_plan
     integrations = config['integrations']
     require(isinstance(integrations, dict) and set(integrations) <= {
@@ -205,6 +205,7 @@ def configure_integrations(inv, steps, config):
             cfg = integration_input(web[name])
             web_plan(base, cfg)
             app = step['application_config']
+            require_same_client_dns(base, app, cfg)
             require(cfg['channel_name'] != app['channel_name'] and all(cfg[k] == app[k]
                     for k in ('server_ca_sha256','client_ca_sha256')),
                     'Web requires distinct channel and matching application CA pins')
@@ -225,7 +226,7 @@ def private_dir(path, create=False):
 def private_file(path):
     private_location(path)
     info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0,
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0,
             'Unsafe private file: ' + path.name)
 
 
@@ -332,25 +333,57 @@ def initialize(result, inv):
 
 
 def signed_ready(step):
+    """Check structural readiness after the independent PKI signing gate."""
     state = Path(step['request']['state_dir'])
     directory = state / 'signed'
+
     if not present(directory):
         return False
-    # The single-QM activation independently validates certificate chain, pins, key match, etc.
+
     private_location(directory)
     info = directory.lstat()
-    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
-            'Unsafe signed certificate directory')
-    # Peer names come from the frozen inventory on disk.
+    require(
+        stat.S_ISDIR(info.st_mode)
+        and info.st_uid == os.getuid()
+        and not info.st_mode & 0o022,
+        'Unsafe signed certificate directory'
+    )
+
+    csr_dir = state / 'csr'
+    if not present(csr_dir):
+        return False
+
+    private_location(csr_dir)
+    csr_info = csr_dir.lstat()
+    require(
+        stat.S_ISDIR(csr_info.st_mode)
+        and csr_info.st_uid == os.getuid()
+        and not csr_info.st_mode & 0o022,
+        'Unsafe CSR directory'
+    )
+
     inv = load(Path(step['inventory_path']) / 'hosts.yml')
     nodes = inv['all']['children']['mq_nodes']['hosts']
-    paths = [directory / 'replication-ca.crt', *(directory / (node + '.crt') for node in nodes)]
-    for p in paths:
-        if not present(p):
+
+    paths = [
+        directory / 'replication-ca.crt',
+        directory / 'manifest.json',
+        *(directory / (node + '.crt') for node in nodes),
+        *(csr_dir / (node + '.csr') for node in nodes),
+    ]
+
+    for path in paths:
+        if not present(path):
             return False
-        info = p.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
-                'Unsafe signed certificate file')
+
+        info = path.lstat()
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.getuid()
+            and not info.st_mode & 0o022,
+            'Unsafe signed certificate, manifest or CSR file'
+        )
+
     return True
 
 
@@ -382,6 +415,28 @@ def run_phase(step, action, flags):
         argv = ['bash', str(ROOT / 'bin/add-qm-acceptance.sh'), 'health', *common]
         if action == 'app_health':
             argv += ['--application-config', str(root / 'application_config.yml')]
+    elif action == 'sign':
+        ca_cert = os.environ.get('MQ_REPLICATION_CA_CERT')
+        ca_key = os.environ.get('MQ_REPLICATION_CA_KEY')
+
+        require(bool(ca_cert) == bool(ca_key),
+                'Both replication CA paths must be supplied together')
+
+        signed_dir = Path(step['request']['state_dir']) / 'signed'
+        signing_pending = (
+            not ca_cert
+            and not signed_dir.exists()
+            and not signed_dir.is_symlink()
+        )
+
+        argv = [
+            sys.executable, str(ROOT / 'bin/add_qm_sign_gate.py'),
+            '--inventory', step['inventory_path'],
+            '--request', step['request_path']
+        ]
+
+        if ca_cert and ca_key:
+            argv += ['--ca-cert', ca_cert, '--ca-key', ca_key]
     elif action in {'prepare', 'activate'}:
         argv = ['bash', str(ROOT / 'bin/add-qm.sh'), action, *common]
     elif action == 'monitor':
@@ -399,7 +454,7 @@ def run_phase(step, action, flags):
                                (output / 'monitoring.yml', expected_cfg)):
             private_file(path)
             require(load(path) == expected, 'Monitoring enrollment input drift')
-        argv = ['ansible-playbook','--forks','5','-i', str(output / 'inventory/hosts.yml'),
+        argv = [str(Path(sys.executable).with_name('ansible-playbook')),'--forks','5','-i', str(output / 'inventory/hosts.yml'),
                 str(ROOT / 'monitoring/verify.yml'), '-e', '@' + str(output / 'monitoring.yml')]
     elif action in {'app_prepare','app_activate'}:
         argv = ['bash', str(ROOT / 'bin/add-qm-app.sh'), action.split('_')[1], *common,
@@ -409,9 +464,53 @@ def run_phase(step, action, flags):
                 step.get('late_web_config_path', str(root / 'web_config.yml'))]
     else:
         raise ValueError('Unsafe phase')
-    argv += flags
+    if action != 'sign':
+        argv += flags
     # The operation lock is held by the bulk shell wrapper across the entire batch.
     # Its verified inherited descriptor is also used by the nested wrappers.
+    require_operation_lock(Path(step['inventory_path']))
+
+    if action == 'sign' and signing_pending:
+        print(
+            'WAITING_FOR_PKI: CA not supplied; '
+            'sign public CSRs before resume.',
+            flush=True
+        )
+        return
+
+    subprocess.run(argv, cwd=ROOT, check=True, pass_fds=(8,))
+
+
+def sign_application_if_configured(step, flags):
+    """Optional external signing inputs; never mutate the immutable batch plan."""
+    directory = os.environ.get('MQ_APPLICATION_SIGNING_DIR')
+    if not directory:
+        return
+    directory = private_location(directory)
+    private_dir(directory)
+    path = directory / (step_name(step) + '.yml')
+    if not present(path):
+        return
+    private_file(path)
+    cfg = load(path)
+    fields = ('server-cert', 'server-key', 'client-cert', 'client-key', 'client-csrs')
+    require(isinstance(cfg, dict) and set(cfg) == set(fields) | {'days', 'authorize_signing'},
+            'Invalid application signing inputs')
+    require(cfg['authorize_signing'] is True and type(cfg['days']) is int and 31 <= cfg['days'] <= 3650,
+            'Explicit signing approval and valid days required')
+    require(step['request']['authorize_add'] is True and step['application_config']['authorize_application'] is True,
+            'Application and add approval required')
+    argv = [sys.executable, str(ROOT / 'bin/sign_add_qm_application.py'),
+            '--inventory', step['inventory_path'], '--add', step['request_path'],
+            '--application', str(Path(step['request_path']).parent / 'application_config.yml')]
+    for field in fields:
+        value = private_location(cfg[field])
+        if field == 'client-csrs':
+            private_dir(value)
+        else:
+            private_file(value)
+        argv += ['--' + field, str(value)]
+    argv += ['--days', str(cfg['days'])]
     require_operation_lock(Path(step['inventory_path']))
     subprocess.run(argv, cwd=ROOT, check=True, pass_fds=(8,))
 
@@ -449,6 +548,7 @@ def advance(result, flags, *, validate_only):
                 progress[name] = 'prepared'
                 write_progress(result, progress)
             if progress[name] in {'prepared','activating'}:
+                run_phase(step, 'sign', flags)
                 if not signed_ready(step):
                     print(f'WAITING_FOR_PKI: {name}; sign the public replication CSRs before resume.', flush=True)
                     return 3
@@ -476,6 +576,7 @@ def advance(result, flags, *, validate_only):
                     progress[name] = 'app_ready'
                 write_progress(result, progress)
             if progress[name] in {'app_prepared', 'app_activating'}:
+                sign_application_if_configured(step, flags)
                 if not application_signed_ready(step):
                     print(f'WAITING_FOR_PKI: {name}; sign application certificates before resume.', flush=True)
                     return 3
@@ -506,9 +607,10 @@ def advance(result, flags, *, validate_only):
 
 def check_late_web_certificates(step, inv, cfg):
     """Verify controller-owned signed application certificates and original approval."""
-    from add_qm_app import application_plan, validate_signed, verify_schema
+    from add_qm_app import application_plan, validate_signed, verify_schema, require_same_client_dns
     base = single_plan(inv, step['site'], step['request'])
     app = application_plan(base, step['application_config'])
+    require_same_client_dns(base, app['config'], cfg)
     app_state = Path(app['state_dir'])
     private_file(app_state / 'app-plan.json')
     require(json.loads((app_state / 'app-plan.json').read_text()) == app,
