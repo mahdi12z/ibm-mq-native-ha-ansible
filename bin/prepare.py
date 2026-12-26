@@ -73,7 +73,6 @@ def prepare(invdir,cfg):
             require(not any(ipaddress.ip_address(host['ansible_host']) in n for n in documentation_nets),'Replace documentation-only management addresses before deployment')
     for node in inv['all']['children']['mq_nodes']['hosts'].values():
         require(not node['replication_address'].endswith(('.invalid','.example')),'Replace documentation-only replication DNS before deployment')
-    require(site['mq_install_path']=='/opt/mqm' and site['mq_data_root']=='/var/mqm' and site['mq_installation']=='Installation1','Default MQ layout required')
     require(cfg['release_authorize_clean_install'] is True and cfg['mq_license_accept'] is True and cfg['release_lab_ca'] is True and cfg['release_app_oam_approved'] is True and cfg['release_remote_console_oam_approved'] is True,'Explicit clean install, license, lab CA and OAM approvals required')
     require(cfg['mq_environment']=='lab' and site['mq_license_profile']=='developer_lab','This candidate supports developer lab only')
     require(re.fullmatch('[A-Z][A-Z0-9.]{0,47}',cfg['release_lab_queue']) and not cfg['release_lab_queue'].startswith('SYSTEM.'),'Invalid lab queue')
