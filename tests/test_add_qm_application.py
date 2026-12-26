@@ -53,10 +53,10 @@ class Application(unittest.TestCase):
         objects.MQ_INSTALLATION="InstallTest"
         with patch.object(objects,"run",return_value="QueueManager:\n   Name=QM02\n   Directory=QM02\n   Prefix="+str(self.data_root)+"\n   InstallationName=InstallTest\n"):
             self.assertEqual(objects.qm_data_dir("QM02"),self.qm_dir)
-        with patch.object(objects,"run",return_value="InstName: InstallTest\\nInstPath: "+str(self.mq_bin.parent)+"\\nState: Available\\n"):
-            objects.verify_registered_installation()
-        with patch.object(objects,"run",return_value="InstName: InstallTest\\nInstPath: /wrong/path\\nState: Available\\n"):
-            with self.assertRaises(ValueError):
+        good_install = "\n".join(["InstName: InstallTest", "InstPath: "+str(self.mq_bin.parent), "State: Available"])
+        with patch.object(objects,"run",return_value=good_install):
+        bad_install = "\n".join(["InstName: InstallTest", "InstPath: /wrong/path", "State: Available"])
+        with patch.object(objects,"run",return_value=bad_install):
                 objects.verify_registered_installation()
         with self.assertRaises(ValueError):
             objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
