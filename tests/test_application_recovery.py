@@ -10,10 +10,14 @@ import add_qm_app_objects as objects
 class Recovery(unittest.TestCase):
 
     def setUp(self):
-        fixture = test_add_qm_application.Application()
-        fixture.setUp()
-        self.p = fixture.prepared()
+        self.fixture = test_add_qm_application.Application()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+        self.p = self.fixture.prepared()
         self.node = next(iter(self.p["base"]["nodes"]))
+        self.mq_bin = str(self.fixture.mq_bin)
+        self.data_root = str(self.fixture.data_root)
+        self.installation = "InstallTest"
 
     def rules(self):
         cfg = self.p["config"]
@@ -95,6 +99,7 @@ class Recovery(unittest.TestCase):
 
     def test_apply_never_implicitly_recovers(self):
         with patch.object(objects, "active"), \
+             patch.object(objects, "verify_registered_installation"), \
              patch.object(objects, "check_conn_auth"), \
              patch.object(objects, "check_fresh",
                           side_effect=ValueError("Existing objects")), \
@@ -102,7 +107,7 @@ class Recovery(unittest.TestCase):
              patch.object(objects, "mqsc") as mqsc:
 
             with self.assertRaises(ValueError):
-                objects.configure(self.p, self.node, "apply")
+                objects.configure(self.p, self.node, "apply", self.mq_bin, self.data_root, self.installation)
 
             recover.assert_not_called()
             mqsc.assert_not_called()
@@ -115,7 +120,7 @@ class Recovery(unittest.TestCase):
              patch.object(objects, "mqsc") as mqsc:
 
             with self.assertRaises(ValueError):
-                objects.configure(self.p, self.node, "recover")
+                objects.configure(self.p, self.node, "recover", self.mq_bin, self.data_root, self.installation)
 
             mqsc.assert_not_called()
 
