@@ -18,4 +18,6 @@ jobs:
       - run: python -m venv .venv
       - run: .venv/bin/python -m pip install -r requirements.txt
       - run: .venv/bin/python bin/scan-source.py
-      - run: bin/run validate inventories/example
+      - run: |
+          source .venv/bin/activate
+          bin/run validate inventories/example
