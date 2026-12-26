@@ -55,10 +55,11 @@ class Application(unittest.TestCase):
             self.assertEqual(objects.qm_data_dir("QM02"),self.qm_dir)
         good_install = "\n".join(["InstName: InstallTest", "InstPath: "+str(self.mq_bin.parent), "State: Available"])
         with patch.object(objects,"run",return_value=good_install):
+            objects.verify_registered_installation()
         bad_install = "\n".join(["InstName: InstallTest", "InstPath: /wrong/path", "State: Available"])
         with patch.object(objects,"run",return_value=bad_install):
+            with self.assertRaises(ValueError):
                 objects.verify_registered_installation()
-        with self.assertRaises(ValueError):
             objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
         with self.assertRaises(ValueError):
             objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root/".."/"data"),"InstallTest")
