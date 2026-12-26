@@ -4,6 +4,17 @@ This is a separate, explicitly approved operation for a newly created **isolated
 
 ## Inputs and sequence
 
+The inventory must explicitly define `mq_install_path`, `mq_data_root` and
+`mq_installation`; these values are not restricted to the default
+`/opt/mqm`, `/var/mqm` or `Installation1` layout. The application runner
+checks the registered installation with `dspmqinst`, then resolves the target
+QM's `Name`, `Directory`, `Prefix` and `InstallationName` using
+`dspmqinf`. It proceeds only when the registered installation path/name and
+the QM prefix agree with the inventory. It derives the application keystore
+and recovery paths from that verified QM data directory; it never guesses a
+fallback path. A QM with an alternate per-manager prefix must be represented
+by a separately supported inventory contract before enrollment.
+
 1. Preserve the immutable original inventory used for add-QM. Configure a unique `mq_client_connection_host` DNS FQDN on every MQ node **before** creating the add plan. The exact DNS name must resolve to that node from all peers and application clients.
 2. Run add-QM plan, prepare, external replication CA signing and activate. Verify 3/3 health. Use optional monitoring enrollment **before** exposing the application listener. Keep original state; review and promote the expanded inventory only after enrollment.
 3. Copy `add-qm-application.example.yml` to a private 0600 request outside Git. Set explicit listener/channel names, business queue names/max depths, dedicated **new** OS client identities and the per-queue authorities (put/get/browse/inq only). Use independent, approved application server and client CA SHA-256 pins, separate from replication. The current candidate accepts a direct root with a simple CN-only application client CA subject. It rejects existing OS identity adoption, privileged users, system object names, wildcard grants and CA reuse.
