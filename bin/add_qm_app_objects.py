@@ -327,7 +327,7 @@ def verify_registered_installation():
     records = []
     current = {}
     for line in raw.splitlines():
-        match = re.fullmatch(r"\\s*(InstName|InstPath|State):\\s*(.*?)\\s*", line)
+        match = re.fullmatch(r"\s*(InstName|InstPath|State):\s*(.*?)\s*", line)
         if not match:
             continue
         key, value = match.groups()
