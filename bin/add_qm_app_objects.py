@@ -13,6 +13,9 @@ from pathlib import Path
 if "runtime" not in globals():
     from remote_identity import runtime, RESERVED
 
+MQ_BIN = None
+DATA_ROOT = None
+
 def require(ok,msg):
     if not ok: raise ValueError(msg)
 
@@ -45,9 +48,11 @@ def validated(p):
             "Missing queue, identity or approved issuer")
     return cfg,q
 
-def commands(p):
+def commands(p, data_root=None):
     cfg,q=validated(p); channel=cfg["channel_name"]; listener=cfg["listener_name"]
-    repo=f"/var/mqm/qmgrs/{q['name']}/ssl/application/keystore"
+    root = Path(data_root) if data_root is not None else DATA_ROOT
+    require(root is not None, "MQ data root was not supplied by inventory")
+    repo=str(root/"qmgrs"/q["name"]/"ssl"/"application"/"keystore")
     # Deny unspecified and default admin channels, then allow only approved certificate DN+issuer.
     deny_names=["*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel]
     out=[f"ALTER QMGR CHLAUTH(ENABLED) SSLKEYR('{repo}') CERTLABL('qm-application')",
@@ -61,7 +66,8 @@ def commands(p):
     return out
 
 def run(name,*args,data=None):
-    r=subprocess.run(["/opt/mqm/bin/"+name,*args],input=data,text=True,
+    require(MQ_BIN is not None, "MQ binary directory was not supplied by inventory")
+    r=subprocess.run([str(MQ_BIN/name),*args],input=data,text=True,
                      stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60,
                      env={k:v for k,v in os.environ.items() if not k.startswith('MQ') and k not in ('LD_PRELOAD','LD_LIBRARY_PATH')} | {'LC_ALL':'C'})
     if r.returncode or re.search(r"\bAMQ\d{4}E\b",r.stdout):
@@ -154,8 +160,10 @@ def grant_or_verify(p,local,apply):
 def verify(p,local,control):
     cfg,q=validated(p);qm=q["name"];channel=cfg["channel_name"];listener=cfg["listener_name"]
     check_conn_auth(qm,local)
+    require(DATA_ROOT is not None, "MQ data root was not supplied by inventory")
+    expected_key_repo = str(DATA_ROOT/"qmgrs"/qm/"ssl"/"application"/"keystore")
     require_attrs(mqsc(qm,local,"DISPLAY QMGR CHLAUTH SSLKEYR CERTLABL"),
-                  {"CHLAUTH":"ENABLED","SSLKEYR":f"/var/mqm/qmgrs/{qm}/ssl/application/keystore",
+                  {"CHLAUTH":"ENABLED","SSLKEYR":expected_key_repo,
                    "CERTLABL":"qm-application"})
     require_attrs(mqsc(qm,local,f"DISPLAY CHANNEL('{channel}') CHLTYPE TRPTYPE SSLCIPH SSLCAUTH MCAUSER"),
                   {"CHANNEL":channel,"CHLTYPE":"SVRCONN","TRPTYPE":"TCP","SSLCIPH":"ANY_TLS12",
@@ -250,7 +258,8 @@ def recover_existing(p,local):
     active(qm,local)
 
     # Recovery requires existing ownership and TLS checkpoints.
-    app_dir=Path("/var/mqm/qmgrs")/qm/"ssl/application"
+    require(DATA_ROOT is not None, "MQ data root was not supplied by inventory")
+    app_dir=DATA_ROOT/"qmgrs"/qm/"ssl"/"application"
     require(app_dir.is_dir() and not app_dir.is_symlink(),
             "Invalid recovery directory")
 
@@ -297,7 +306,21 @@ def recover_existing(p,local):
                 "Recovery object inventory mismatch: "+key)
 
 
-def configure(p,local,mode):
+def validate_runtime_paths(mq_bin_value, data_root_value):
+    mq_bin = Path(mq_bin_value)
+    data_root = Path(data_root_value)
+    require(mq_bin.is_absolute() and mq_bin != Path("/") and not mq_bin.is_symlink()
+            and mq_bin.resolve() == mq_bin and mq_bin.is_dir(),
+            "Invalid inventory MQ binary directory")
+    require(data_root.is_absolute() and data_root != Path("/") and not data_root.is_symlink()
+            and data_root.resolve() == data_root and data_root.is_dir(),
+            "Invalid inventory MQ data root")
+    return mq_bin, data_root
+
+
+def configure(p,local,mode,mq_bin_value,data_root_value):
+    global MQ_BIN, DATA_ROOT
+    MQ_BIN, DATA_ROOT = validate_runtime_paths(mq_bin_value, data_root_value)
     cfg,q=validated(p);qm=q["name"];listener=cfg["listener_name"]
     require(local in p["base"]["nodes"],"Unknown node")
     if mode=="verify":
@@ -310,7 +333,7 @@ def configure(p,local,mode):
         print("RECOVERY: Existing application objects verified")
     else:
         check_fresh(qm,local)
-        for statement in commands(p): mqsc(qm,local,statement)
+        for statement in commands(p, DATA_ROOT): mqsc(qm,local,statement)
         grant_or_verify(p,local,True)
     verify(p,local,"MANUAL")
     mqsc(qm,local,"REFRESH SECURITY TYPE(SSL)")
@@ -345,6 +368,8 @@ def configure(p,local,mode):
 if __name__=="__main__":
     a=argparse.ArgumentParser()
     a.add_argument("plan");a.add_argument("node");a.add_argument("mode",choices=["apply","verify","recover"])
+    a.add_argument("--mq-bin", required=True)
+    a.add_argument("--mq-data-root", required=True)
     args=a.parse_args()
-    try: configure(json.loads(args.plan),args.node,args.mode)
+    try: configure(json.loads(args.plan),args.node,args.mode,args.mq_bin,args.mq_data_root)
     except Exception as exc: raise SystemExit("STOP: "+str(exc))
