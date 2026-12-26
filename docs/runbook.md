@@ -491,3 +491,45 @@ Do not manually modify checkpoint fingerprints or progress journals.
 **Release decision:** RC7 remains a candidate until all required live acceptance gates are independently verified.
 
 Never promote it to production based on source CI alone.
+
+## 12. Current RC7 Execution Status — 2026-12-26
+
+### Completed and verified
+
+- Bulk provisioning of QM02 and ORDER_QM.
+- Existing QM01 preserved and healthy.
+- Three MQ nodes and nine Native HA instances.
+- Replication TLS and Native HA synchronization.
+- One Active and two synchronized Replicas per QM.
+- Quorum 3/3 across all three Queue Managers.
+- Bulk checkpoints and resume workflow.
+- Source validation and recorded automated regression tests.
+
+### Partially completed
+
+- Monitoring services and discovery infrastructure are present.
+- QM01 exporter is operational on port 9157.
+- QM02 and ORDER_QM monitoring enrollment remains incomplete.
+- Exporter failure on ibm02 requires investigation.
+- Monitoring configuration and fixture validation are not equivalent to full runtime monitoring acceptance.
+
+### Pending
+
+1. Complete monitoring enrollment for all Queue Managers.
+2. Complete application provisioning and actual client mTLS verification.
+3. Complete JKS/CMS trust and IBM MQ Web Console remote registration.
+4. Verify real Web Console authentication and authorization.
+5. Execute controlled single-QM failover.
+6. Verify reboot recovery.
+7. Verify persistent-message survival across failover.
+8. Execute capacity and performance qualification for 27+ Queue Managers.
+
+### Release decision
+
+RC7 Bulk Deployment and Native HA provisioning have passed the recorded target-node checks.
+
+RC7 is not yet production-qualified.
+
+Web Console, complete monitoring, application security, failover, recovery and capacity acceptance remain outstanding.
+
+Do not merge into main or declare production readiness until the mandatory release gates have passed.
