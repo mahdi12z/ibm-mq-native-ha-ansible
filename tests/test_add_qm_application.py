@@ -52,6 +52,11 @@ class Application(unittest.TestCase):
         objects.MQ_INSTALLATION="InstallTest"
         with patch.object(objects,"run",return_value="QueueManager:\n   Name=QM02\n   Directory=QM02\n   Prefix="+str(self.data_root)+"\n   InstallationName=InstallTest\n"):
             self.assertEqual(objects.qm_data_dir("QM02"),self.qm_dir)
+        with patch.object(objects,"run",return_value="InstName: InstallTest\\nInstPath: "+str(self.mq_bin.parent)+"\\nState: Available\\n"):
+            objects.verify_registered_installation()
+        with patch.object(objects,"run",return_value="InstName: InstallTest\\nInstPath: /wrong/path\\nState: Available\\n"):
+            with self.assertRaises(ValueError):
+                objects.verify_registered_installation()
         with self.assertRaises(ValueError):
             objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
         with self.assertRaises(ValueError):
@@ -89,7 +94,7 @@ class Application(unittest.TestCase):
         p=self.prepared();events=[]
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
-        with patch.object(objects,"active"),patch.object(objects,"qm_data_dir",return_value=self.qm_dir),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
+        with patch.object(objects,"active"),patch.object(objects,"verify_registered_installation"),patch.object(objects,"qm_data_dir",return_value=self.qm_dir),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
             with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertFalse(any("START LISTENER" in x or "CONTROL(QMGR)" in x for x in events))
     def test_successful_sequence_and_verify_only(self):
