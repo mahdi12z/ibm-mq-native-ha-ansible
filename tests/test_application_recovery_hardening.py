@@ -10,10 +10,14 @@ import add_qm_app_objects as objects
 class Hardening(unittest.TestCase):
 
     def setUp(self):
-        fixture = test_add_qm_application.Application()
-        fixture.setUp()
-        self.p = fixture.prepared()
+        self.fixture = test_add_qm_application.Application()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+        self.p = self.fixture.prepared()
         self.node = next(iter(self.p["base"]["nodes"]))
+        self.mq_bin = str(self.fixture.mq_bin)
+        self.data_root = str(self.fixture.data_root)
+        self.installation = "InstallTest"
 
     def test_effective_authority_rejects_excess_permissions(self):
 
@@ -59,6 +63,7 @@ class Hardening(unittest.TestCase):
                 raise ValueError("Final verification failed")
 
         with patch.object(objects, "active"), \
+             patch.object(objects, "verify_registered_installation"), \
              patch.object(objects, "check_conn_auth"), \
              patch.object(objects, "recover_existing"), \
              patch.object(objects, "mqsc", side_effect=mqsc), \
@@ -67,7 +72,7 @@ class Hardening(unittest.TestCase):
 
             with self.assertRaisesRegex(
                     RuntimeError, "rollback incomplete"):
-                objects.configure(self.p, self.node, "recover")
+                objects.configure(self.p, self.node, "recover", self.mq_bin, self.data_root, self.installation)
 
         self.assertIn(
             "STOP LISTENER('APP.LISTENER')",
