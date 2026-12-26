@@ -69,7 +69,19 @@ def validate(inventory, site):
         require(all(type(qm[k]) is int and qm[k]>=1024 for k in ('replication_port','listener_port')), 'MQ ports must be >=1024')
         require(all(type(qm[k]) is int and qm[k]>0 for k in ('log_file_pages','log_primary','log_secondary')), 'Invalid log parameters')
     require(all(type(p) is int and 1<=p<=65535 for p in used) and len(used)==len(set(used)), 'Invalid or duplicate ports (conservative global allocation)')
-    require(site.get('mq_install_path','/opt/mqm')=='/opt/mqm' and site.get('mq_data_root','/var/mqm')=='/var/mqm' and site.get('mq_installation','Installation1')=='Installation1', 'Only default IBM DEB installation and data layout supported')
+    mq_install_path = site.get('mq_install_path')
+    mq_data_root = site.get('mq_data_root')
+    for key, value in (('mq_install_path', mq_install_path), ('mq_data_root', mq_data_root)):
+        require(isinstance(value, str) and re.fullmatch(r'/[A-Za-z0-9_./+~-]+', value) is not None
+                and value != '/' and all(part not in ('', '.', '..') for part in value.split('/')[1:]),
+                'Expected a canonical absolute non-root path for ' + key)
+    install_parts = mq_install_path.split('/')[1:]
+    data_parts = mq_data_root.split('/')[1:]
+    require(install_parts[:len(data_parts)] != data_parts and data_parts[:len(install_parts)] != install_parts,
+            'MQ installation and data roots must be distinct and non-overlapping')
+    installation = site.get('mq_installation')
+    require(isinstance(installation, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', installation) is not None
+            and installation not in ('.', '..'), 'Invalid registered MQ installation name')
     require(type(site.get('mq_nofile',10240)) is int and site.get('mq_nofile',10240)>=10240,'mq_nofile must be integer >=10240')
     require(site['nginx_https_port']!=80, 'NGINX HTTPS must not use HTTP port 80')
     status_port=site.get('nginx_status_port',18080)
