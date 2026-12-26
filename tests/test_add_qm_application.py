@@ -3,6 +3,7 @@
 import copy
 import sys
 import unittest
+import tempfile
 from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,6 +22,13 @@ class Application(unittest.TestCase):
         self.base=plan(self.inv,self.site,self.req)
         self.cfg=load(ROOT/"add-qm-application.example.yml")
         self.cfg.update(server_ca_sha256="b"*64,client_ca_sha256="c"*64)
+        self.tmp=tempfile.TemporaryDirectory()
+        self.mq_bin=Path(self.tmp.name)/"mq"/"bin"
+        self.data_root=Path(self.tmp.name)/"data"
+        self.mq_bin.mkdir(parents=True)
+        self.data_root.mkdir()
+    def tearDown(self):
+        self.tmp.cleanup()
     def prepared(self):
         p=application_plan(self.base,self.cfg)
         p["remote_admin_identities"]=remote_users(self.base)
@@ -33,6 +41,15 @@ class Application(unittest.TestCase):
         self.assertEqual(d["channel"][0]["clientConnection"]["queueManager"],"QM02")
         self.assertEqual(d["channel"][0]["clientConnection"]["connection"][0]["host"],"client-1.example.net")
         self.assertEqual(len(d["channel"][0]["clientConnection"]["connection"]),3)
+    def test_runtime_paths_are_explicit_and_canonical(self):
+        mq_bin,data_root=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root))
+        self.assertEqual(mq_bin,self.mq_bin)
+        self.assertEqual(data_root,self.data_root)
+        with self.assertRaises(ValueError):
+            objects.validate_runtime_paths("relative/bin",str(self.data_root))
+        with self.assertRaises(ValueError):
+            objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root/".."/"data"))
+
     def test_no_injection_or_privileged_user(self):
         for value in ("SYSTEM.ADMIN.SVRCONN","APP') START LISTENER('X","*"):
             cfg=copy.deepcopy(self.cfg);cfg["channel_name"]=value
@@ -49,7 +66,7 @@ class Application(unittest.TestCase):
             cfg=copy.deepcopy(self.cfg);cfg["clients"][0]["permissions"]=grants
             with self.assertRaises(ValueError):application_plan(self.base,cfg)
     def test_commands_secure_and_listener_manual(self):
-        statements=objects.commands(self.prepared())
+        statements=objects.commands(self.prepared(),self.data_root)
         joined="\n".join(statements)
         self.assertIn("SSLCAUTH(REQUIRED)",joined)
         self.assertIn("SSLPEER('CN=orderapp')",joined)
@@ -65,17 +82,17 @@ class Application(unittest.TestCase):
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
-            with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply")
+            with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
         self.assertFalse(any("START LISTENER" in x or "CONTROL(QMGR)" in x for x in events))
     def test_successful_sequence_and_verify_only(self):
         p=self.prepared();events=[]
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=lambda *a:events.append("OAM")),patch.object(objects,"verify",side_effect=lambda p,n,mode:events.append("VERIFY "+mode)),patch.object(objects,"running",side_effect=lambda *a:events.append("RUNNING")):
-            objects.configure(p,"ibmmq1","apply")
+            objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
             self.assertLess(events.index("OAM"),events.index("VERIFY MANUAL"))
             self.assertLess(events.index("VERIFY MANUAL"),events.index("START LISTENER('APP.LISTENER')"))
-            events.clear();objects.configure(p,"ibmmq2","verify")
+            events.clear();objects.configure(p,"ibmmq2","verify",str(self.mq_bin),str(self.data_root))
             self.assertEqual(events,["VERIFY QMGR","RUNNING"])
     def test_readback_failure_attempts_safe_listener_stop(self):
         p=self.prepared();events=[]
