@@ -69,6 +69,7 @@ class Application(unittest.TestCase):
         statements=objects.commands(self.prepared(),self.data_root)
         joined="\n".join(statements)
         self.assertIn("SSLCAUTH(REQUIRED)",joined)
+        self.assertIn("SSLKEYR('"+str(self.data_root)+"/qmgrs/QM02/ssl/application/keystore')",joined)
         self.assertIn("SSLPEER('CN=orderapp')",joined)
         self.assertIn("SSLCERTI('CN=approved client CA')",joined)
         self.assertIn("CHLAUTH('SYSTEM.ADMIN.SVRCONN') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS)",joined)
@@ -100,7 +101,7 @@ class Application(unittest.TestCase):
         def verify(p,node,control):
             if control=="QMGR":raise ValueError("readback mismatch")
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify"),patch.object(objects,"verify",side_effect=verify),patch.object(objects,"running"):
-            with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply")
+            with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
         self.assertEqual(events[-2:],["ALTER LISTENER('APP.LISTENER') TRPTYPE(TCP) CONTROL(MANUAL)","STOP LISTENER('APP.LISTENER')"])
 
 if __name__=="__main__":
