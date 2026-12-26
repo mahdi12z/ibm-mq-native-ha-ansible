@@ -27,6 +27,8 @@ class Application(unittest.TestCase):
         self.data_root=Path(self.tmp.name)/"data"
         self.mq_bin.mkdir(parents=True)
         self.data_root.mkdir()
+        self.qm_dir=self.data_root/"qmgrs"/"QM02"
+        self.qm_dir.mkdir(parents=True)
     def tearDown(self):
         self.tmp.cleanup()
     def prepared(self):
@@ -45,12 +47,11 @@ class Application(unittest.TestCase):
         mq_bin,data_root,installation=objects.validate_runtime_paths(str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertEqual(mq_bin,self.mq_bin)
         self.assertEqual(data_root,self.data_root)
-        self.data_root.joinpath("qmgrs","QM02").mkdir(parents=True)
         objects.MQ_BIN=self.mq_bin
         objects.DATA_ROOT=self.data_root
         objects.MQ_INSTALLATION="InstallTest"
         with patch.object(objects,"run",return_value="QueueManager:\n   Name=QM02\n   Directory=QM02\n   Prefix="+str(self.data_root)+"\n   InstallationName=InstallTest\n"):
-            self.assertEqual(objects.qm_data_dir("QM02"),self.data_root/"qmgrs"/"QM02")
+            self.assertEqual(objects.qm_data_dir("QM02"),self.qm_dir)
         with self.assertRaises(ValueError):
             objects.validate_runtime_paths("relative/bin",str(self.data_root),"InstallTest")
         with self.assertRaises(ValueError):
@@ -88,7 +89,7 @@ class Application(unittest.TestCase):
         p=self.prepared();events=[]
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
-        with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
+        with patch.object(objects,"active"),patch.object(objects,"qm_data_dir",return_value=self.qm_dir),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=RuntimeError("OAM failed")):
             with self.assertRaises(RuntimeError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertFalse(any("START LISTENER" in x or "CONTROL(QMGR)" in x for x in events))
     def test_successful_sequence_and_verify_only(self):
@@ -107,7 +108,7 @@ class Application(unittest.TestCase):
         def verify(p,node,control):
             if control=="QMGR":raise ValueError("readback mismatch")
         with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify"),patch.object(objects,"verify",side_effect=verify),patch.object(objects,"running"):
-            with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root))
+            with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertEqual(events[-2:],["ALTER LISTENER('APP.LISTENER') TRPTYPE(TCP) CONTROL(MANUAL)","STOP LISTENER('APP.LISTENER')"])
 
 if __name__=="__main__":
