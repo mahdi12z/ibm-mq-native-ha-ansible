@@ -96,7 +96,7 @@ class Application(unittest.TestCase):
         p=self.prepared();events=[]
         def mqsc(qm,node,statement):
             self.assertEqual(qm,"QM02");events.append(statement)
-        with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=lambda *a:events.append("OAM")),patch.object(objects,"verify",side_effect=lambda p,n,mode:events.append("VERIFY "+mode)),patch.object(objects,"running",side_effect=lambda *a:events.append("RUNNING")):
+        with patch.object(objects,"active"),patch.object(objects,"qm_data_dir",return_value=self.qm_dir),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify",side_effect=lambda *a:events.append("OAM")),patch.object(objects,"verify",side_effect=lambda p,n,mode:events.append("VERIFY "+mode)),patch.object(objects,"running",side_effect=lambda *a:events.append("RUNNING")):
             objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
             self.assertLess(events.index("OAM"),events.index("VERIFY MANUAL"))
             self.assertLess(events.index("VERIFY MANUAL"),events.index("START LISTENER('APP.LISTENER')"))
@@ -107,7 +107,7 @@ class Application(unittest.TestCase):
         def mqsc(qm,node,statement):events.append(statement)
         def verify(p,node,control):
             if control=="QMGR":raise ValueError("readback mismatch")
-        with patch.object(objects,"active"),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify"),patch.object(objects,"verify",side_effect=verify),patch.object(objects,"running"):
+        with patch.object(objects,"active"),patch.object(objects,"qm_data_dir",return_value=self.qm_dir),patch.object(objects,"check_conn_auth"),patch.object(objects,"check_fresh"),patch.object(objects,"mqsc",side_effect=mqsc),patch.object(objects,"grant_or_verify"),patch.object(objects,"verify",side_effect=verify),patch.object(objects,"running"):
             with self.assertRaises(ValueError):objects.configure(p,"ibmmq1","apply",str(self.mq_bin),str(self.data_root),"InstallTest")
         self.assertEqual(events[-2:],["ALTER LISTENER('APP.LISTENER') TRPTYPE(TCP) CONTROL(MANUAL)","STOP LISTENER('APP.LISTENER')"])
 
