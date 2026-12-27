@@ -91,3 +91,39 @@ After enrollment, verify all three Native HA views, CCDT and real Web
 login/role authorization, client TLS and OAM, monitoring discovery,
 roster and rules. Preserve all existing services and data. Regenerate the
 authoritative roster after approved inventory promotion.
+
+## Add-QM replication with existing CA
+
+The optional wrapper below validates the four pinned CA roles, then delegates
+to the existing immutable Add-QM workflow. Activation uses only the
+replication CA from the private preflight configuration. The original
+signing gate checks the certificate against the Add-QM request pin. No CA is
+created. The normal Add-QM authorization and state checks still apply.
+
+~~~bash
+# Set these to the approved inventory directory and private Add-QM request.
+read -r -p "Approved inventory directory: " ADD_INV
+read -r -p "Private Add-QM request: " ADD_REQUEST
+
+bash bin/add-qm-existing-ca.sh plan "$ADD_INV" "$ADD_REQUEST" "$CA_CONFIG"
+# Only after reviewing the plan and explicit request approval
+bash bin/add-qm-existing-ca.sh prepare "$ADD_INV" "$ADD_REQUEST" "$CA_CONFIG" --ask-pass --ask-become-pass
+# Only in the approved change window
+bash bin/add-qm-existing-ca.sh activate "$ADD_INV" "$ADD_REQUEST" "$CA_CONFIG" --ask-pass --ask-become-pass
+~~~
+
+Prepare and activate change the target cluster. Do not run them for an existing
+QM or a production environment without the normal change authorization.
+Use the original immutable request and state for retries. A local lock does
+not coordinate other controllers.
+
+## Remaining enrollment stages
+
+Replication activation alone does not register Web or enable monitoring.
+Use the approved monitoring enrollment, application and Web workflows documented
+in [Bulk QMs](BULK-QUEUE-MANAGERS.md),
+[Application](ADD-QM-APPLICATION.md) and [Web](WEB-CONSOLE.md).
+The application and remote-admin leaf signing approval remains separate.
+Do not infer successful browser login, CCDT failover or metrics from a
+successful CA preflight. Verify each stage with its existing acceptance checks.
+Runtime-discovered unknown QMs are not automatically authorized for Web access.
