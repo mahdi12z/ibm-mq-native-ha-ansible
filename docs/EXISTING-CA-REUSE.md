@@ -29,6 +29,36 @@ key/certificate matching, ownership, permissions and separation of keys.
 It emits only public fingerprints and status. It performs no signing,
 creates no CA, changes no host and does not establish permission to issue.
 
+## Generate a private configuration from existing files
+
+The source QM identifies the original CA filenames, not the new QM.
+Supply independently approved fingerprints in a private JSON file with keys
+`replication`, `application_server`, `application_client`, and `remote_admin`.
+Obtain these from your approved PKI records. A fingerprint computed from the
+current file alone does not independently establish trust.
+
+~~~bash
+umask 077
+source .venv/bin/activate
+read -r -p "Existing source QM name: " SOURCE_QM
+read -r -p "Absolute approved pins JSON path: " APPROVED_PINS
+export CA_DIR="$ENV_DIR/clean-run/bundle/ca"
+export CA_KEY_DIR="$ENV_DIR/clean-run/ca-private"
+export CA_CONFIG="$ENV_DIR/existing-ca-preflight.yml"
+
+python bin/make-existing-ca-config.py \
+  --ca-dir "$CA_DIR" --key-dir "$CA_KEY_DIR" \
+  --source-qm "$SOURCE_QM" --approved-pins "$APPROVED_PINS" \
+  --output "$CA_CONFIG"
+
+python bin/check-existing-ca.py --config "$CA_CONFIG"
+~~~
+
+The generator refuses to overwrite an existing file. Inspect an existing
+configuration before reusing it. The source QM name selects the original
+CA naming convention. For other filenames, use the example configuration
+directly. Never send private keys or Vault contents in troubleshooting output.
+
 ## Enrollment sequence
 
 Use the existing add-QM or bulk workflow with the approved replication

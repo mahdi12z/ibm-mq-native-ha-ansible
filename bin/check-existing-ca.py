@@ -9,6 +9,7 @@ import re
 import stat
 
 import yaml
+from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from pki_policy import check_ca, fingerprint, read, spki
 
@@ -19,11 +20,14 @@ def protected_key(path):
     path = Path(path)
     if not path.is_absolute() or path.resolve() != path:
         raise ValueError("key path must be absolute and free of symlinks")
-    st = path.stat()
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
-        raise ValueError("key must be a private regular file owned by the operator")
-    # No password is read from configuration or printed.
-    return serialization.load_pem_private_key(path.read_bytes(), password=None)
+    # Inspect and read the same descriptor to avoid replacing the final file
+    # between the permission check and the read.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            raise ValueError("key must be a private regular file owned by the operator")
+        return serialization.load_pem_private_key(stream.read(), password=None)
 
 
 def public_digest(key):
@@ -45,6 +49,8 @@ def validate(config):
         pin = entry["sha256"]
         if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin):
             raise ValueError("invalid approved pin: " + role)
+        if not isinstance(entry["certificate"], str) or not Path(entry["certificate"]).is_absolute():
+            raise ValueError("certificate path must be absolute: " + role)
         cert = read(entry["certificate"])
         check_ca(cert, datetime.now(timezone.utc))
         if fingerprint(cert) != pin:
@@ -66,7 +72,7 @@ def main():
     args = parser.parse_args()
     try:
         result = validate(yaml.safe_load(args.config.read_text()))
-    except (ValueError, OSError, TypeError) as error:
+    except (ValueError, OSError, TypeError, x509.ExtensionNotFound, yaml.YAMLError) as error:
         raise SystemExit("STOP: " + str(error)) from None
     print(json.dumps(result, indent=2, sort_keys=True))
 
