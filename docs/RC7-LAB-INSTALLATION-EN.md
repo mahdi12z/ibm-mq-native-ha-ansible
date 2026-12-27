@@ -848,3 +848,181 @@ stable active monitor samples before final verification. Live acceptance
 of this new gate remains pending. If a test fails, preserve output, check
 monitor status and quorum, and investigate before another outage.
 No client transaction survival or central Prometheus ingestion was proven.
+
+## 13. Worked example — add one more QM to the existing cluster
+
+This is the separate isolated-QM plus monitoring workflow used for the third
+lab QM. Existing QMs remain in the inventory and are not recreated. The new
+QM is enrolled in monitoring through the approved bulk integration. **It is
+not registered in IBM MQ Web Console.** No application listener, application
+bridge, or Web management identity is provisioned by this example. Web
+onboarding is pending and must be planned separately. The full `verify` and
+`web` commands require complete Web registration and can fail for this
+reason. Use `native-verify` for Native HA acceptance. Do not remove the new QM
+from inventory to make Web verification pass.
+
+### Inputs and prerequisites
+
+Use the latest reviewed `final-inventory` and `final-monitoring.yml` from
+the last completed batch. Preserve its original inventory, manifest,
+state and signing records. The existing CA must be approved and valid.
+The same replication CA signs distinct per-QM, per-node leaf certificates.
+The signing key stays on the authorized signing system. Use a private
+controller directory outside Git and retain it across restarts. No Internet
+is needed for this operation once the source, dependencies and binaries
+have been staged. SSH and sudo access to all three MQ nodes are required.
+Review capacity, available ports, current health and the change window.
+
+~~~bash
+cd "$HOME/ibm-mq-native-ha-ansible"
+source .venv/bin/activate
+umask 077
+read -r -p 'Last approved inventory directory: ' INV_CURRENT
+read -r -p 'Last approved monitoring YAML: ' MON_CURRENT
+read -r -p 'Private environment directory: ' ENV_DIR
+read -r -p 'Approved replication CA certificate: ' CA_CERT
+export INV_CURRENT MON_CURRENT ENV_DIR CA_CERT
+test -f "$INV_CURRENT/hosts.yml" && test -f "$MON_CURRENT" && test -r "$CA_CERT" || exit 1
+openssl x509 -in "$CA_CERT" -noout -subject -issuer -dates -fingerprint -sha256
+bin/run native-verify "$INV_CURRENT" --ask-pass --ask-become-pass
+~~~
+
+Compare the CA fingerprint with the independent approved record. Do not
+continue if the verification fails. Create a new batch for each addition.
+
+~~~bash
+export BULK_ROOT="$(mktemp -d "$ENV_DIR/bulk-review-XXXXXXXX")"
+export BULK="$BULK_ROOT/bulk.yml"
+export BULK_STATE="$BULK_ROOT/state"
+install -d -m 700 "$BULK_STATE"
+read -r -p 'New unique uppercase QM name: ' NEW_QM
+export NEW_QM
+python docs/rc7-lab-scripts/configure-bulk.py
+bash bin/bulk-qm.sh plan "$INV_CURRENT" "$BULK" > "$BULK_ROOT/plan.json" &&
+  echo 'BULK PLAN: PASS'
+python docs/rc7-lab-scripts/check-bulk-plan.py
+~~~
+
+The helper uses the latest monitoring port map, preserves existing
+assignments and includes `integrations.monitoring_config`. Review the
+manifest's capacity thresholds, port pools, CA pin, and all planned
+assignments. Example lab allocations were 9157, 9158 and 9159 for monitoring
+and 9500–9502 for replication. Actual allocations come from the plan.
+Adjust approved capacity and pool settings before planning; regenerate
+and review the plan if inputs change. Do not edit an in-progress batch.
+
+~~~bash
+"${EDITOR:-vi}" "$BULK"
+# After any edits, rerun plan and review its output.
+bash bin/bulk-qm.sh plan "$INV_CURRENT" "$BULK" > "$BULK_ROOT/plan.json" &&
+  python docs/rc7-lab-scripts/check-bulk-plan.py
+~~~
+
+Only after approval, enable the explicit change gate and apply.
+
+~~~bash
+python docs/rc7-lab-scripts/approve-bulk.py
+bash bin/bulk-qm.sh apply "$INV_CURRENT" "$BULK" --ask-pass --ask-become-pass
+rc=$?
+echo "APPLY EXIT: $rc"
+~~~
+
+Exit 3 with WAITING_FOR_PKI is the expected signing checkpoint. For any
+other nonzero exit, stop and inspect the journal. If the operation is
+already complete, skip signing and run validation. Do not sign a
+different QM or regenerate existing keys. The following local signer is
+only for the approved lab where the operator is authorized to use the CA
+key. Otherwise transfer the public CSRs to the approved external signer
+and follow ADD-QUEUE-MANAGER.md.
+
+~~~bash
+# Only at WAITING_FOR_PKI for the current approved QM:
+read -r -p 'Authorized CA key path on signing host: ' CA_KEY
+test -r "$CA_KEY" || exit 1
+python bin/add_qm_sign_gate.py \
+  --inventory "$BULK_STATE/$NEW_QM/inventory" \
+  --request "$BULK_STATE/$NEW_QM/request.yml" \
+  --ca-cert "$CA_CERT" --ca-key "$CA_KEY"
+# Continue only after PKI GATE: PASS
+bash bin/bulk-qm.sh resume "$INV_CURRENT" "$BULK" --ask-pass --ask-become-pass
+bash bin/bulk-qm.sh validate "$INV_CURRENT" "$BULK" --ask-pass --ask-become-pass
+~~~
+
+For multiple new QMs, repeat the signing gate only for the current pending
+entry and resume until exit 0. Review the final candidate after validation.
+Keep the original state immutable. The new QM's monitoring port and local
+discovery are enrolled by the bulk monitoring integration. Discovery alone
+does not provision arbitrary unknown QMs.
+
+~~~bash
+export INV_TEST="$BULK_STATE/final-inventory"
+export MON_TEST="$BULK_STATE/final-monitoring.yml"
+export QM="$NEW_QM"
+export MON_CURRENT="$MON_TEST"
+python docs/rc7-lab-scripts/check-monitoring-ports.py
+bin/run native-verify "$INV_TEST" --ask-pass --ask-become-pass
+~~~
+
+## 14. Controlled failover and metric verification
+
+Only in the isolated idle Developer lab, with independent recovery access
+and no concurrent maintenance, run the guarded acceptance. Review the
+exact QM and Active in the HAFAIL prompt. This stops and restores the
+selected monitor and can interrupt client connections. Preserve the output.
+The stability gate waits for consecutive active monitor observations before
+final verification.
+
+~~~bash
+bin/run native-failover "$INV_TEST" "$QM" --ask-pass --ask-become-pass
+~~~
+
+After successful completion, verify discovery on all three nodes.
+An empty list is normal on a node with no eligible Active QMs. Compare
+the discovered target with the live Native HA role. Select the inventory
+alias from the target for the requested QM.
+
+~~~bash
+export DISCOVERY_PORT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["MON_TEST"]))["monitoring_discovery_port"])')"
+ansible -i "$INV_TEST/hosts.yml" mq_nodes -m ansible.builtin.command \
+  -a "curl -fsS --max-time 15 http://127.0.0.1:$DISCOVERY_PORT/discovery" --ask-pass
+
+export TEST_PORT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["MON_TEST"]))["monitoring_ports"][os.environ["QM"]])')"
+read -r -p 'Active inventory alias from discovery: ' ACTIVE_HOST
+ansible -i "$INV_TEST/hosts.yml" "$ACTIVE_HOST" -m ansible.builtin.command \
+  -a "curl -fsS --max-time 15 http://127.0.0.1:$TEST_PORT/metrics" --ask-pass
+~~~
+
+Inspect the output for `ibmmq_` samples with the requested `qmgr` label.
+Use the inventory alias, never a password, at the Active prompt. Enter
+SSH credentials only at the SSH password prompt. If a password was entered
+into a command or shared in a transcript, rotate it through the approved
+process. Ansible command may report CHANGED for a read-only curl.
+
+The lab observed the new QM move between nodes and return to 3/3 quorum.
+Discovery identified the new Active and local curl returned its MQ metrics.
+The other QMs passed health checks. Local metrics do not establish central
+Prometheus ingestion or application transaction survival. A previous run
+failed on a transient monitor state; the stability gate was added and the
+subsequent guarded run passed. Do not repeat an outage solely to scrape.
+
+### Troubleshooting and rollback
+
+- If Web readback fails for the new QM, keep Web onboarding pending. The
+  full verify path includes Web and NGINX. Do not disable security controls.
+  Future Web enrollment requires the separate application bridge/OAM,
+  approved PKI, JKS and registration workflow in WEB-CONSOLE.md.
+- If the monitor is deactivating, inspect `systemctl status` and
+  `journalctl -u mqmonitor@<QM>.service` on the affected node through
+  approved access. Check all three native roles and quorum before any
+  further action. Preserve failure output and checkpoints.
+- If a helper reports a command failure, confirm the destination connection
+  and `mq_install_path` on each host. Update the source using a reviewed
+  fast-forward pull. Do not bypass the health or approval gates.
+- If discovery is stale or no metrics appear, inspect the per-QM monitoring
+  timer, discovery service and exporter logs on the current Active. Review
+  the latest port map. Keep exporters on loopback until approved scraper
+  access is configured. Do not restart all MQ services.
+- If restoration fails, use independent recovery access and the approved
+  operator procedure for the originally stopped monitor. Never delete or
+  recreate a QM to clear a failed acceptance. Recheck all groups and preserve
+  all PKI and batch state.
