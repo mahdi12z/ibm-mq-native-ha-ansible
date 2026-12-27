@@ -1,5 +1,5 @@
 ---
-- import_playbook: ../verify.yml
+- import_playbook: ../native-verify.yml
 - name: Controlled single active instance failover in isolated lab
   hosts: localhost
   connection: local
@@ -103,4 +103,4 @@
           ansible.builtin.include_tasks: tasks/native-ha-health.yml
           vars:
             ha_health_retries: 90
-- import_playbook: ../verify.yml
+- import_playbook: ../native-verify.yml

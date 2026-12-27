@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
 mode=${1:-}; inv=${2:-}
-usage() { echo 'Usage: bin/run {validate|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|monitoring-node|monitoring|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume*/controller-check/monitoring-node/monitoring/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
+usage() { echo 'Usage: bin/run {validate|native-verify|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|monitoring-node|monitoring|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume*/controller-check/monitoring-node/monitoring/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
 [[ -n $mode && -d $inv ]] || { usage; exit 2; }
 inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
@@ -56,8 +56,9 @@ validate)
   for test_file in tests/test_*.py; do python "$test_file"; done
   for script in bin/*.sh; do bash -n "$script"; done
   bash -n bin/run
-  for file in add-qm-web.yml add-qm-web-pki.yml add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  for file in add-qm-web.yml add-qm-web-pki.yml add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml native-verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
+native-verify) runplay native-verify.yml "$@";;
 audit) runplay audit.yml "$@";;
 deploy)
   exec 9>"$cfg.deploy.lock"

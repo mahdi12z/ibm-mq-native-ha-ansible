@@ -1,10 +1,12 @@
 # Isolated lab acceptance: multi-QM failover and reboot
 
-Never run disruptive acceptance in production or against the old manual lab. Confirm hypervisor access, idle dedicated test workload, no concurrent maintenance (including from another controller), full synchronization, and enabled services. Run read-only verification and web acceptance first. The inventory must contain **every** registered Native HA QM on all three nodes; the maintenance guards refuse unknown, missing or duplicate QMs. Do not edit the inventory merely to hide an instance. The isolated add-QM acceptance path likewise checks complete registration for disruptive failover/reboot modes; its health-only onboarding path remains unchanged.
+Never run disruptive acceptance in production or against the old manual lab. Confirm hypervisor access, idle dedicated test workload, no concurrent maintenance (including from another controller), full synchronization, and enabled services. Run read-only Native HA verification first. Web acceptance remains a separate check for sites with complete Web enrollment. The inventory must contain **every** registered Native HA QM on all three nodes; the maintenance guards refuse unknown, missing or duplicate QMs. Do not edit the inventory merely to hide an instance. The isolated add-QM acceptance path likewise checks complete registration for disruptive failover/reboot modes; its health-only onboarding path remains unchanged.
 
 ```bash
-bin/run verify "$INV" --ask-pass --ask-become-pass
-bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass
+bin/run native-verify "$INV" --ask-pass --ask-become-pass
+# Optional separate Web acceptance after all QMs are enrolled:
+# bin/run verify "$INV" --ask-pass --ask-become-pass
+# bin/run web "$INV" "$CFG" --ask-pass --ask-become-pass
 bin/run native-failover "$INV" "$QM" --ask-pass --ask-become-pass
 ```
 
@@ -44,3 +46,7 @@ IBM references for version 10:
 - [Monitoring, restarting, and ending queue manager instances](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=ha-monitoring-restarting-ending-queue-manager-instances)
 - [Viewing Native HA status](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=operating-viewing-status-native-ha-queue-managers)
 - [IBM MQ Administration Reference](https://public.dhe.ibm.com/software/integration/wmq/docs/V10.0/PDFs/mq100.refadmin.pdf) (`endmqm`, `dspmq` and Native HA command behavior).
+
+## Native HA acceptance without Web enrollment
+
+`native-verify` checks the three MQ members, synchronized quorum, per-QM role cardinality and monitor units. `native-failover` uses it before and after the existing guarded outage. The selected QM alone is stopped. The full `verify` command still checks Web registration and NGINX. Run Web acceptance separately after onboarding. Native acceptance does not prove client traffic or Web availability.
