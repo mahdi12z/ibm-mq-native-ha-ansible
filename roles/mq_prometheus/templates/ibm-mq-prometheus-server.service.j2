@@ -5,7 +5,7 @@ After=network.target
 [Service]
 User=prometheus
 Group=prometheus
-ExecStart=/usr/bin/prometheus --config.file={{ mq_prometheus_config_dir }}/prometheus.yml --storage.tsdb.path={{ mq_prometheus_data_dir }} --storage.tsdb.retention.time={{ mq_prometheus_retention }} --web.listen-address={{ mq_prometheus_listen }}
+ExecStart=/usr/bin/prometheus --config.file={{ mq_prometheus_config_dir }}/prometheus.yml --storage.tsdb.path={{ mq_prometheus_data_dir }} --storage.tsdb.retention.time={{ mq_prometheus_retention }} --web.listen-address={{ (ansible_host ~ ":" ~ mq_prometheus_listen.split(":")[-1]) if mq_prometheus_federation_enabled | default(false) | bool else mq_prometheus_listen }}
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true

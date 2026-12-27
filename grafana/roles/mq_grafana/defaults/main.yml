@@ -15,3 +15,8 @@ grafana_prometheus_scrape_interval: 30s
 grafana_datasource_basic_auth: false
 grafana_datasource_user: ""
 grafana_datasource_password: ""
+
+# Optional HTTP federation peers from the combined inventory
+grafana_federation_datasources_enabled: false
+grafana_primary_prometheus_node: ""
+grafana_prometheus_peer_port: 9090

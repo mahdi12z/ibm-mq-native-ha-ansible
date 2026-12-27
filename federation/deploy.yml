@@ -1,0 +1,135 @@
+---
+- name: Enable HTTP federation on existing MQ Prometheus instances
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - ../roles/mq_prometheus/defaults/main.yml
+  vars:
+    mq_prometheus_federation_enabled: true
+  pre_tasks:
+    - name: Require explicit acceptance of unencrypted network access
+      ansible.builtin.assert:
+        that:
+          - mq_federation_http_approved | default(false) | bool
+          - not ansible_check_mode
+          - groups['mq_nodes'] | length >= 2
+          - ansible_host is defined
+          - ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
+          - not ansible_host.startswith('127.')
+          - inventory_hostname is match('^[A-Za-z0-9_.-]+$')
+          - mq_prometheus_listen is match('^127[.]0[.]0[.]1:[0-9]+$')
+          - mq_prometheus_cluster | length > 0
+    - name: Check peer addresses
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].ansible_host is defined
+          - hostvars[item].ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
+          - not hostvars[item].ansible_host.startswith('127.')
+          - item is match('^[A-Za-z0-9_.-]+$')
+      loop: "{{ groups['mq_nodes'] }}"
+    - name: Inspect managed service and configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - /etc/systemd/system/ibm-mq-prometheus-server.service
+        - "{{ mq_prometheus_config_dir }}/prometheus.yml"
+      register: managed
+    - name: Require existing regular managed files
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg
+          - not item.stat.islnk
+      loop: "{{ managed.results }}"
+    - name: Confirm service is active before changing
+      ansible.builtin.command: systemctl is-active ibm-mq-prometheus-server
+      changed_when: false
+  tasks:
+    - name: Update managed files with rollback on failure
+      block:
+        - name: Render federation configuration
+          ansible.builtin.template:
+            src: ../roles/mq_prometheus/templates/prometheus.yml.j2
+            dest: "{{ mq_prometheus_config_dir }}/prometheus.yml"
+            owner: root
+            group: prometheus
+            mode: '0640'
+            backup: true
+            validate: /usr/bin/promtool check config %s
+          register: config_change
+        - name: Render service with network listener
+          ansible.builtin.template:
+            src: ../roles/mq_prometheus/templates/ibm-mq-prometheus-server.service.j2
+            dest: /etc/systemd/system/ibm-mq-prometheus-server.service
+            owner: root
+            group: root
+            mode: '0644'
+            backup: true
+          register: unit_change
+        - name: Restart only managed Prometheus if changed
+          ansible.builtin.systemd_service:
+            name: ibm-mq-prometheus-server
+            daemon_reload: true
+            state: restarted
+          when: config_change.changed or unit_change.changed
+        - name: Verify listener readiness
+          ansible.builtin.uri:
+            url: "http://{{ ansible_host }}:{{ mq_prometheus_listen.split(':')[-1] }}/-/ready"
+            use_proxy: false
+          register: ready
+          retries: 20
+          delay: 3
+          until: ready.status == 200
+      rescue:
+        - name: Restore previous configuration
+          ansible.builtin.copy:
+            src: "{{ config_change.backup_file }}"
+            dest: "{{ mq_prometheus_config_dir }}/prometheus.yml"
+            remote_src: true
+            owner: root
+            group: prometheus
+            mode: '0640'
+          when: config_change.backup_file is defined
+        - name: Restore previous service
+          ansible.builtin.copy:
+            src: "{{ unit_change.backup_file }}"
+            dest: /etc/systemd/system/ibm-mq-prometheus-server.service
+            remote_src: true
+            owner: root
+            group: root
+            mode: '0644'
+          when: unit_change.backup_file is defined
+        - name: Restart restored service
+          ansible.builtin.systemd_service:
+            name: ibm-mq-prometheus-server
+            daemon_reload: true
+            state: restarted
+        - name: Stop rollout
+          ansible.builtin.fail:
+            msg: Federation deployment failed. Review restored service and backups before retry.
+
+- name: Verify peer node metrics on every existing Prometheus
+  hosts: mq_nodes
+  gather_facts: false
+  vars_files:
+    - ../roles/mq_prometheus/defaults/main.yml
+  tasks:
+    - name: Wait for each peer's node scrape
+      ansible.builtin.uri:
+        url: >-
+          http://{{ ansible_host }}:{{ mq_prometheus_listen.split(':')[-1] }}/api/v1/query?query={{ ('up{job="node",node="' ~ item ~ '"}') | urlencode }}
+        use_proxy: false
+        return_content: true
+      loop: "{{ groups['mq_nodes'] | difference([inventory_hostname]) }}"
+      register: peer_check
+      retries: 20
+      delay: 3
+      until: >-
+        peer_check.status == 200 and
+        peer_check.json.status == 'success' and
+        peer_check.json.data.result | length > 0 and
+        peer_check.json.data.result[0].value[1] == '1'

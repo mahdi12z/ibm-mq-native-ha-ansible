@@ -1,4 +1,4 @@
-# Managed by Ansible. Each instance scrapes only its local node.
+# Managed by Ansible. Local collection plus optional peer federation.
 global:
   scrape_interval: {{ mq_prometheus_scrape_interval | to_json }}
   scrape_timeout: {{ mq_prometheus_scrape_timeout | to_json }}
@@ -34,7 +34,26 @@ scrape_configs:
           node: {{ inventory_hostname | to_json }}
   - job_name: prometheus
     static_configs:
-      - targets: [{{ mq_prometheus_listen | to_json }}]
+      - targets: [{{ ((ansible_host ~ ":" ~ mq_prometheus_listen.split(":")[-1]) if mq_prometheus_federation_enabled | default(false) | bool else mq_prometheus_listen) | to_json }}]
         labels:
           cluster: {{ mq_prometheus_cluster | to_json }}
           node: {{ inventory_hostname | to_json }}
+
+{% if mq_prometheus_federation_enabled | default(false) | bool %}
+{% for peer in groups['mq_nodes'] if peer != inventory_hostname %}
+  - job_name: {{ ('federation-' ~ peer) | to_json }}
+    honor_labels: true
+    metrics_path: /federate
+    params:
+      'match[]':
+        - {{ ('{node=' ~ (peer | to_json) ~ ',job=~"ibmmq|ibmmq-discovery|node|prometheus"}') | to_json }}
+    static_configs:
+      - targets: [{{ (hostvars[peer].ansible_host ~ ':' ~ mq_prometheus_listen.split(':')[-1]) | to_json }}]
+        labels:
+          federation_peer: {{ peer | to_json }}
+    metric_relabel_configs:
+      - source_labels: [node]
+        regex: {{ (peer | regex_escape) | to_json }}
+        action: keep
+{% endfor %}
+{% endif %}

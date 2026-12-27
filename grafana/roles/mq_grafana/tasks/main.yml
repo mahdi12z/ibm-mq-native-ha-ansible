@@ -1,4 +1,20 @@
----
+- name: Validate optional federation datasource inventory
+  ansible.builtin.assert:
+    that:
+      - "'mq_nodes' in groups"
+      - grafana_primary_prometheus_node in groups['mq_nodes']
+      - grafana_prometheus_peer_port | int >= 1024
+      - grafana_prometheus_peer_port | int <= 65535
+      - not grafana_datasource_basic_auth | bool
+      - grafana_prometheus_url == 'http://' ~ hostvars[grafana_primary_prometheus_node].ansible_host ~ ':' ~ (grafana_prometheus_peer_port | string)
+  when: grafana_federation_datasources_enabled | default(false) | bool
+- name: Validate federation datasource names
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z0-9_-]{1,37}$')
+      - hostvars[item].ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
+  loop: "{{ groups['mq_nodes'] | default([]) }}"
+  when: grafana_federation_datasources_enabled | default(false) | bool
 - name: Validate approved Grafana settings
   ansible.builtin.assert:
     that:

@@ -17,3 +17,18 @@ datasources:
       timeInterval: {{ grafana_prometheus_scrape_interval | to_json }}
       httpMethod: POST
       tlsSkipVerify: false
+
+{% if grafana_federation_datasources_enabled | default(false) | bool %}
+{% for peer in groups['mq_nodes'] if peer != grafana_primary_prometheus_node %}
+  - name: {{ ('IBM MQ Prometheus ' ~ peer) | to_json }}
+    uid: {{ ('mq-' ~ peer) | to_json }}
+    type: prometheus
+    access: proxy
+    url: {{ ('http://' ~ hostvars[peer].ansible_host ~ ':' ~ grafana_prometheus_peer_port) | to_json }}
+    isDefault: false
+    editable: false
+    jsonData:
+      timeInterval: {{ grafana_prometheus_scrape_interval | to_json }}
+      httpMethod: POST
+{% endfor %}
+{% endif %}
