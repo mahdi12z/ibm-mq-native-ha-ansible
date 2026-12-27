@@ -19,10 +19,10 @@ class IdentitySecurity(unittest.TestCase):
         for mapping in (None, {n:'duplicate' for n in p['base']['nodes']},
                         {n:v for n,v in zip(p['base']['nodes'],['orderapp','bridge_b','bridge_c'])}):
             q=dict(p,remote_admin_identities=mapping)
-            with self.assertRaises(ValueError):objects.commands(q)
+            with self.assertRaises(ValueError):objects.commands(q, '/tmp')
     def test_target_accepts_valid_dynamic_mapping(self):
         p=self.fixture.prepared()
         p['remote_admin_identities']={n:v for n,v in zip(p['base']['nodes'],['bridge_a','bridge_b','bridge_c'])}
-        with self.assertRaises(ValueError): objects.commands(p)
+        with self.assertRaises(ValueError): objects.commands(p, '/tmp')
         p['base']=dict(p['base'], remote_admin_identities=p['remote_admin_identities'])
-        self.assertIn('SSLCAUTH(REQUIRED)','\n'.join(objects.commands(p)))
+        self.assertIn('SSLCAUTH(REQUIRED)','\n'.join(objects.commands(p, '/tmp')))
