@@ -1,0 +1,18 @@
+[Unit]
+Description=Local Prometheus for IBM MQ monitoring
+After=network.target
+
+[Service]
+User=prometheus
+Group=prometheus
+ExecStart=/usr/bin/prometheus --config.file={{ mq_prometheus_config_dir }}/prometheus.yml --storage.tsdb.path={{ mq_prometheus_data_dir }} --storage.tsdb.retention.time={{ mq_prometheus_retention }} --web.listen-address={{ mq_prometheus_listen }}
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ mq_prometheus_data_dir }}
+
+[Install]
+WantedBy=multi-user.target

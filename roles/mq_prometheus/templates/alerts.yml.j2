@@ -1,0 +1,38 @@
+groups:
+  - name: ibmmq-local
+    rules:
+      - alert: MQDiscoveryUnavailable
+        expr: up{job="ibmmq-discovery"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local MQ discovery is unavailable
+      - alert: MQExporterUnavailable
+        expr: (mq_http_sd_qmgr_active == 1) unless on(node, qmgr) (up{job="ibmmq"} == 1)
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local active MQ exporter is not being scraped
+      - alert: MQDiscoveryCollectionFailed
+        expr: mq_http_sd_qmgr_collection_success == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: MQ discovery could not validate a local QM snapshot
+      - alert: MQNodeExporterUnavailable
+        expr: up{job="node"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local Node Exporter is unavailable
+      - alert: MQNodeFilesystemLow
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs"} < 0.1) and on(instance, device, mountpoint) (node_filesystem_readonly == 0)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: A writable node filesystem has less than ten percent available

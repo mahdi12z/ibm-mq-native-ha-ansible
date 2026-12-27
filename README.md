@@ -79,3 +79,7 @@ Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `
 Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit `6a73329bf4341ca347e93ad6bbd650213033b1fa`. Original MIT attribution is retained in `UPSTREAM-LICENSE.txt` and `LICENSE`; IBM binaries/trademarks remain subject to IBM terms. See [Validation](docs/VALIDATION.md) for what was actually tested.
 
 **Known RC6 limitations:** arbitrary runtime-created QMs are not automatically granted monitoring privileges; the inventory is authoritative. Underscore QM names, bulk provisioning and remote Web Console enrollment require actual MQ runtime validation; the existing FRA_FDCS authentication issue is not certified fixed. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).
+
+## Local Prometheus
+
+The optional [local Prometheus playbook](docs/LOCAL-PROMETHEUS.md) installs a loopback-only Prometheus on each MQ node from approved offline Ubuntu packages. It follows the existing local MQ discovery service, including newly enrolled QMs. Web and Native HA settings remain unchanged.

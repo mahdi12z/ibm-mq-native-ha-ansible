@@ -1,0 +1,15 @@
+---
+# Copy outside Git. Set the exact approved Ubuntu package version and bundle.
+mq_prometheus_deb_dir: /absolute/path/to/approved-prometheus-debs
+mq_prometheus_package_version: REPLACE_WITH_APPROVED_DEB_VERSION
+# Set to the same cluster and discovery port as the active MQ monitoring config.
+mq_prometheus_cluster: example-mq
+mq_prometheus_discovery_port: 9160
+mq_prometheus_node_target: "127.0.0.1:9100"
+mq_prometheus_listen: "127.0.0.1:9090"
+mq_prometheus_config_dir: /etc/ibm-mq-prometheus
+mq_prometheus_data_dir: /var/lib/ibm-mq-prometheus
+mq_prometheus_retention: 15d
+mq_prometheus_scrape_interval: 30s
+mq_prometheus_scrape_timeout: 20s
+mq_prometheus_sd_refresh: 30s

@@ -3,12 +3,12 @@ set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
 mode=${1:-}; inv=${2:-}
-usage() { echo 'Usage: bin/run {validate|native-verify|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|monitoring-node|monitoring|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume*/controller-check/monitoring-node/monitoring/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
+usage() { echo 'Usage: bin/run {validate|native-verify|audit|deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|verify|monitoring-node|monitoring|prometheus|web|security|web-failover|reboot|native-failover} INVENTORY_DIR [CONFIG for deploy/resume*/controller-check/monitoring-node/monitoring/web/security/web-failover] [TARGET for web-failover/reboot/native-failover] [--ask-pass] [--ask-become-pass]'; }
 [[ -n $mode && -d $inv ]] || { usage; exit 2; }
 inv=$(realpath "$inv"); shift 2
 [[ -f $inv/hosts.yml && -f $inv/group_vars/all/site.yml ]] || { echo 'STOP: Inventory layout incomplete'; exit 2; }
 cfg=; target=
-case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|monitoring-node|monitoring|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
+case "$mode" in deploy|resume-tls|resume-web|resume-oam|resume-nginx|controller-check|monitoring-node|monitoring|prometheus|web|security|web-failover) cfg=$(realpath -e "${1:?Deployment config required}"); shift; [[ -f $cfg ]]; esac
 case "$mode" in
   web-failover|reboot) target=${1:?Target required}; shift; [[ $target =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2;;
   native-failover) target=${1:?QM required}; shift; [[ $target =~ ^[A-Z][A-Z0-9_]{0,47}$ ]] || exit 2;;
@@ -21,7 +21,7 @@ python bin/check_contract.py "$inv"
 # All supported mutating entrypoints on the same controller/UID share the
 # cluster lock, including operations on expanded private inventory snapshots.
 case "$mode" in
-  deploy|resume-*|monitoring|monitoring-node|web-failover|reboot|native-failover)
+  deploy|resume-*|monitoring|monitoring-node|prometheus|web-failover|reboot|native-failover)
     source "$ROOT/bin/operation-lock.sh"
     mq_operation_lock "$inv";;
 esac
@@ -37,6 +37,11 @@ if cfg:
         allowed={'monitoring_bundle_dir','monitoring_user','monitoring_group','monitoring_bind_address','monitoring_allow_remote_http','monitoring_poll_interval','monitoring_rediscover_interval','monitoring_manage_oam','monitoring_enable_online','monitoring_level','monitoring_queues','monitoring_channels','monitoring_topics','monitoring_subscriptions','monitoring_hide_jobname','monitoring_ports','monitoring_cluster','monitoring_migrate_legacy','monitoring_discovery_bind_address','monitoring_discovery_port','monitoring_discovery_allowed_cidrs','monitoring_discovery_proxy_exporters','monitoring_autodiscovery_enabled','monitoring_autodiscovery_poll_interval'}
         if set(c)-allowed or not c.get('monitoring_bundle_dir','').startswith('/'):
             raise SystemExit('STOP: invalid monitoring config or bundle path')
+        out.update(c)
+    elif mode == 'prometheus':
+        allowed={'mq_prometheus_deb_dir','mq_prometheus_package_version','mq_prometheus_cluster','mq_prometheus_discovery_port','mq_prometheus_node_target','mq_prometheus_listen','mq_prometheus_config_dir','mq_prometheus_data_dir','mq_prometheus_retention','mq_prometheus_scrape_interval','mq_prometheus_scrape_timeout','mq_prometheus_sd_refresh'}
+        if set(c)-allowed or not c.get('mq_prometheus_deb_dir','').startswith('/'):
+            raise SystemExit('STOP: invalid Prometheus config or bundle path')
         out.update(c)
     elif mode == 'monitoring-node':
         allowed={'monitoring_node_deb_dir','monitoring_node_bind','monitoring_node_allow_remote_http'}
@@ -56,7 +61,7 @@ validate)
   for test_file in tests/test_*.py; do python "$test_file"; done
   for script in bin/*.sh; do bash -n "$script"; done
   bash -n bin/run
-  for file in add-qm-web.yml add-qm-web-pki.yml add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml native-verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
+  for file in add-qm-web.yml add-qm-web-pki.yml add-qm-application.yml acceptance/add-qm.yml add-queue-manager.yml audit.yml site.yml verify.yml native-verify.yml resume-late.yml recovery-probe.yml syntax-all.yml ccdt.yml mqweb.yml nginx.yml monitoring.yml monitoring-node.yml prometheus.yml monitoring/verify.yml acceptance/health.yml acceptance/web.yml acceptance/security.yml acceptance/web-failover.yml acceptance/reboot.yml acceptance/native-failover.yml; do runplay "$file" --syntax-check; done
   echo 'RELEASE LOCAL VALIDATION COMPLETE; NO TARGET HOSTS CONTACTED';;
 native-verify) runplay native-verify.yml "$@";;
 audit) runplay audit.yml "$@";;
@@ -104,6 +109,7 @@ PY
 )
   python acceptance/web_probe.py "$inv" "$state" --require-dns;;
 security) runplay acceptance/security.yml "$@";;
+prometheus) runplay prometheus.yml -e "@$cfg" "$@";;
 monitoring-node) runplay monitoring-node.yml "$@";;
 monitoring) runplay monitoring.yml "$@";;
 web-failover) runplay acceptance/web-failover.yml "$@";;
@@ -111,3 +117,4 @@ reboot) runplay acceptance/reboot.yml "$@";;
 native-failover) runplay acceptance/native-failover.yml "$@";;
 *) usage; exit 2;;
 esac
+

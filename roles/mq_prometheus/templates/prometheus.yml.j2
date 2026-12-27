@@ -1,0 +1,40 @@
+# Managed by Ansible. Each instance scrapes only its local node.
+global:
+  scrape_interval: {{ mq_prometheus_scrape_interval | to_json }}
+  scrape_timeout: {{ mq_prometheus_scrape_timeout | to_json }}
+rule_files:
+  - "{{ mq_prometheus_config_dir }}/alerts.yml"
+scrape_configs:
+  - job_name: ibmmq
+    http_sd_configs:
+      - url: "http://127.0.0.1:{{ mq_prometheus_discovery_port | int }}/discovery"
+        refresh_interval: {{ mq_prometheus_sd_refresh | to_json }}
+    relabel_configs:
+      - source_labels: [instance, __address__]
+        regex: ';(.+)'
+        target_label: instance
+        replacement: '$1'
+      - source_labels: [__address__]
+        regex: '.+:([0-9]+)'
+        target_label: __address__
+        replacement: '127.0.0.1:$1'
+      - target_label: node
+        replacement: {{ inventory_hostname | to_json }}
+  - job_name: ibmmq-discovery
+    static_configs:
+      - targets: ["127.0.0.1:{{ mq_prometheus_discovery_port | int }}"]
+        labels:
+          cluster: {{ mq_prometheus_cluster | to_json }}
+          node: {{ inventory_hostname | to_json }}
+  - job_name: node
+    static_configs:
+      - targets: [{{ mq_prometheus_node_target | to_json }}]
+        labels:
+          cluster: {{ mq_prometheus_cluster | to_json }}
+          node: {{ inventory_hostname | to_json }}
+  - job_name: prometheus
+    static_configs:
+      - targets: [{{ mq_prometheus_listen | to_json }}]
+        labels:
+          cluster: {{ mq_prometheus_cluster | to_json }}
+          node: {{ inventory_hostname | to_json }}

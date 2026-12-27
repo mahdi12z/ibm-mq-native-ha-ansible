@@ -1,0 +1,167 @@
+---
+- name: Validate approved local-only deployment inputs
+  ansible.builtin.assert:
+    that:
+      - not ansible_check_mode
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '24.04'
+      - ansible_facts.architecture == 'x86_64'
+      - mq_prometheus_deb_dir is match('^/')
+      - mq_prometheus_package_version is match('^[0-9A-Za-z.+:~_-]+$')
+      - mq_prometheus_cluster is match('^[A-Za-z0-9_.-]+$')
+      - inventory_hostname is match('^[A-Za-z0-9_.-]+$')
+      - mq_prometheus_listen is match('^127[.]0[.]0[.]1:[0-9]+$')
+      - mq_prometheus_node_target is match('^127[.]0[.]0[.]1:[0-9]+$')
+      - mq_prometheus_listen.split(':')[1] | int >= 1024
+      - mq_prometheus_listen.split(':')[1] | int <= 65535
+      - mq_prometheus_node_target.split(':')[1] | int >= 1024
+      - mq_prometheus_node_target.split(':')[1] | int <= 65535
+      - mq_prometheus_discovery_port | int >= 1024
+      - mq_prometheus_discovery_port | int <= 65535
+      - mq_prometheus_config_dir is match('^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+){2,}$')
+      - mq_prometheus_data_dir is match('^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+){2,}$')
+      - "'..' not in mq_prometheus_config_dir and '..' not in mq_prometheus_data_dir"
+      - mq_prometheus_config_dir != mq_prometheus_data_dir
+      - mq_prometheus_config_dir.split('/') | length >= 4
+      - mq_prometheus_data_dir.split('/') | length >= 4
+      - mq_prometheus_listen.split(':')[1] != mq_prometheus_node_target.split(':')[1]
+      - mq_prometheus_listen.split(':')[1] | int != mq_prometheus_discovery_port | int
+      - mq_prometheus_retention is match('^[1-9][0-9]*(h|d|w|y)$')
+      - mq_prometheus_scrape_interval is match('^[1-9][0-9]*(ms|s|m)$')
+      - mq_prometheus_scrape_timeout is match('^[1-9][0-9]*(ms|s|m)$')
+      - mq_prometheus_sd_refresh is match('^[1-9][0-9]*(ms|s|m)$')
+- name: Verify approved bundle root version on controller
+  ansible.builtin.script:
+    cmd: "{{ (playbook_dir ~ '/bin/check-prometheus-bundle.py') | quote }} {{ mq_prometheus_deb_dir | quote }} {{ mq_prometheus_package_version | quote }}"
+    executable: /usr/bin/python3
+  delegate_to: localhost
+  become: false
+  connection: local
+  changed_when: false
+- name: Check existing package
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Status} ${Version}', prometheus]
+  args:
+    expand_argument_vars: false
+  register: prom_pkg
+  failed_when: false
+  changed_when: false
+- name: Check custom service ownership marker
+  ansible.builtin.stat:
+    path: /etc/systemd/system/ibm-mq-prometheus-server.service
+  register: prom_unit
+- name: Inspect proposed directories without following symlinks
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ mq_prometheus_config_dir }}"
+    - "{{ mq_prometheus_data_dir }}"
+  register: prom_dirs
+- name: Refuse unmanaged directories or symlinks
+  ansible.builtin.assert:
+    that:
+      - not item.stat.islnk | default(false)
+      - not item.stat.exists or (prom_unit.stat.exists and item.stat.isdir | default(false))
+  loop: "{{ prom_dirs.results }}"
+- name: Check distribution service state
+  ansible.builtin.command: systemctl show prometheus.service --property=LoadState,ActiveState
+  register: prom_distro
+  changed_when: false
+  failed_when: false
+- name: Refuse unmanaged Prometheus or version drift
+  ansible.builtin.assert:
+    that:
+      - prom_pkg.rc != 0 or prom_pkg.stdout == 'install ok installed ' ~ mq_prometheus_package_version
+      - prom_pkg.rc != 0 or prom_unit.stat.exists
+      - not prom_unit.stat.exists or prom_pkg.rc == 0
+      - "'ActiveState=active' not in prom_distro.stdout"
+      - "'ActiveState=activating' not in prom_distro.stdout"
+      - "'ActiveState=deactivating' not in prom_distro.stdout"
+- name: Check local discovery
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ mq_prometheus_discovery_port | int }}/discovery"
+    use_proxy: false
+    return_content: true
+  register: local_sd
+  failed_when: local_sd.status != 200 or local_sd.json is not sequence or local_sd.json is string
+- name: Check local Node Exporter
+  ansible.builtin.uri:
+    url: "http://{{ mq_prometheus_node_target }}/metrics"
+    use_proxy: false
+    return_content: true
+  register: node_metrics
+  failed_when: node_metrics.status != 200 or 'node_uname_info' not in node_metrics.content
+- name: Mask distribution service to prevent automatic public startup
+  ansible.builtin.systemd_service:
+    name: prometheus.service
+    masked: true
+- name: Install approved package and dependency closure without network
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/offline-debs.yml"
+  vars:
+    ubuntu_deb_source: "{{ mq_prometheus_deb_dir }}"
+    ubuntu_deb_packages: [prometheus]
+- name: Verify installed version
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Version}', prometheus]
+  args:
+    expand_argument_vars: false
+  register: installed_prom
+  changed_when: false
+  failed_when: installed_prom.stdout != mq_prometheus_package_version
+- name: Create config and data directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: prometheus
+    mode: '0750'
+  loop:
+    - {path: "{{ mq_prometheus_config_dir }}", owner: root}
+    - {path: "{{ mq_prometheus_data_dir }}", owner: prometheus}
+- name: Install validated local alert rules
+  ansible.builtin.template:
+    src: alerts.yml.j2
+    dest: "{{ mq_prometheus_config_dir }}/alerts.yml"
+    owner: root
+    group: prometheus
+    mode: '0640'
+    backup: true
+    validate: /usr/bin/promtool check rules %s
+  notify: Restart local MQ Prometheus
+- name: Install validated Prometheus config
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ mq_prometheus_config_dir }}/prometheus.yml"
+    owner: root
+    group: prometheus
+    mode: '0640'
+    backup: true
+    validate: /usr/bin/promtool check config %s
+  notify: Restart local MQ Prometheus
+- name: Install local service unit
+  ansible.builtin.template:
+    src: ibm-mq-prometheus-server.service.j2
+    dest: /etc/systemd/system/ibm-mq-prometheus-server.service
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  notify: Restart local MQ Prometheus
+- name: Apply pending service changes
+  ansible.builtin.meta: flush_handlers
+- name: Ensure local Prometheus is enabled and running
+  ansible.builtin.systemd_service:
+    name: ibm-mq-prometheus-server.service
+    daemon_reload: true
+    enabled: true
+    state: started
+- name: Verify local Prometheus readiness
+  ansible.builtin.uri:
+    url: "http://{{ mq_prometheus_listen }}/-/ready"
+    use_proxy: false
+    status_code: 200
+  register: ready
+  retries: 20
+  delay: 3
+  until: ready.status == 200
