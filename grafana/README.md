@@ -38,43 +38,42 @@ project Python requirements from the approved offline wheelhouse.
 
 ## Inventory and configuration
 
-Add a separate inventory file for the single Grafana host. Replace all
-values with your approved SSH settings. The existing MQ inventory is
-preserved. Example structure follows.
+Use the latest promoted inventory containing the MQ nodes and NGINX host.
+The preparation script creates a separate group for the selected Grafana
+host. Keep both inventories on the Ansible command line. Supply the actual
+bundle, Prometheus config and host aliases for your site.
 
-```yaml
-all:
-  children:
-    grafana_nodes:
-      hosts:
-        YOUR_GRAFANA_ALIAS:
-          ansible_host: YOUR_GRAFANA_ADDRESS
-          ansible_user: YOUR_SSH_USER
-```
-
-```bash
+~~~bash
 cd ~/ibm-mq-native-ha-ansible
 source .venv/bin/activate
 umask 077
-read -r -p 'Grafana inventory absolute path: ' GRAFANA_INV
-read -r -p 'Private Grafana config absolute path: ' GRAFANA_CFG
-install -m 600 grafana/example.yml "$GRAFANA_CFG"
-"${EDITOR:-vi}" "$GRAFANA_CFG"
-ansible-inventory -i "$GRAFANA_INV" --graph
-ansible-playbook -i "$GRAFANA_INV" grafana/install.yml -e "@$GRAFANA_CFG" --syntax-check
-ansible-playbook -i "$GRAFANA_INV" grafana/install.yml -e "@$GRAFANA_CFG" --ask-pass --ask-become-pass
-```
+export GRAFANA_HOST="ibm-nginx01"  # replace with inventory alias
+export PRIMARY_PROM="ibm022"     # replace with an MQ inventory alias
+export GRAFANA_BUNDLE="$ENV_DIR/grafana-debs-xPj2cKrt"  # approved bundle
+export GRAFANA_SITE="$ENV_DIR/grafana-site-$(date +%Y%m%d%H%M%S)"
 
-Set grafana_deb_dir, grafana_package_version and grafana_prometheus_url
-to the approved actual values. The example binds to the inventory host's ansible_host address and
-enables remote HTTP. Set grafana_http_address and grafana_http_port to
-approved site values if needed. Set grafana_allow_remote_http to false
-when using loopback. HTTP exposes credentials and session cookies to
-network observers. Use only on an approved trusted network. Never expose the default admin
-interface to untrusted networks. Set basic authentication only over HTTPS
-and supply secrets with Ansible Vault using --ask-vault-pass. Restrict
-access to provisioning files and backups. Configure Grafana admin
-credentials and SSO according to site policy before user access.
+python grafana/prepare.py --inventory "$INV_TEST/hosts.yml" \
+  --grafana-host "$GRAFANA_HOST" --primary "$PRIMARY_PROM" \
+  --bundle "$GRAFANA_BUNDLE" --prom-config "$PROM_CFG" \
+  --output-dir "$GRAFANA_SITE" --network-bind
+
+export GRAFANA_INV="$GRAFANA_SITE/inventory.yml"
+export GRAFANA_CFG="$GRAFANA_SITE/config.yml"
+ansible-inventory -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" --graph
+ansible-playbook -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" \
+  grafana/install.yml -e "@$GRAFANA_CFG" --syntax-check
+ansible-playbook -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" \
+  grafana/install.yml -e "@$GRAFANA_CFG" --ask-pass --ask-become-pass
+~~~
+
+Replace the example aliases and bundle path before running. The playbook
+asks for the Grafana inventory alias to confirm installation. Omit
+`--network-bind` to bind only to loopback. The script refuses to overwrite
+an existing output directory. Review the generated private config before
+deployment. The network option exposes HTTP to reachable clients and does
+not modify the firewall. Configure a strong admin password before allowing
+network access. HTTP does not encrypt credentials or session cookies.
+Keep private configs and credentials out of Git.
 
 ## Data and import
 
@@ -96,9 +95,9 @@ monitoring collection. No automatic provisioning of unknown QMs occurs.
 ## Verify
 
 ```bash
-ansible -i "$GRAFANA_INV" grafana_nodes --ask-pass \
+ansible -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" grafana_nodes --ask-pass \
   -m ansible.builtin.command -a 'systemctl is-active grafana-server'
-ansible-playbook -i "$GRAFANA_INV" grafana/install.yml -e "@$GRAFANA_CFG" --ask-pass --ask-become-pass
+ansible-playbook -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" grafana/install.yml -e "@$GRAFANA_CFG" --ask-pass --ask-become-pass
 ```
 
 Open the approved Grafana URL. In Connections > Data sources test
