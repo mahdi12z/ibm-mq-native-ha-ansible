@@ -1,3 +1,4 @@
+import re
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -30,6 +31,15 @@ class BundleTests(unittest.TestCase):
                 (root / "prometheus.deb").write_bytes(b"modified")
                 with self.assertRaises(ValueError):
                     bundle.check(root, "1.2")
+
+    def test_default_paths_match_role_validation(self):
+        defaults = (ROOT / "roles/mq_prometheus/defaults/main.yml").read_text()
+        example = (ROOT / "prometheus.example.yml").read_text()
+        for key in ("mq_prometheus_config_dir", "mq_prometheus_data_dir"):
+            pattern = rf"^{key}: (/[A-Za-z0-9_/-]+)$"
+            default = re.search(pattern, defaults, re.M).group(1)
+            self.assertEqual(default, re.search(pattern, example, re.M).group(1))
+            self.assertRegex(default, r"^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+){2,}$")
 
     def test_no_static_qm_list(self):
         template = (ROOT / "roles/mq_prometheus/templates/prometheus.yml.j2").read_text()
