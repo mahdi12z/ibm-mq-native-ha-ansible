@@ -4,9 +4,9 @@ grafana_deb_dir: /absolute/path/to/approved-grafana-debs
 grafana_package_version: REPLACE_WITH_EXACT_DEB_VERSION
 grafana_prometheus_url: https://prometheus.example.invalid
 grafana_datasource_uid: mq-prometheus
-grafana_http_address: 127.0.0.1
+grafana_http_address: "{{ ansible_host }}"
 grafana_http_port: 3000
-grafana_allow_remote_http: false
+grafana_allow_remote_http: true
 grafana_provisioning_dir: /etc/grafana/provisioning
 grafana_dashboard_dir: /var/lib/grafana/mq-dashboards
 grafana_dashboard_folder: IBM MQ Native HA

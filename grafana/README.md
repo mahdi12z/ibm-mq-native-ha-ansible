@@ -66,10 +66,11 @@ ansible-playbook -i "$GRAFANA_INV" grafana/install.yml -e "@$GRAFANA_CFG" --ask-
 ```
 
 Set grafana_deb_dir, grafana_package_version and grafana_prometheus_url
-to the approved actual values. Set the HTTP bind address and port for
-your access architecture. Default bind is loopback. For remote access,
-explicitly enable grafana_allow_remote_http and configure the approved
-TLS reverse proxy and firewall first. Never expose the default admin
+to the approved actual values. The example binds to the inventory host's ansible_host address and
+enables remote HTTP. Set grafana_http_address and grafana_http_port to
+approved site values if needed. Set grafana_allow_remote_http to false
+when using loopback. HTTP exposes credentials and session cookies to
+network observers. Use only on an approved trusted network. Never expose the default admin
 interface to untrusted networks. Set basic authentication only over HTTPS
 and supply secrets with Ansible Vault using --ask-vault-pass. Restrict
 access to provisioning files and backups. Configure Grafana admin
@@ -135,3 +136,43 @@ the prompt. A mismatch stops before changes. NGINX is not reconfigured.
 Check port availability and host capacity before installing alongside
 NGINX. For approved unattended runs pass `-e grafana_confirm_host=ALIAS`
 with the same alias as the inventory. Keep credentials in Vault.
+
+## Direct network access for an existing installation
+
+The example uses the inventory host's ansible_host as the bind address.
+For an existing private config, update the address explicitly using the
+selected Grafana inventory host. Preserve all other site values.
+
+~~~bash
+python - <<'PY'
+import os, json, subprocess, yaml
+from pathlib import Path
+e = os.environ
+inventory = str(Path(e["INV_TEST"]) / "hosts.yml")
+host = e["GRAFANA_HOST"]
+hv = json.loads(subprocess.check_output(
+    ["ansible-inventory", "-i", inventory, "--host", host], text=True))
+address = hv.get("ansible_host")
+import ipaddress
+ip = ipaddress.ip_address(address)
+if ip.version != 4 or ip.is_loopback or ip.is_unspecified:
+    raise SystemExit("STOP: Expected a non-loopback IPv4 address")
+path = Path(e["GRAFANA_CFG"])
+cfg = yaml.safe_load(path.read_text())
+cfg.update(grafana_http_address=str(ip), grafana_allow_remote_http=True)
+path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+path.chmod(0o600)
+print("Grafana network bind:", ip, cfg["grafana_http_port"])
+PY
+ansible-playbook -i "$INV_TEST/hosts.yml" -i "$GRAFANA_INV" \
+  grafana/install.yml -e "@$GRAFANA_CFG" --ask-pass --ask-become-pass
+~~~
+
+Confirm the inventory hostname when prompted. The service restarts if the
+configuration changes. Access Grafana at http://HOST_ADDRESS:PORT using the
+printed address and configured port. No firewall, NGINX or MQ settings
+are modified. Configure a strong Grafana administrator password before
+allowing network access. Anyone with network access can reach the login
+page. If the port is unreachable, check existing network policy with the
+site administrator. To revert, set the bind to 127.0.0.1 and disable
+grafana_allow_remote_http in the private config and rerun the playbook.
