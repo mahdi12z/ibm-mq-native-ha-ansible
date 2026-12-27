@@ -36,6 +36,14 @@ class Application(unittest.TestCase):
         p["remote_admin_identities"]=remote_users(self.base)
         p["client_issuer"]="CN=approved client CA"
         return p
+    def test_explicit_reuse_only_for_configured_clients(self):
+        name = self.cfg["clients"][0]["name"]
+        config = dict(self.cfg, reuse_existing_users=[name])
+        self.assertEqual(application_plan(self.base, config)["config"]["reuse_existing_users"], [name])
+        for invalid in (["unknown"], [name, name], None):
+            with self.assertRaises(ValueError):
+                application_plan(self.base, dict(self.cfg, reuse_existing_users=invalid))
+
     def test_dns_ccdt_and_isolation(self):
         saved=copy.deepcopy((self.base,self.cfg))
         p=self.prepared();d=ccdt(p)

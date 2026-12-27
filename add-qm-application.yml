@@ -92,7 +92,7 @@
       run_once: true
     - name: Validate dedicated identity state before mutation
       ansible.builtin.script:
-        cmd: "bin/add_qm_app_users.py {{ item.name }} {{ 'verify' if app_prepared else 'fresh' }}"
+        cmd: "bin/add_qm_app_users.py {{ item.name }} {{ 'verify' if (app_prepared or item.name in (app_plan.config.reuse_existing_users | default([]))) else 'fresh' }}"
         executable: /usr/bin/python3
       loop: "{{ app_plan.config.clients }}"
       changed_when: false
@@ -128,6 +128,7 @@
             name: "{{ item.name }}"
             system: true
           loop: "{{ app_plan.config.clients }}"
+          when: item.name not in (app_plan.config.reuse_existing_users | default([]))
         - name: Create new locked non-interactive user
           ansible.builtin.user:
             name: "{{ item.name }}"
@@ -137,6 +138,7 @@
             create_home: false
             password_lock: true
           loop: "{{ app_plan.config.clients }}"
+          when: item.name not in (app_plan.config.reuse_existing_users | default([]))
         - name: Verify locked identity
           ansible.builtin.script:
             cmd: "bin/add_qm_app_users.py {{ item.name }} verify"

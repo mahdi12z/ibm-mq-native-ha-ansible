@@ -49,7 +49,7 @@ def require_same_client_dns(base, app, web):
 def application_plan(base, config):
     keys = {"authorize_application","listener_name","channel_name","queues",
             "clients","server_ca_sha256","client_ca_sha256"}
-    require(set(config) in (keys, keys | {"client_endpoints"}), "Invalid application config fields")
+    require(keys <= set(config) <= keys | {"client_endpoints", "reuse_existing_users"}, "Invalid application config fields")
     require(type(config["authorize_application"]) is bool, "Explicit boolean approval required")
     require(object_name(config["listener_name"],48) and object_name(config["channel_name"],20),
             "Invalid listener or channel name")
@@ -76,6 +76,10 @@ def application_plan(base, config):
             require(isinstance(rights,list) and bool(rights)
                     and all(isinstance(r,str) and r in {"put","get","browse","inq"} for r in rights)
                     and len(rights)==len(set(rights)), "Unsupported or duplicate queue authority")
+    reuse = config.get("reuse_existing_users", [])
+    require(isinstance(reuse, list) and all(isinstance(n, str) for n in reuse)
+            and len(reuse) == len(set(reuse)) and set(reuse) <= users,
+            "Reuse list must contain distinct approved application identities")
     for key in ("server_ca_sha256","client_ca_sha256"):
         require(isinstance(config[key],str) and re.fullmatch(r"[a-f0-9]{64}",config[key]),"Invalid CA pin")
     require(len({base["ca_sha256"],config["server_ca_sha256"],config["client_ca_sha256"]})==3,
