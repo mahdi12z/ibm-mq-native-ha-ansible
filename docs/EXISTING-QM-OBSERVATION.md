@@ -37,7 +37,7 @@ The account used by `runuser` defaults to the MQ installation owner `mqm`;
 override `mq_audit_os_user` if appropriate.
 
 The Web metadata path defaults to the vendor layout under `mq_data_root`,
-using `mq_installation` and `mq_audit_web_server` (default `mqweb`).
+using `mq_installation`, as in `add-qm-web.yml`.
 Override `mq_audit_web_config_path` per host for another location.
 Only the QM name, remote definition name and mutual-TLS flag are returned.
 No stored passwords or raw MQSC output are emitted. Set
