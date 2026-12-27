@@ -63,7 +63,7 @@ class IdentityIntegration(unittest.TestCase):
         self.assertEqual(remote_users(base), self.mapping)
         app['remote_admin_identities'] = self.mapping
         app['client_issuer'] = 'CN=approved client CA'
-        self.assertTrue(objects.commands(app))
+        self.assertTrue(objects.commands(app, '/tmp'))
         bad_app = copy.deepcopy(self.app); bad_app['clients'][0]['name'] = next(iter(self.mapping.values()))
         with self.assertRaises(ValueError): application_plan(base, bad_app)
         wp = web_plan(base, self.cfg)
@@ -74,7 +74,7 @@ class IdentityIntegration(unittest.TestCase):
                                  '--identities-only', '--plan-json', json.dumps(wp)], check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(result.stdout), self.mapping)
         bad = dict(self.mapping); bad[next(iter(bad))] = 'different'
-        for consumer, p in ((web_verify.bridge_users, wp), (web_identities, wp), (objects.commands, app)):
+        for consumer, p in ((web_verify.bridge_users, wp), (web_identities, wp), (lambda p: objects.commands(p, '/tmp'), app)):
             with self.subTest(consumer=consumer.__name__), self.assertRaises(ValueError):
                 consumer(dict(p, remote_admin_identities=bad))
         with self.assertRaises(ValueError): web_plan(base, dict(self.cfg, identities=self.mapping))
