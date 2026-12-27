@@ -1,0 +1,23 @@
+---
+- name: Manage IBM MQ inventory host mappings
+  hosts: mq_nodes:nginx_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars: &host_vars
+    mq_hosts_file: /etc/hosts
+    mq_hosts_extra: []
+  tasks:
+    - name: Configure target hosts
+      ansible.builtin.import_tasks: tasks/mq-managed-hosts.yml
+
+- name: Optionally configure the controller
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  vars: *host_vars
+  tasks:
+    - name: Configure controller hosts file
+      ansible.builtin.include_tasks: tasks/mq-managed-hosts.yml
+      when: mq_hosts_manage_controller | default(false) | bool
