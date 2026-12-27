@@ -127,3 +127,59 @@ The application and remote-admin leaf signing approval remains separate.
 Do not infer successful browser login, CCDT failover or metrics from a
 successful CA preflight. Verify each stage with its existing acceptance checks.
 Runtime-discovered unknown QMs are not automatically authorized for Web access.
+
+## Optional local endpoint signing
+
+`bin/sign-existing-endpoints.py` signs only application-server and
+remote-admin CSRs for an already prepared, immutable Add-QM operation.
+It uses the existing CA configuration, validates the application plan and
+requires an explicit per-role approval file with exact CSR file hashes.
+It does not sign application-client identities. Those clients retain their
+own private keys and follow the existing approved client PKI process.
+
+Complete the existing approved prepare stages first. For remote admin,
+prepare the application and Web PKI stages using the Web runbook. The
+controller must contain the fetched public CSRs and the private state
+directories. Preserve all existing keys, plans and checkpoints.
+
+Approval file example, stored outside Git with mode 0600
+
+~~~yaml
+queue_manager: REPLACE_WITH_APPROVED_QM
+role: application_server
+ca_sha256: REPLACE_WITH_APPROVED_CA_DER_SHA256
+csr_sha256:
+  REPLACE_WITH_INVENTORY_NODE: REPLACE_WITH_SHA256_OF_CSR_FILE
+~~~
+
+Include exactly all three nodes. For remote admin use `remote_admin`.
+The CSR hashes are SHA256 of the exact PEM files. Review each CSR subject,
+key and operation against the approved plan before authorizing issuance.
+The tool constructs SAN and EKU from the application plan and identity
+contract. CSR extensions are not copied. A repeated run checks existing
+leaves and refuses mismatches.
+
+Create the required private output directories under the original state
+only after reviewing the plan. Application outputs go to
+`application/signed/server-<node>.crt`. Remote outputs go to
+`web/bundle/issued/<node>.crt`. Supply the pinned public CA certificates
+and approved client certificates at the locations specified in the
+Application and Web runbooks. No CA private key belongs in these directories.
+
+~~~bash
+read -r -p "Original absolute Add-QM state directory: " ADD_STATE
+read -r -p "Private approved issuance YAML: " ISSUE_APPROVAL
+
+# Run only after independent approval of this exact CSR set.
+python bin/sign-existing-endpoints.py \
+  --state "$ADD_STATE" --ca-config "$CA_CONFIG" \
+  --approval "$ISSUE_APPROVAL" --authorize-issue
+~~~
+
+Update the private Web request's leaf pins from the approved issued
+certificates before import, and use the existing validation/import gates.
+The signer does not run Ansible, register Web, activate listeners or change
+monitoring. Keep issuance approvals in the protected change record.
+The controller holds unencrypted CA keys in this lab workflow. Production
+requires an organizational PKI authorization, protected key storage,
+revocation and rotation procedures. Do not enable unattended signing.
