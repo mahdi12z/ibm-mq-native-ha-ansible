@@ -811,3 +811,40 @@ for name, directories in groups.items():
     print(f"{name}: {len(packages)} packages")
 print("BUNDLE MERGE: PASS")
 ~~~
+
+## 12. Controlled Native HA failover acceptance
+
+Use the promoted complete inventory and retain the original batch state.
+Only run in an idle isolated Developer lab with independent recovery access
+and no concurrent maintenance. This stops and restarts the selected QM's
+monitor and can interrupt client connections. Review the pinned node and type
+HAFAIL only after approval. Web enrollment is a separate acceptance scope.
+
+~~~bash
+read -r -p 'Reviewed current inventory directory: ' INV_TEST
+read -r -p 'Reviewed monitoring config path: ' MON_TEST
+read -r -p 'Approved test QM name: ' QM
+bin/run native-verify "$INV_TEST" --ask-pass --ask-become-pass
+bin/run native-failover "$INV_TEST" "$QM" --ask-pass --ask-become-pass
+# Read-only post-checks
+bin/run native-verify "$INV_TEST" --ask-pass --ask-become-pass
+export MON_TEST
+DISCOVERY_PORT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["MON_TEST"]))["monitoring_discovery_port"])')"
+ansible -i "$INV_TEST/hosts.yml" mq_nodes -m ansible.builtin.command \
+  -a "curl -fsS --max-time 15 http://127.0.0.1:$DISCOVERY_PORT/discovery" --ask-pass
+export QM
+TEST_PORT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["MON_TEST"]))["monitoring_ports"][os.environ["QM"]])')"
+read -r -p 'Current Active inventory alias from discovery: ' ACTIVE_HOST
+ansible -i "$INV_TEST/hosts.yml" "$ACTIVE_HOST" -m ansible.builtin.command \
+  -a "curl -fsS --max-time 15 http://127.0.0.1:$TEST_PORT/metrics" --ask-pass
+~~~
+
+Compare exactly one Active target per QM with the live Native role view.
+Look for ibmmq_ metrics labelled with the selected QM. In the lab a role
+move and subsequent metrics were observed. One automated acceptance run
+failed during final verification with a monitor deactivating; a later
+independent verification passed. The updated acceptance gate waits for
+stable active monitor samples before final verification. Live acceptance
+of this new gate remains pending. If a test fails, preserve output, check
+monitor status and quorum, and investigate before another outage.
+No client transaction survival or central Prometheus ingestion was proven.
