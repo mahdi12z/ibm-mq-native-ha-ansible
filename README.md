@@ -87,3 +87,10 @@ Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit 
 ## Local Prometheus
 
 The optional [local Prometheus playbook](docs/LOCAL-PROMETHEUS.md) installs a loopback-only Prometheus on each MQ node from approved offline Ubuntu packages. It follows the existing local MQ discovery service, including newly enrolled QMs. Web and Native HA settings remain unchanged.
+
+
+### Existing installations
+
+Use the [read-only existing QM audit](docs/EXISTING-QM-OBSERVATION.md) to
+inspect Native HA health, application policy, Web registrations and
+monitoring before planning changes to an existing site.
