@@ -50,6 +50,7 @@
       ansible.builtin.command:
         argv: ['{{ hostvars[ha_pinned_active].mq_install_path }}/bin/dspmq',
                '-m', '{{ acceptance_qm }}', '-o', nativeha, '-x']
+      connection: "{{ hostvars[ha_pinned_active].ansible_connection | default('ssh') }}"
       delegate_to: '{{ ha_pinned_active }}'
       become: true
       become_user: mqm
@@ -75,6 +76,7 @@
           ansible.builtin.systemd_service:
             name: 'mqmonitor@{{ acceptance_qm }}.service'
             state: stopped
+          connection: "{{ hostvars[ha_pinned_active].ansible_connection | default('ssh') }}"
           delegate_to: '{{ ha_pinned_active }}'
           become: true
 
@@ -96,6 +98,7 @@
           ansible.builtin.systemd_service:
             name: 'mqmonitor@{{ acceptance_qm }}.service'
             state: started
+          connection: "{{ hostvars[ha_pinned_active].ansible_connection | default('ssh') }}"
           delegate_to: '{{ ha_pinned_active }}'
           become: true
 

@@ -12,6 +12,7 @@
       {{ '--outage-qm ' ~ (ha_outage_qm | quote) ~ ' --absent ' ~ (ha_absent | quote)
          if ha_outage_qm is defined else '' }}
     executable: /usr/bin/python3
+  connection: "{{ hostvars[ha_node].ansible_connection | default('ssh') }}"
   delegate_to: '{{ ha_node }}'
   become: true
   loop: '{{ groups.mq_nodes | sort }}'

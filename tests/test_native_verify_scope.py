@@ -12,6 +12,12 @@ class NativeScope(unittest.TestCase):
         self.assertIn('always:', source)
         self.assertIn('tasks/native-ha-health.yml', source)
 
+    def test_remote_delegation_has_explicit_connection(self):
+        task = (ROOT / 'acceptance/tasks/native-ha-health.yml').read_text()
+        failover = (ROOT / 'acceptance/native-failover.yml').read_text()
+        self.assertIn("hostvars[ha_node].ansible_connection", task)
+        self.assertEqual(failover.count("hostvars[ha_pinned_active].ansible_connection"), 3)
+
     def test_native_scope_and_full_web_verification(self):
         native = (ROOT / 'native-verify.yml').read_text()
         full = (ROOT / 'verify.yml').read_text()
