@@ -1,0 +1,16 @@
+[Unit]
+Description=IBM MQ expected inventory roster
+After=network.target
+
+[Service]
+User=prometheus
+Group=prometheus
+ExecStart=/usr/bin/python3 {{ mq_prometheus_config_dir }}/roster.py serve --file {{ mq_prometheus_config_dir }}/roster.json --port {{ mq_roster_port | int }}
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

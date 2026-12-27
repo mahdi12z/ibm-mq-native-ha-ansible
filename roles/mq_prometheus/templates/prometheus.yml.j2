@@ -4,6 +4,10 @@ global:
   scrape_timeout: {{ mq_prometheus_scrape_timeout | to_json }}
 rule_files:
   - "{{ mq_prometheus_config_dir }}/alerts.yml"
+{% if mq_observability_enabled | default(false) | bool %}
+  - "{{ mq_prometheus_config_dir }}/ibmmq-recording.yml"
+  - "{{ mq_prometheus_config_dir }}/ibmmq-alerts.yml"
+{% endif %}
 scrape_configs:
   - job_name: ibmmq
     http_sd_configs:
@@ -56,4 +60,12 @@ scrape_configs:
         regex: {{ (peer | regex_escape) | to_json }}
         action: keep
 {% endfor %}
+{% endif %}
+
+{% if mq_observability_enabled | default(false) | bool %}
+  - job_name: mq-roster
+    static_configs:
+      - targets: ["127.0.0.1:{{ mq_roster_port | int }}"]
+        labels:
+          cluster: {{ mq_prometheus_cluster | to_json }}
 {% endif %}

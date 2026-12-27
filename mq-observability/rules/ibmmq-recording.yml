@@ -9,7 +9,7 @@ groups:
   - record: mq:expected_node_count
     expr: count by (cluster) (mq:expected_node)
   - record: mq:node_source_up
-    expr: (max by(cluster,node) (up{job="mq-federate"}) and on(cluster,node) mq:expected_node) or on(cluster,node) (0 * mq:expected_node)
+    expr: (max by(cluster,node) (up{job="mq-federate"} or on(cluster,node) up{job="node"}) and on(cluster,node) mq:expected_node) or on(cluster,node) (0 * mq:expected_node)
   - record: mq:qm_observer_ok
     expr: |
       max by(cluster,node,qmgr) (
