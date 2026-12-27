@@ -1,0 +1,15 @@
+---
+# Copy outside Git and supply approved site values.
+grafana_deb_dir: /absolute/path/to/approved-grafana-debs
+grafana_package_version: REPLACE_WITH_EXACT_DEB_VERSION
+grafana_prometheus_url: https://prometheus.example.invalid
+grafana_datasource_uid: mq-prometheus
+grafana_http_address: 127.0.0.1
+grafana_http_port: 3000
+grafana_allow_remote_http: false
+grafana_provisioning_dir: /etc/grafana/provisioning
+grafana_dashboard_dir: /var/lib/grafana/mq-dashboards
+grafana_dashboard_folder: IBM MQ Native HA
+grafana_prometheus_scrape_interval: 30s
+grafana_datasource_basic_auth: false
+# Supply credentials via Ansible Vault if basic authentication is enabled.

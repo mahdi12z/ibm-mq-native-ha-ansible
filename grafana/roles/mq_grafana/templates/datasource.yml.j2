@@ -1,0 +1,19 @@
+apiVersion: 1
+datasources:
+  - name: IBM MQ Prometheus
+    uid: {{ grafana_datasource_uid | to_json }}
+    type: prometheus
+    access: proxy
+    url: {{ grafana_prometheus_url | to_json }}
+    isDefault: false
+    editable: false
+    basicAuth: {{ grafana_datasource_basic_auth | bool | to_json }}
+{% if grafana_datasource_basic_auth | bool %}
+    basicAuthUser: {{ grafana_datasource_user | to_json }}
+    secureJsonData:
+      basicAuthPassword: {{ grafana_datasource_password | to_json }}
+{% endif %}
+    jsonData:
+      timeInterval: {{ grafana_prometheus_scrape_interval | to_json }}
+      httpMethod: POST
+      tlsSkipVerify: false

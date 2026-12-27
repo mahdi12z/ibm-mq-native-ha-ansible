@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: ibm-mq-observability
+    orgId: 1
+    folder: {{ grafana_dashboard_folder | to_json }}
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: {{ grafana_dashboard_dir | to_json }}

@@ -1,0 +1,14 @@
+---
+- name: Install one managed Grafana instance
+  hosts: grafana_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Require exactly one Grafana host
+      ansible.builtin.assert:
+        that:
+          - groups['grafana_nodes'] | length == 1
+          - not ansible_check_mode
+  roles:
+    - mq_grafana

@@ -1,0 +1,17 @@
+---
+# Required site settings
+grafana_deb_dir: ""
+grafana_package_version: ""
+grafana_prometheus_url: ""
+grafana_datasource_uid: mq-prometheus
+grafana_http_address: 127.0.0.1
+grafana_http_port: 3000
+grafana_allow_remote_http: false
+grafana_provisioning_dir: /etc/grafana/provisioning
+grafana_dashboard_dir: /var/lib/grafana/mq-dashboards
+grafana_dashboard_folder: IBM MQ Native HA
+grafana_prometheus_scrape_interval: 30s
+# Optional authenticated Prometheus through a trusted HTTPS endpoint
+grafana_datasource_basic_auth: false
+grafana_datasource_user: ""
+grafana_datasource_password: ""
