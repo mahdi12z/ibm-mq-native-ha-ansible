@@ -92,6 +92,18 @@
     return_content: true
   register: node_metrics
   failed_when: node_metrics.status != 200 or 'node_uname_info' not in node_metrics.content
+- name: Verify host metrics are available before deploying Prometheus
+  ansible.builtin.assert:
+    that:
+      - "'node_cpu_seconds_total' in node_metrics.content"
+      - "'node_memory_MemTotal_bytes' in node_metrics.content"
+      - "'node_memory_MemAvailable_bytes' in node_metrics.content"
+      - "'node_filesystem_size_bytes' in node_metrics.content"
+      - "'node_filesystem_avail_bytes' in node_metrics.content"
+      - "'node_network_receive_bytes_total' in node_metrics.content"
+      - "'node_network_transmit_bytes_total' in node_metrics.content"
+      - "'node_boot_time_seconds' in node_metrics.content"
+    fail_msg: Node Exporter is reachable but required VM collectors are missing. Review its enabled collectors and permissions.
 - name: Mask distribution service to prevent automatic public startup
   ansible.builtin.systemd_service:
     name: prometheus.service

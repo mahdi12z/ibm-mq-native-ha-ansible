@@ -306,3 +306,47 @@ dependency bundles and private inventory through the approved offline
 transfer process. Never commit private keys, Vault passwords or site
 credentials. The Prometheus bundle does not replace the MQ exporter,
 discovery or Node Exporter installation bundles.
+
+## VM monitoring validation
+
+The local Prometheus node job already scrapes the local Node Exporter.
+The deployment now checks CPU, available/total memory, filesystem,
+network and boot-time metric families before installing or changing
+Prometheus. A reachable exporter alone does not establish collector
+coverage. The local alert rules add CPU, memory, inode and missing
+collector checks. Thresholds are initial operational defaults and should
+be reviewed against site SLOs. Existing filesystem space and exporter
+availability rules remain enabled.
+
+After pulling the change, use the same complete inventory and approved
+Prometheus configuration used for installation.
+
+~~~bash
+cd "$HOME/ibm-mq-native-ha-ansible"
+source .venv/bin/activate
+ansible-playbook -i "$INV_TEST/hosts.yml" prometheus.yml \
+  -e "@$PROM_CFG" --syntax-check
+ansible-playbook -i "$INV_TEST/hosts.yml" prometheus.yml \
+  -e "@$PROM_CFG" --ask-pass --ask-become-pass
+~~~
+
+This updates the local Prometheus rules and restarts the managed service
+when the rule file changes. MQ and Node Exporter are left running.
+Check the node job and actual samples after at least two scrape intervals.
+
+~~~bash
+export PROM_ADDR="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["PROM_CFG"]))["mq_prometheus_listen"])')"
+for query in 'up{job="node"}' 'node_memory_MemAvailable_bytes{job="node"}' \
+  'node_filesystem_avail_bytes{job="node"}' \
+  'rate(node_cpu_seconds_total{job="node",mode="idle"}[5m])' \
+  'rate(node_network_receive_bytes_total{job="node"}[5m])'; do
+  curl -fsSG "http://$PROM_ADDR/api/v1/query" --data-urlencode "query=$query"
+  printf '\n'
+done
+~~~
+
+Run these curl commands on each MQ host, or use SSH/Ansible to execute
+them there. Loopback on the controller refers to the controller itself.
+Central Grafana requires the node job to be federated with original labels
+and the central datasource and rules described in mq-observability.
+NGINX and other VMs require their own Node Exporter scrape configuration.
