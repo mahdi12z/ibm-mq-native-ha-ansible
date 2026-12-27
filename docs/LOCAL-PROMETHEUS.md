@@ -350,3 +350,31 @@ them there. Loopback on the controller refers to the controller itself.
 Central Grafana requires the node job to be federated with original labels
 and the central datasource and rules described in mq-observability.
 NGINX and other VMs require their own Node Exporter scrape configuration.
+
+## VM monitoring lab acceptance
+
+The three-node Ubuntu lab passed the updated host metric assertions and
+local Prometheus readiness on all nodes. The Ansible recap reported
+failed=0 and unreachable=0 on each node. The alert rules were updated
+and the managed Prometheus service restarted. MQ and Node Exporter
+were not restarted by this play.
+
+A subsequent instant query counted 37 matching CPU, memory, filesystem
+and network series per node across the selected families. Series counts
+depend on CPU cores, mounts and interfaces. This aggregate is evidence
+of ingestion; the playbook separately checks each required family at
+the Node Exporter endpoint.
+
+To repeat the per-family check through Prometheus, run on the controller
+using the current inventory and configuration:
+
+~~~bash
+export PROM_PORT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["PROM_CFG"]))["mq_prometheus_listen"].split(":")[-1])')"
+ansible -i "$INV_TEST/hosts.yml" mq_nodes --ask-pass \
+  -m ansible.builtin.command \
+  -a "curl -fsSG --max-time 20 http://127.0.0.1:$PROM_PORT/api/v1/query --data-urlencode 'query=count by (node, __name__) ({job=\"node\",__name__=~\"node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_filesystem_avail_bytes|node_network_receive_bytes_total|node_network_transmit_bytes_total\"})'"
+~~~
+
+Verify every listed family appears for each node. Grafana import,
+central federation, alert delivery and workload capacity remain
+separate acceptance steps. See [the dashboard pack](../mq-observability/README.md).
