@@ -4,6 +4,10 @@
 
 Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ nodes and one dedicated NGINX HTTPS reverse proxy. Application connections go directly to MQ through CCDT and mTLS; NGINX serves only the web console. No Kubernetes, shared storage, CRR, RDQM, Keepalived, managed firewall, external DNS changes, or runtime Internet downloads. IBM MQ binaries are not included.
 
+## Consolidated runbook
+
+Start with [Complete installation and operations runbook](INSTALLATION-COMPLETE-EN.md) for IBM MQ, Prometheus, Federation and Grafana. Original documents remain available below.
+
 ## Quick start
 
 Read [the historical fresh-install runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
