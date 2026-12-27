@@ -1,0 +1,114 @@
+groups:
+- name: ibmmq-production-alerts
+  interval: 30s
+  rules:
+  - alert: MQExpectedRosterUnavailable
+    expr: absent(up{job="mq-roster"} == 1) or absent(mq_roster_valid{job="mq-roster"} == 1)
+    for: 1m
+    labels: {severity: critical}
+    annotations:
+      summary: "Expected inventory is unavailable; fleet coverage cannot be trusted"
+  - alert: MQFederationSourceDown
+    expr: mq:node_source_up == 0
+    for: 2m
+    labels: {severity: critical}
+    annotations:
+      summary: "Local Prometheus source unreachable: {{ $labels.cluster }}/{{ $labels.node }}"
+  - alert: MQNoActiveObserved
+    expr: mq:qm_state == 0
+    for: 2m
+    labels: {severity: critical}
+    annotations:
+      summary: "All expected observers report no Active for {{ $labels.qmgr }}"
+      description: "Investigate MQ health and registry. This is not a client transaction probe."
+  - alert: MQExpectedQMNoReachableActive
+    expr: mq:qm_exporter_count == 0
+    for: 2m
+    labels: {severity: critical}
+    annotations:
+      summary: "No reachable Active exporter for expected QM {{ $labels.qmgr }}"
+      description: "Includes loss of monitoring visibility. Compare fleet state to distinguish observed outage from unknown."
+  - alert: MQStateUnknown
+    expr: mq:qm_state == 2 or mq:qm_state == 5
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Incomplete HA observations for {{ $labels.qmgr }}"
+  - alert: MQActiveExporterMissing
+    expr: mq:qm_state == 3
+    for: 2m
+    labels: {severity: critical}
+    annotations:
+      summary: "An Active was observed but no matching healthy exporter is reachable"
+  - alert: MQMultipleActiveReports
+    expr: mq:qm_active_count > 1
+    for: 1m
+    labels: {severity: critical}
+    annotations:
+      summary: "Multiple fresh Active reports for {{ $labels.qmgr }}"
+  - alert: MQMultipleReachableExporters
+    expr: mq:qm_target_count > 1
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Multiple reachable exporter targets for {{ $labels.qmgr }}"
+  - alert: MQReplicaOutOfSync
+    expr: (mq_nativeha_in_sync{job="node"} == 0) and on(cluster,node,qmgr) mq:qm_observer_ok
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Native HA instance out of sync"
+  - alert: MQQuorumDegraded
+    expr: (mq_nativeha_quorum_members{job="node"} < 3) and on(cluster,node,qmgr) mq:qm_observer_ok
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Native HA quorum below three members"
+  - alert: MQQuorumLost
+    expr: (mq_nativeha_quorum_members{job="node"} < 2) and on(cluster,node,qmgr) mq:qm_observer_ok
+    for: 1m
+    labels: {severity: critical}
+    annotations:
+      summary: "Native HA majority lost"
+  - alert: MQQueueHighDepth
+    expr: mq:queue_fill_percent > 80
+    for: 5m
+    labels: {severity: warning}
+    annotations:
+      summary: "Queue exceeds 80% of configured maximum depth"
+  - alert: MQQueueNearFull
+    expr: mq:queue_fill_percent > 95
+    for: 2m
+    labels: {severity: critical}
+    annotations:
+      summary: "Queue exceeds 95% of configured maximum depth"
+  - alert: MQQueueBacklogNoConsumer
+    expr: (ibmmq_queue_depth{job="ibmmq"} > 0) and on(cluster,node,qmgr,queue) (ibmmq_queue_input_handles{job="ibmmq"} == 0) and on(cluster,node,qmgr) mq:qm_exporter_live
+    for: 15m
+    labels: {severity: warning}
+    annotations:
+      summary: "Backlog with no open input handle; review queue usage policy"
+  - alert: MQFailedPut
+    expr: ((increase(ibmmq_qmgr_failed_mqput_count{job="ibmmq"}[5m]) > 0) or (increase(ibmmq_qmgr_failed_mqput1_count{job="ibmmq"}[5m]) > 0)) and on(cluster,node,qmgr) mq:qm_exporter_live
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Failed MQPUT/MQPUT1 operations observed"
+  - alert: MQReplicationBacklog
+    expr: (ibmmq_nha_backlog_bytes{job="ibmmq"} > 0) and on(cluster,node,qmgr) mq:qm_exporter_live
+    for: 5m
+    labels: {severity: warning}
+    annotations:
+      summary: "Persistent Native HA replication backlog"
+  - alert: MQNodeFilesystemLow
+    expr: (node_filesystem_avail_bytes{job="node",fstype!~"tmpfs|devtmpfs|overlay|squashfs"} / node_filesystem_size_bytes{job="node",fstype!~"tmpfs|devtmpfs|overlay|squashfs"} < 0.1) and on(cluster,node,instance,device,mountpoint) (node_filesystem_readonly{job="node"} == 0) and on(cluster,node) (mq:node_source_up == 1)
+    for: 10m
+    labels: {severity: warning}
+    annotations:
+      summary: "Writable filesystem below 10% available"
+  - alert: MQDiscoveryDown
+    expr: (up{job="ibmmq-discovery"} == 0 or mq_http_sd_up{job="ibmmq-discovery"} == 0) and on(cluster,node) (mq:node_source_up == 1)
+    for: 2m
+    labels: {severity: warning}
+    annotations:
+      summary: "Local discovery unavailable or collection failed"

@@ -1,0 +1,142 @@
+- name: Validate optional federation datasource inventory
+  ansible.builtin.assert:
+    that:
+      - "'mq_nodes' in groups"
+      - grafana_primary_prometheus_node in groups['mq_nodes']
+      - grafana_prometheus_peer_port | int >= 1024
+      - grafana_prometheus_peer_port | int <= 65535
+      - not grafana_datasource_basic_auth | bool
+      - grafana_prometheus_url == 'http://' ~ hostvars[grafana_primary_prometheus_node].ansible_host ~ ':' ~ (grafana_prometheus_peer_port | string)
+  when: grafana_federation_datasources_enabled | default(false) | bool
+- name: Validate federation datasource names
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z0-9_-]{1,37}$')
+      - hostvars[item].ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
+  loop: "{{ groups['mq_nodes'] | default([]) }}"
+  when: grafana_federation_datasources_enabled | default(false) | bool
+- name: Validate approved Grafana settings
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '24.04'
+      - ansible_facts.architecture == 'x86_64'
+      - grafana_deb_dir is match('^/')
+      - grafana_package_version is match('^[0-9][A-Za-z0-9.+:~_-]*$')
+      - grafana_prometheus_url is match('^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9_/-]*)?$')
+      - grafana_datasource_uid is match('^[A-Za-z0-9_-]{1,40}$')
+      - grafana_http_address is match('^[0-9.]+$')
+      - grafana_http_address == '127.0.0.1' or grafana_allow_remote_http | bool
+      - grafana_http_port | int >= 1024
+      - grafana_http_port | int <= 65535
+      - grafana_provisioning_dir is match('^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)+$')
+      - grafana_dashboard_dir is match('^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)+$')
+      - grafana_prometheus_scrape_interval is match('^[1-9][0-9]*(s|m)$')
+      - not grafana_datasource_basic_auth | bool or (grafana_prometheus_url.startswith('https://') and grafana_datasource_user | length > 0 and grafana_datasource_password | length > 0)
+- name: Render dashboards on controller
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/render.py", "--uid", "{{ grafana_datasource_uid }}"]
+  delegate_to: localhost
+  become: false
+  register: rendered
+  changed_when: false
+- name: Check existing Grafana package version
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Status} ${Version}', grafana]
+  args:
+    expand_argument_vars: false
+  register: existing
+  failed_when: false
+  changed_when: false
+- name: Reject unapproved version changes
+  ansible.builtin.assert:
+    that:
+      - existing.rc != 0 or existing.stdout == 'install ok installed ' ~ grafana_package_version
+- name: Mask fresh Grafana service during package installation
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    masked: true
+  when: existing.rc != 0
+- name: Install approved offline package
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/offline-debs.yml"
+  vars:
+    ubuntu_deb_source: "{{ grafana_deb_dir }}"
+    ubuntu_deb_packages: [grafana]
+- name: Verify installed version
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Version}', grafana]
+  args:
+    expand_argument_vars: false
+  register: installed
+  changed_when: false
+  failed_when: installed.stdout != grafana_package_version
+- name: Create managed provisioning directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: grafana
+    mode: '0750'
+  loop:
+    - "{{ grafana_provisioning_dir }}"
+    - "{{ grafana_provisioning_dir }}/datasources"
+    - "{{ grafana_provisioning_dir }}/dashboards"
+    - "{{ grafana_dashboard_dir }}"
+    - /etc/systemd/system/grafana-server.service.d
+- name: Provision datasource
+  ansible.builtin.template:
+    src: datasource.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/datasources/ibmmq.yml"
+    owner: root
+    group: grafana
+    mode: '0640'
+    backup: true
+  no_log: true
+  notify: Restart managed Grafana
+- name: Provision dashboard provider
+  ansible.builtin.template:
+    src: provider.yml.j2
+    dest: "{{ grafana_provisioning_dir }}/dashboards/ibmmq.yml"
+    owner: root
+    group: grafana
+    mode: '0640'
+    backup: true
+  notify: Restart managed Grafana
+- name: Provision all dashboard JSON files
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ grafana_dashboard_dir }}/{{ item.key }}"
+    owner: root
+    group: grafana
+    mode: '0640'
+  loop: "{{ rendered.stdout | from_json | dict2items }}"
+- name: Configure managed Grafana service
+  ansible.builtin.template:
+    src: service.conf.j2
+    dest: /etc/systemd/system/grafana-server.service.d/ibmmq.conf
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  notify: Restart managed Grafana
+- name: Unmask configured Grafana service
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    daemon_reload: true
+    masked: false
+- name: Apply pending Grafana changes
+  ansible.builtin.meta: flush_handlers
+- name: Ensure Grafana is running
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    daemon_reload: true
+    enabled: true
+    state: started
+- name: Verify Grafana readiness
+  ansible.builtin.uri:
+    url: "http://{{ '127.0.0.1' if grafana_http_address == '0.0.0.0' else grafana_http_address }}:{{ grafana_http_port }}/api/health"
+    use_proxy: false
+  register: health
+  retries: 20
+  delay: 3
+  until: health.status == 200

@@ -1,0 +1,250 @@
+metric,type,help,explorer
+go_gc_duration_seconds,summary,A summary of the wall-time pause (stop-the-world) duration in garbage collection cycles.,08 - Full metric explorer
+go_gc_gogc_percent,gauge,"Heap size target percentage configured by the user, otherwise 100. This value is set by the GOGC environment variable, and the runtime/debug.SetGCPercent function. Sourced from /gc/gogc:percent.",08 - Full metric explorer
+go_gc_gomemlimit_bytes,gauge,"Go runtime memory limit configured by the user, otherwise math.MaxInt64. This value is set by the GOMEMLIMIT environment variable, and the runtime/debug.SetMemoryLimit function. Sourced from /gc/gomemlimit:bytes.",08 - Full metric explorer
+go_goroutines,gauge,Number of goroutines that currently exist.,08 - Full metric explorer
+go_info,gauge,Information about the Go environment.,08 - Full metric explorer
+go_memstats_alloc_bytes,gauge,Number of bytes allocated in heap and currently in use. Equals to /memory/classes/heap/objects:bytes.,08 - Full metric explorer
+go_memstats_alloc_bytes_total,counter,"Total number of bytes allocated in heap until now, even if released already. Equals to /gc/heap/allocs:bytes.",08 - Full metric explorer
+go_memstats_buck_hash_sys_bytes,gauge,Number of bytes used by the profiling bucket hash table. Equals to /memory/classes/profiling/buckets:bytes.,08 - Full metric explorer
+go_memstats_frees_total,counter,Total number of heap objects frees. Equals to /gc/heap/frees:objects + /gc/heap/tiny/allocs:objects.,08 - Full metric explorer
+go_memstats_gc_sys_bytes,gauge,Number of bytes used for garbage collection system metadata. Equals to /memory/classes/metadata/other:bytes.,08 - Full metric explorer
+go_memstats_heap_alloc_bytes,gauge,"Number of heap bytes allocated and currently in use, same as go_memstats_alloc_bytes. Equals to /memory/classes/heap/objects:bytes.",08 - Full metric explorer
+go_memstats_heap_idle_bytes,gauge,Number of heap bytes waiting to be used. Equals to /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.,08 - Full metric explorer
+go_memstats_heap_inuse_bytes,gauge,Number of heap bytes that are in use. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes,08 - Full metric explorer
+go_memstats_heap_objects,gauge,Number of currently allocated objects. Equals to /gc/heap/objects:objects.,08 - Full metric explorer
+go_memstats_heap_released_bytes,gauge,Number of heap bytes released to OS. Equals to /memory/classes/heap/released:bytes.,08 - Full metric explorer
+go_memstats_heap_sys_bytes,gauge,Number of heap bytes obtained from system. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes + /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.,08 - Full metric explorer
+go_memstats_last_gc_time_seconds,gauge,Number of seconds since 1970 of last garbage collection.,08 - Full metric explorer
+go_memstats_mallocs_total,counter,"Total number of heap objects allocated, both live and gc-ed. Semantically a counter version for go_memstats_heap_objects gauge. Equals to /gc/heap/allocs:objects + /gc/heap/tiny/allocs:objects.",08 - Full metric explorer
+go_memstats_mcache_inuse_bytes,gauge,Number of bytes in use by mcache structures. Equals to /memory/classes/metadata/mcache/inuse:bytes.,08 - Full metric explorer
+go_memstats_mcache_sys_bytes,gauge,Number of bytes used for mcache structures obtained from system. Equals to /memory/classes/metadata/mcache/inuse:bytes + /memory/classes/metadata/mcache/free:bytes.,08 - Full metric explorer
+go_memstats_mspan_inuse_bytes,gauge,Number of bytes in use by mspan structures. Equals to /memory/classes/metadata/mspan/inuse:bytes.,08 - Full metric explorer
+go_memstats_mspan_sys_bytes,gauge,Number of bytes used for mspan structures obtained from system. Equals to /memory/classes/metadata/mspan/inuse:bytes + /memory/classes/metadata/mspan/free:bytes.,08 - Full metric explorer
+go_memstats_next_gc_bytes,gauge,Number of heap bytes when next garbage collection will take place. Equals to /gc/heap/goal:bytes.,08 - Full metric explorer
+go_memstats_other_sys_bytes,gauge,Number of bytes used for other system allocations. Equals to /memory/classes/other:bytes.,08 - Full metric explorer
+go_memstats_stack_inuse_bytes,gauge,Number of bytes obtained from system for stack allocator in non-CGO environments. Equals to /memory/classes/heap/stacks:bytes.,08 - Full metric explorer
+go_memstats_stack_sys_bytes,gauge,Number of bytes obtained from system for stack allocator. Equals to /memory/classes/heap/stacks:bytes + /memory/classes/os-stacks:bytes.,08 - Full metric explorer
+go_memstats_sys_bytes,gauge,Number of bytes obtained from system. Equals to /memory/classes/total:byte.,08 - Full metric explorer
+go_sched_gomaxprocs_threads,gauge,"The current runtime.GOMAXPROCS setting, or the number of operating system threads that can execute user-level Go code simultaneously. Sourced from /sched/gomaxprocs:threads.",08 - Full metric explorer
+go_threads,gauge,Number of OS threads created.,08 - Full metric explorer
+ibmmq_channel_attribute_max_inst,gauge,MaxInst,08 - Full metric explorer
+ibmmq_channel_attribute_max_instc,gauge,MaxInstC,08 - Full metric explorer
+ibmmq_channel_cur_inst,gauge,Current Instances,08 - Full metric explorer
+ibmmq_channel_instance_type,gauge,Channel Instance Type,08 - Full metric explorer
+ibmmq_channel_security_protocol,gauge,Negotiated TLS Protocol,08 - Full metric explorer
+ibmmq_channel_start_epoch,gauge,Start Time (epoch ms),08 - Full metric explorer
+ibmmq_channel_status,gauge,Channel Status,08 - Full metric explorer
+ibmmq_channel_status_squash,gauge,Channel Status - Simplified,08 - Full metric explorer
+ibmmq_channel_substate,gauge,Channel Substate,08 - Full metric explorer
+ibmmq_channel_time_since_msg,gauge,Time Since Msg,08 - Full metric explorer
+ibmmq_channel_type,gauge,Channel Type,08 - Full metric explorer
+ibmmq_nha_acknowledged_log_sequence_number,gauge,Acknowledged log sequence number,08 - Full metric explorer
+ibmmq_nha_average_network_round_trip_time,gauge,Average network round trip time,08 - Full metric explorer
+ibmmq_nha_backlog_average_bytes,gauge,Backlog average bytes,08 - Full metric explorer
+ibmmq_nha_backlog_bytes,gauge,Backlog bytes,08 - Full metric explorer
+ibmmq_nha_backlog_long_term_average_bytes,gauge,Backlog long-term average bytes,08 - Full metric explorer
+ibmmq_nha_catch_up_compressed_log_sent_bytes,counter,Catch-up compressed log bytes sent,08 - Full metric explorer
+ibmmq_nha_catch_up_log_data_average_compression_time_bytes,gauge,Catch-up log data average compression time,08 - Full metric explorer
+ibmmq_nha_catch_up_log_data_average_decompression_time_bytes,gauge,Catch-up log data average decompression time,08 - Full metric explorer
+ibmmq_nha_catch_up_log_decompressed_bytes,counter,Catch-up log bytes decompressed,08 - Full metric explorer
+ibmmq_nha_catch_up_log_sent_bytes,counter,Catch-up log bytes sent,08 - Full metric explorer
+ibmmq_nha_catch_up_time_percentage,gauge,Catch-up time percentage,08 - Full metric explorer
+ibmmq_nha_catch_up_uncompressed_log_sent_bytes,counter,Catch-up uncompressed log bytes sent,08 - Full metric explorer
+ibmmq_nha_log_file_system_free_space_bytes,gauge,Log file system - free space,08 - Full metric explorer
+ibmmq_nha_log_file_system_in_use_bytes,gauge,Log file system - bytes in use,08 - Full metric explorer
+ibmmq_nha_log_slowest_write_since_restart,gauge,Log - slowest write since restart,08 - Full metric explorer
+ibmmq_nha_log_timestamp_of_slowest_write,gauge,Log - timestamp of slowest write,08 - Full metric explorer
+ibmmq_nha_log_write_average_acknowledgement_latency,gauge,Log write average acknowledgement latency,08 - Full metric explorer
+ibmmq_nha_log_write_average_acknowledgement_size,gauge,Log write average acknowledgement size,08 - Full metric explorer
+ibmmq_nha_log_write_latency_seconds,gauge,Log - write latency,08 - Full metric explorer
+ibmmq_nha_log_write_size_bytes,gauge,Log - write size,08 - Full metric explorer
+ibmmq_nha_mq_fdc_file_count,gauge,MQ FDC file count,08 - Full metric explorer
+ibmmq_nha_queue_manager_file_system_free_space_percentage,gauge,Queue Manager file system - free space,08 - Full metric explorer
+ibmmq_nha_queue_manager_file_system_in_use_bytes,gauge,Queue Manager file system - bytes in use,08 - Full metric explorer
+ibmmq_nha_synchronous_compressed_log_sent_bytes,counter,Synchronous compressed log bytes sent,08 - Full metric explorer
+ibmmq_nha_synchronous_log_data_average_compression_time_bytes,gauge,Synchronous log data average compression time,08 - Full metric explorer
+ibmmq_nha_synchronous_log_data_average_decompression_time_bytes,gauge,Synchronous log data average decompression time,08 - Full metric explorer
+ibmmq_nha_synchronous_log_decompressed_bytes,counter,Synchronous log bytes decompressed,08 - Full metric explorer
+ibmmq_nha_synchronous_log_sent_bytes,counter,Synchronous log bytes sent,08 - Full metric explorer
+ibmmq_nha_synchronous_uncompressed_log_sent_bytes,counter,Synchronous uncompressed log bytes sent,08 - Full metric explorer
+ibmmq_nha_throttling_time_percentage,gauge,Throttling time percentage,08 - Full metric explorer
+ibmmq_qmgr_active_listeners,gauge,Active Listener Count,08 - Full metric explorer
+ibmmq_qmgr_active_services,gauge,Active Service Count,08 - Full metric explorer
+ibmmq_qmgr_alter_durable_subscription_count,counter,Alter durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_channel_initiator_status,gauge,Channel Initiator Status,08 - Full metric explorer
+ibmmq_qmgr_command_server_status,gauge,Command Server Status,08 - Full metric explorer
+ibmmq_qmgr_commit_count,counter,Commit count,08 - Full metric explorer
+ibmmq_qmgr_concurrent_connections_high_water_mark,gauge,Concurrent connections - high water mark,08 - Full metric explorer
+ibmmq_qmgr_connection_count,gauge,Connection Count,08 - Full metric explorer
+ibmmq_qmgr_cpu_load_fifteen_minute_average_percentage,gauge,CPU load - fifteen minute average,08 - Full metric explorer
+ibmmq_qmgr_cpu_load_five_minute_average_percentage,gauge,CPU load - five minute average,08 - Full metric explorer
+ibmmq_qmgr_cpu_load_one_minute_average_percentage,gauge,CPU load - one minute average,08 - Full metric explorer
+ibmmq_qmgr_create_durable_subscription_count,counter,Create durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_create_non_durable_subscription_count,counter,Create non-durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_delete_durable_subscription_count,counter,Delete durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_delete_non_durable_subscription_count,counter,Delete non-durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_durable_subscriber_high_water_mark,gauge,Durable subscriber - high water mark,08 - Full metric explorer
+ibmmq_qmgr_durable_subscriber_low_water_mark,gauge,Durable subscriber - low water mark,08 - Full metric explorer
+ibmmq_qmgr_expired_message_count,counter,Expired message count,08 - Full metric explorer
+ibmmq_qmgr_exporter_collection_time,gauge,How long the last collection took,08 - Full metric explorer
+ibmmq_qmgr_exporter_publications,gauge,How many resource publications processed,08 - Full metric explorer
+ibmmq_qmgr_failed_browse_count,counter,Failed browse count,08 - Full metric explorer
+ibmmq_qmgr_failed_create_alter_resume_subscription_count,counter,Failed create/alter/resume subscription count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqcb_count,counter,Failed MQCB count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqclose_count,counter,Failed MQCLOSE count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqconn_mqconnx_count,counter,Failed MQCONN/MQCONNX count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqget_count,counter,Failed MQGET - count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqinq_count,counter,Failed MQINQ count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqopen_count,counter,Failed MQOPEN count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqput1_count,counter,Failed MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqput_count,counter,Failed MQPUT count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqset_count,counter,Failed MQSET count,08 - Full metric explorer
+ibmmq_qmgr_failed_mqsubrq_count,counter,Failed MQSUBRQ count,08 - Full metric explorer
+ibmmq_qmgr_failed_topic_mqput_mqput1_count,counter,Failed topic MQPUT/MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_got_non_persistent_messages_bytes,counter,Got non-persistent messages - byte count,08 - Full metric explorer
+ibmmq_qmgr_got_persistent_messages_bytes,counter,Got persistent messages - byte count,08 - Full metric explorer
+ibmmq_qmgr_interval_destructive_get_total_bytes,counter,Interval total destructive get - byte count,08 - Full metric explorer
+ibmmq_qmgr_interval_destructive_get_total_count,counter,Interval total destructive get- count,08 - Full metric explorer
+ibmmq_qmgr_interval_mqput_mqput1_total_bytes,counter,Interval total MQPUT/MQPUT1 byte count,08 - Full metric explorer
+ibmmq_qmgr_interval_mqput_mqput1_total_count,counter,Interval total MQPUT/MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_interval_topic_put_total,counter,Interval total topic bytes put,08 - Full metric explorer
+ibmmq_qmgr_log_current_primary_space_in_use_percentage,gauge,Log - current primary space in use,08 - Full metric explorer
+ibmmq_qmgr_log_disk_written_log_sequence_number,gauge,Log - disk written log sequence number,08 - Full metric explorer
+ibmmq_qmgr_log_extent_archive,gauge,Log Archive Extent,08 - Full metric explorer
+ibmmq_qmgr_log_extent_current,gauge,Log Current Extent,08 - Full metric explorer
+ibmmq_qmgr_log_extent_media,gauge,Log Media Extent,08 - Full metric explorer
+ibmmq_qmgr_log_extent_restart,gauge,Log Restart Recovery Extent,08 - Full metric explorer
+ibmmq_qmgr_log_file_system_free_space_bytes,gauge,Log file system - free space,08 - Full metric explorer
+ibmmq_qmgr_log_file_system_in_use_bytes,gauge,Log file system - bytes in use,08 - Full metric explorer
+ibmmq_qmgr_log_file_system_max_bytes,gauge,Log file system - bytes max,08 - Full metric explorer
+ibmmq_qmgr_log_in_use_bytes,gauge,Log - bytes in use,08 - Full metric explorer
+ibmmq_qmgr_log_logical_written_bytes,counter,Log - logical bytes written,08 - Full metric explorer
+ibmmq_qmgr_log_max_bytes,gauge,Log - bytes max,08 - Full metric explorer
+ibmmq_qmgr_log_occupied_by_reusable_extents_bytes,gauge,Log - bytes occupied by reusable extents,08 - Full metric explorer
+ibmmq_qmgr_log_physical_written_bytes,counter,Log - physical bytes written,08 - Full metric explorer
+ibmmq_qmgr_log_quorum_log_sequence_number,gauge,Log - quorum log sequence number,08 - Full metric explorer
+ibmmq_qmgr_log_required_for_media_recovery_bytes,gauge,Log - bytes required for media recovery,08 - Full metric explorer
+ibmmq_qmgr_log_size_archive,gauge,Log Archive Size,08 - Full metric explorer
+ibmmq_qmgr_log_size_media,gauge,Log Media Size,08 - Full metric explorer
+ibmmq_qmgr_log_size_restart,gauge,Log Restart Recovery Size,08 - Full metric explorer
+ibmmq_qmgr_log_size_reusable,gauge,Log Reusable Size,08 - Full metric explorer
+ibmmq_qmgr_log_slowest_write_since_restart,gauge,Log - slowest write since restart,08 - Full metric explorer
+ibmmq_qmgr_log_start_epoch,gauge,Log Start Time (epoch ms),08 - Full metric explorer
+ibmmq_qmgr_log_timestamp_of_slowest_write,gauge,Log - timestamp of slowest write,08 - Full metric explorer
+ibmmq_qmgr_log_workload_primary_space_utilization_percentage,gauge,Log - workload primary space utilization,08 - Full metric explorer
+ibmmq_qmgr_log_write_latency_seconds,gauge,Log - write latency,08 - Full metric explorer
+ibmmq_qmgr_log_write_size_bytes,gauge,Log - write size,08 - Full metric explorer
+ibmmq_qmgr_mq_errors_file_system_free_space_percentage,gauge,MQ errors file system - free space,08 - Full metric explorer
+ibmmq_qmgr_mq_errors_file_system_in_use_bytes,gauge,MQ errors file system - bytes in use,08 - Full metric explorer
+ibmmq_qmgr_mq_fdc_file_count,gauge,MQ FDC file count,08 - Full metric explorer
+ibmmq_qmgr_mq_trace_file_system_free_space_percentage,gauge,MQ trace file system - free space,08 - Full metric explorer
+ibmmq_qmgr_mq_trace_file_system_in_use_bytes,gauge,MQ trace file system - bytes in use,08 - Full metric explorer
+ibmmq_qmgr_mqcb_count,counter,MQCB count,08 - Full metric explorer
+ibmmq_qmgr_mqclose_count,counter,MQCLOSE count,08 - Full metric explorer
+ibmmq_qmgr_mqconn_mqconnx_count,counter,MQCONN/MQCONNX count,08 - Full metric explorer
+ibmmq_qmgr_mqctl_count,counter,MQCTL count,08 - Full metric explorer
+ibmmq_qmgr_mqdisc_count,counter,MQDISC count,08 - Full metric explorer
+ibmmq_qmgr_mqinq_count,counter,MQINQ count,08 - Full metric explorer
+ibmmq_qmgr_mqopen_count,counter,MQOPEN count,08 - Full metric explorer
+ibmmq_qmgr_mqset_count,counter,MQSET count,08 - Full metric explorer
+ibmmq_qmgr_mqstat_count,counter,MQSTAT count,08 - Full metric explorer
+ibmmq_qmgr_mqsubrq_count,counter,MQSUBRQ count,08 - Full metric explorer
+ibmmq_qmgr_non_durable_subscriber_high_water_mark,gauge,Non-durable subscriber - high water mark,08 - Full metric explorer
+ibmmq_qmgr_non_durable_subscriber_low_water_mark,gauge,Non-durable subscriber - low water mark,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_message_browse_bytes,counter,Non-persistent message browse - byte count,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_message_browse_count,counter,Non-persistent message browse - count,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_message_destructive_get_count,counter,Non-persistent message destructive get - count,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_message_mqput1_count,counter,Non-persistent message MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_message_mqput_count,counter,Non-persistent message MQPUT count,08 - Full metric explorer
+ibmmq_qmgr_non_persistent_topic_mqput_mqput1_count,counter,Non-persistent - topic MQPUT/MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_persistent_message_browse_bytes,counter,Persistent message browse - byte count,08 - Full metric explorer
+ibmmq_qmgr_persistent_message_browse_count,counter,Persistent message browse - count,08 - Full metric explorer
+ibmmq_qmgr_persistent_message_destructive_get_count,counter,Persistent message destructive get - count,08 - Full metric explorer
+ibmmq_qmgr_persistent_message_mqput1_count,counter,Persistent message MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_persistent_message_mqput_count,counter,Persistent message MQPUT count,08 - Full metric explorer
+ibmmq_qmgr_persistent_topic_mqput_mqput1_count,counter,Persistent - topic MQPUT/MQPUT1 count,08 - Full metric explorer
+ibmmq_qmgr_published_to_subscribers_bytes,counter,Published to subscribers - byte count,08 - Full metric explorer
+ibmmq_qmgr_published_to_subscribers_message_count,counter,Published to subscribers - message count,08 - Full metric explorer
+ibmmq_qmgr_purged_queue_count,counter,Purged queue count,08 - Full metric explorer
+ibmmq_qmgr_put_non_persistent_messages_bytes,counter,Put non-persistent messages - byte count,08 - Full metric explorer
+ibmmq_qmgr_put_persistent_messages_bytes,counter,Put persistent messages - byte count,08 - Full metric explorer
+ibmmq_qmgr_queue_manager_file_system_free_space_percentage,gauge,Queue Manager file system - free space,08 - Full metric explorer
+ibmmq_qmgr_queue_manager_file_system_in_use_bytes,gauge,Queue Manager file system - bytes in use,08 - Full metric explorer
+ibmmq_qmgr_ram_free_percentage,gauge,RAM free percentage,08 - Full metric explorer
+ibmmq_qmgr_ram_total_bytes,gauge,RAM total bytes,08 - Full metric explorer
+ibmmq_qmgr_ram_total_estimate_for_queue_manager_bytes,gauge,RAM total bytes - estimate for queue manager,08 - Full metric explorer
+ibmmq_qmgr_resume_durable_subscription_count,counter,Resume durable subscription count,08 - Full metric explorer
+ibmmq_qmgr_rollback_count,counter,Rollback count,08 - Full metric explorer
+ibmmq_qmgr_status,gauge,Queue Manager Status,08 - Full metric explorer
+ibmmq_qmgr_subscription_delete_failure_count,counter,Subscription delete failure count,08 - Full metric explorer
+ibmmq_qmgr_system_cpu_time_estimate_for_queue_manager_percentage,gauge,System CPU time - percentage estimate for queue manager,08 - Full metric explorer
+ibmmq_qmgr_system_cpu_time_percentage,gauge,System CPU time percentage,08 - Full metric explorer
+ibmmq_qmgr_topic_mqput_mqput1_interval_total,counter,Topic MQPUT/MQPUT1 interval total,08 - Full metric explorer
+ibmmq_qmgr_uptime,gauge,Up time,08 - Full metric explorer
+ibmmq_qmgr_user_cpu_time_estimate_for_queue_manager_percentage,gauge,User CPU time - percentage estimate for queue manager,08 - Full metric explorer
+ibmmq_qmgr_user_cpu_time_percentage,gauge,User CPU time percentage,08 - Full metric explorer
+ibmmq_queue_attribute_max_depth,gauge,Queue Max Depth,08 - Full metric explorer
+ibmmq_queue_attribute_usage,gauge,Queue Usage,08 - Full metric explorer
+ibmmq_queue_average_queue_time_seconds,gauge,average queue time,08 - Full metric explorer
+ibmmq_queue_avoided_percentage,gauge,queue avoided bytes,08 - Full metric explorer
+ibmmq_queue_avoided_puts_percentage,gauge,queue avoided puts,08 - Full metric explorer
+ibmmq_queue_browse_handles,gauge,open browse count,08 - Full metric explorer
+ibmmq_queue_depth,gauge,Queue depth,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_fails,counter,destructive MQGET fails,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_fails_with_mqrc_no_msg_available,counter,destructive MQGET fails with MQRC_NO_MSG_AVAILABLE,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_fails_with_mqrc_truncated_msg_failed,counter,destructive MQGET fails with MQRC_TRUNCATED_MSG_FAILED,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_non_persistent_bytes,counter,destructive MQGET non-persistent byte count,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_non_persistent_message_count,counter,destructive MQGET non-persistent message count,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_persistent_bytes,counter,destructive MQGET persistent byte count,08 - Full metric explorer
+ibmmq_queue_destructive_mqget_persistent_message_count,counter,destructive MQGET persistent message count,08 - Full metric explorer
+ibmmq_queue_expired_messages,counter,messages expired,08 - Full metric explorer
+ibmmq_queue_input_handles,gauge,Input Handles,08 - Full metric explorer
+ibmmq_queue_lock_contention_percentage,gauge,lock contention,08 - Full metric explorer
+ibmmq_queue_mqclose_count,counter,MQCLOSE count,08 - Full metric explorer
+ibmmq_queue_mqget_browse_fails,counter,MQGET browse fails,08 - Full metric explorer
+ibmmq_queue_mqget_browse_fails_with_mqrc_no_msg_available,counter,MQGET browse fails with MQRC_NO_MSG_AVAILABLE,08 - Full metric explorer
+ibmmq_queue_mqget_browse_fails_with_mqrc_truncated_msg_failed,counter,MQGET browse fails with MQRC_TRUNCATED_MSG_FAILED,08 - Full metric explorer
+ibmmq_queue_mqget_browse_non_persistent_bytes,counter,MQGET browse non-persistent byte count,08 - Full metric explorer
+ibmmq_queue_mqget_browse_non_persistent_message_count,counter,MQGET browse non-persistent message count,08 - Full metric explorer
+ibmmq_queue_mqget_browse_persistent_bytes,counter,MQGET browse persistent byte count,08 - Full metric explorer
+ibmmq_queue_mqget_browse_persistent_message_count,counter,MQGET browse persistent message count,08 - Full metric explorer
+ibmmq_queue_mqget_bytes,counter,MQGET byte count,08 - Full metric explorer
+ibmmq_queue_mqget_count,counter,MQGET count,08 - Full metric explorer
+ibmmq_queue_mqinq_count,counter,MQINQ count,08 - Full metric explorer
+ibmmq_queue_mqopen_count,counter,MQOPEN count,08 - Full metric explorer
+ibmmq_queue_mqput1_non_persistent_message_count,counter,MQPUT1 non-persistent message count,08 - Full metric explorer
+ibmmq_queue_mqput1_persistent_message_count,counter,MQPUT1 persistent message count,08 - Full metric explorer
+ibmmq_queue_mqput_bytes,counter,MQPUT byte count,08 - Full metric explorer
+ibmmq_queue_mqput_mqput1_count,counter,MQPUT/MQPUT1 count,08 - Full metric explorer
+ibmmq_queue_mqput_non_persistent_message_count,counter,MQPUT non-persistent message count,08 - Full metric explorer
+ibmmq_queue_mqput_persistent_message_count,counter,MQPUT persistent message count,08 - Full metric explorer
+ibmmq_queue_mqset_count,counter,MQSET count,08 - Full metric explorer
+ibmmq_queue_non_persistent_bytes,counter,non-persistent byte count,08 - Full metric explorer
+ibmmq_queue_oldest_message_age,gauge,Oldest Message,08 - Full metric explorer
+ibmmq_queue_output_handles,gauge,Output Handles,08 - Full metric explorer
+ibmmq_queue_persistent_bytes,counter,persistent byte count,08 - Full metric explorer
+ibmmq_queue_publish_handles,gauge,open publish count,08 - Full metric explorer
+ibmmq_queue_purged_count,counter,queue purged count,08 - Full metric explorer
+ibmmq_queue_qfile_current_size,gauge,Queue File Current Size,08 - Full metric explorer
+ibmmq_queue_qfile_max_size,gauge,Queue File Maximum Size,08 - Full metric explorer
+ibmmq_queue_qtime_long,gauge,Queue Time Long,08 - Full metric explorer
+ibmmq_queue_qtime_short,gauge,Queue Time Short,08 - Full metric explorer
+ibmmq_queue_rolled_back_mqget_count,counter,rolled back MQGET count,08 - Full metric explorer
+ibmmq_queue_rolled_back_mqput_count,counter,rolled back MQPUT count,08 - Full metric explorer
+ibmmq_queue_uncommitted_messages,gauge,Uncommitted Messages (Count),08 - Full metric explorer
+ibmmq_subscription_messsages_received,counter,Messages Received,08 - Full metric explorer
+ibmmq_subscription_type,gauge,Subscription Type,08 - Full metric explorer
+ibmmq_topic_publisher_count,gauge,Number of publishers,08 - Full metric explorer
+ibmmq_topic_subscriber_count,gauge,Number of subscribers,08 - Full metric explorer
+process_cpu_seconds_total,counter,Total user and system CPU time spent in seconds.,08 - Full metric explorer
+process_max_fds,gauge,Maximum number of open file descriptors.,08 - Full metric explorer
+process_network_receive_bytes_total,counter,Number of bytes received by the process over the network.,08 - Full metric explorer
+process_network_transmit_bytes_total,counter,Number of bytes sent by the process over the network.,08 - Full metric explorer
+process_open_fds,gauge,Number of open file descriptors.,08 - Full metric explorer
+process_resident_memory_bytes,gauge,Resident memory size in bytes.,08 - Full metric explorer
+process_start_time_seconds,gauge,Start time of the process since unix epoch in seconds.,08 - Full metric explorer
+process_virtual_memory_bytes,gauge,Virtual memory size in bytes.,08 - Full metric explorer
+process_virtual_memory_max_bytes,gauge,Maximum amount of virtual memory available in bytes.,08 - Full metric explorer
+promhttp_metric_handler_requests_in_flight,gauge,Current number of scrapes being served.,08 - Full metric explorer
+promhttp_metric_handler_requests_total,counter,Total number of scrapes by HTTP status code.,08 - Full metric explorer

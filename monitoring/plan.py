@@ -4,7 +4,11 @@ import argparse
 import ipaddress
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+from remote_identity import configured
 
 def plan(qms, ports, reserved=()):
     names = [q["name"] for q in qms]
@@ -12,10 +16,8 @@ def plan(qms, ports, reserved=()):
         not isinstance(n, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", n) for n in names
     ):
         raise ValueError("Invalid or duplicate queue manager names")
-    if not ports and len(names) == 1:
-        ports = {names[0]: 9157}
     if not isinstance(ports, dict) or set(ports) != set(names):
-        raise ValueError("Explicit monitoring_ports for every QM required for multiple QMs")
+        raise ValueError("Explicit monitoring_ports for every QM required (including a single QM)")
     occupied = set(reserved) | {9100}
     for q in qms:
         occupied.update(q[k] for k in ("listener_port", "replication_port") if k in q)
@@ -37,7 +39,12 @@ def targets(qms, nodes, cluster):
              "labels": {"cluster": cluster, "qmgr": q["name"]}} for q in qms]
 
 if __name__ == "__main__":
-    import sys
     data = json.loads(sys.argv[1])
+    # New playbooks supply the identity context; legacy standalone callers
+    # continue to use the existing explicit port-planner interface.
+    if "identity_context" in data:
+        context = data["identity_context"]
+        configured(context["nodes"], context["source"],
+                   occupied=[context["user"], context["group"]])
     qms = plan(data["qms"], data["ports"], data.get("reserved", []))
     print(json.dumps({"qms": qms, "targets": targets(qms, data["nodes"], data["cluster"])}))

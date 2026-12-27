@@ -1,0 +1,23 @@
+rule_files:
+  - ../rules/ibmmq-recording.yml
+evaluation_interval: 30s
+tests:
+  - name: node labelled federation sources
+    interval: 30s
+    input_series:
+      - series: 'mq_expected_node{cluster="site",node="a",job="mq-roster"}'
+        values: '1+0x4'
+      - series: 'mq_expected_node{cluster="site",node="b",job="mq-roster"}'
+        values: '1+0x4'
+      - series: 'up{cluster="site",node="a",job="node"}'
+        values: '1+0x4'
+      - series: 'up{cluster="site",node="b",job="node"}'
+        values: '0+0x4'
+    promql_expr_test:
+      - expr: mq:node_source_up
+        eval_time: 1m
+        exp_samples:
+          - labels: 'mq:node_source_up{cluster="site",node="a"}'
+            value: 1
+          - labels: 'mq:node_source_up{cluster="site",node="b"}'
+            value: 0

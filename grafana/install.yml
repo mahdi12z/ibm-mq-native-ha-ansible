@@ -1,0 +1,22 @@
+---
+- name: Install one managed Grafana instance
+  hosts: grafana_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_prompt:
+    - name: grafana_confirm_host
+      prompt: "Enter the Grafana inventory hostname to confirm installation"
+      private: false
+  pre_tasks:
+    - name: Require confirmation of the single selected host
+      ansible.builtin.assert:
+        that:
+          - groups['grafana_nodes'] | length == 1
+          - grafana_confirm_host == inventory_hostname
+          - not ansible_check_mode
+        fail_msg: "Enter the exact inventory hostname of the single Grafana host."
+    - name: Gather host facts after confirmation
+      ansible.builtin.setup:
+  roles:
+    - mq_grafana

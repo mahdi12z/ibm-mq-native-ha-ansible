@@ -2,6 +2,9 @@
 """Remote registration with a controlling terminal; only fixed diagnostic codes leave process."""
 import argparse
 import errno
+import fcntl
+import stat
+from contextlib import contextmanager
 import json
 import os
 import pty
@@ -143,6 +146,10 @@ def verify_definition(entry, args):
         vals = list(values_for(entry, key))
         if len(vals)!=1 or not isinstance(vals[0], str) or not vals[0].strip():
             bad.append(key)
+    # This workflow intentionally uses the certificate-mapped identity, not MQCSP credentials.
+    for key in ('username', 'password'):
+        if any(value not in (None, '') for value in values_for(entry, key)):
+            bad.append(key)
     return bad
 
 
@@ -165,6 +172,8 @@ def verify_existing(args):
     except (OSError, ValueError, KeyError, TypeError):
         print('READBACK_STOP=config_schema_or_access'); return 5
     matches = [e for e in entries if e.get('uniqueName') == args.name]
+    if any(e.get('qmgrName') == args.qm and e.get('uniqueName') != args.name for e in entries):
+        print('READBACK_STOP=duplicate_qm_definition'); return 5
     if not matches and not listed:
         print('REMOTE DEFINITION ABSENT'); return 10
     if len(matches) != 1 or not listed:
@@ -176,6 +185,21 @@ def verify_existing(args):
     if bad:
         print('READBACK_FIELDS_FAILED='+','.join(bad)); return 5
     print('REMOTE REGISTRATION READBACK: PASS'); return 0
+
+
+@contextmanager
+def registration_lock(config):
+    # All QMs on a node share one remoteqmgrs.json. Never overlap read/modify/readback.
+    path = config.parent / ".remote-registration.lock"
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError("Unsafe remote registration lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
 
 
 def main():
@@ -190,6 +214,15 @@ def main():
     if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,47}', args.qm) or not all(p.is_absolute() for p in (args.bin_dir,args.remote_dir,args.config,args.keyfile)):
         return 2
     args.name = args.qm + '-remote'
+    try:
+        with registration_lock(args.config):
+            return register(args)
+    except BlockingIOError:
+        print("REGISTER_STOP=local_registration_busy")
+        return 11
+
+
+def register(args):
     state = verify_existing(args)
     if args.check_existing:
         return state

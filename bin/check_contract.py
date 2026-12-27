@@ -5,6 +5,7 @@ import re
 import sys
 from pathlib import Path
 import yaml
+from remote_identity import configured
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ def dns_hostname(value):
     return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label, re.I) for label in value.split('.'))
 
 def validate(inventory, site):
-    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile','nginx_status_bind_address','nginx_status_port','nginx_status_path','nginx_status_allowed_cidrs','nginx_exporter_bind_address','nginx_exporter_port'}
+    allowed_site={'nginx_domain_only','nginx_verify_backend_tls','mq_replication_tls_required','mq_application_mtls_required','mq_first_start_requires_tls','mq_independent_private_keys','site_offline_required','nginx_allow_ip_frontend','site_deployment_ready','mq_storage_mode','mq_client_route','mqweb_backend_tls_name','nginx_public_fqdn','mqweb_port','nginx_https_port','mq_queue_managers','mq_install_path','mq_data_root','mq_installation','mq_license_profile','mq_version','mq_nofile','nginx_status_bind_address','nginx_status_port','nginx_status_path','nginx_status_allowed_cidrs','nginx_exporter_bind_address','nginx_exporter_port','remote_admin_identities'}
     require(set(site)<=allowed_site,'Unexpected site variable; do not override safety gates')
     a = inventory['all']; groups = a['children']
     require(set(inventory) == {'all'} and set(a) == {'vars','children'}, 'Unexpected inventory root')
@@ -36,6 +37,7 @@ def validate(inventory, site):
     require(set(a['vars']) == {'ansible_user','ansible_port'}, 'Unexpected global connection variables')
     require(isinstance(a['vars']['ansible_user'],str) and re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',a['vars']['ansible_user']), 'SSH user missing or invalid')
     require(type(a['vars']['ansible_port']) is int and 1 <= a['vars']['ansible_port'] <= 65535, 'Invalid SSH port')
+    configured(mq, site, occupied=[a['vars']['ansible_user']])
     require(len({x.lower() for x in mq | proxy}) == 4, 'Aliases must be case-insensitively distinct')
     addresses=[]; repl=[]; client=[]
     for name, host in (mq | proxy).items():
@@ -67,7 +69,19 @@ def validate(inventory, site):
         require(all(type(qm[k]) is int and qm[k]>=1024 for k in ('replication_port','listener_port')), 'MQ ports must be >=1024')
         require(all(type(qm[k]) is int and qm[k]>0 for k in ('log_file_pages','log_primary','log_secondary')), 'Invalid log parameters')
     require(all(type(p) is int and 1<=p<=65535 for p in used) and len(used)==len(set(used)), 'Invalid or duplicate ports (conservative global allocation)')
-    require(site.get('mq_install_path','/opt/mqm')=='/opt/mqm' and site.get('mq_data_root','/var/mqm')=='/var/mqm' and site.get('mq_installation','Installation1')=='Installation1', 'Only default IBM DEB installation and data layout supported')
+    mq_install_path = site.get('mq_install_path')
+    mq_data_root = site.get('mq_data_root')
+    for key, value in (('mq_install_path', mq_install_path), ('mq_data_root', mq_data_root)):
+        require(isinstance(value, str) and re.fullmatch(r'/[A-Za-z0-9_./+~-]+', value) is not None
+                and value != '/' and all(part not in ('', '.', '..') for part in value.split('/')[1:]),
+                'Expected a canonical absolute non-root path for ' + key)
+    install_parts = mq_install_path.split('/')[1:]
+    data_parts = mq_data_root.split('/')[1:]
+    require(install_parts[:len(data_parts)] != data_parts and data_parts[:len(install_parts)] != install_parts,
+            'MQ installation and data roots must be distinct and non-overlapping')
+    installation = site.get('mq_installation')
+    require(isinstance(installation, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', installation) is not None
+            and installation not in ('.', '..'), 'Invalid registered MQ installation name')
     require(type(site.get('mq_nofile',10240)) is int and site.get('mq_nofile',10240)>=10240,'mq_nofile must be integer >=10240')
     require(site['nginx_https_port']!=80, 'NGINX HTTPS must not use HTTP port 80')
     status_port=site.get('nginx_status_port',18080)

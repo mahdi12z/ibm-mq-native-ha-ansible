@@ -8,6 +8,15 @@ import subprocess
 import time
 from pathlib import Path
 
+# The playbook embeds the same resolver for offline execution on MQ nodes.
+# Direct CLI/test usage imports the sibling module instead.
+if "runtime" not in globals():
+    from remote_identity import runtime, RESERVED
+
+MQ_BIN = None
+DATA_ROOT = None
+MQ_INSTALLATION = None
+
 def require(ok,msg):
     if not ok: raise ValueError(msg)
 
@@ -25,11 +34,13 @@ def validated(p):
         require(safe_object(entry["name"],48) and entry["name"] not in queues
                 and type(entry["max_depth"]) is int and 1<=entry["max_depth"]<=999999999,"Invalid queue")
         queues.add(entry["name"])
+    identities=runtime(p)
+    blocked=RESERVED|set(identities.values())
     users=set()
     for user in cfg["clients"]:
         name=user["name"]
         require(re.fullmatch(r"[a-z][a-z0-9_-]{0,11}",name)
-                and name not in users|{"mqm","root","sudo","nobody","mqmetrics","mqrweb1","mqrweb2","mqrweb3"}
+                and name not in users|blocked
                 and user["permissions"] and set(user["permissions"])<=queues,"Invalid identity")
         users.add(name)
         require(all(rights and set(rights)<={"put","get","browse","inq"} for rights in user["permissions"].values()),
@@ -38,9 +49,12 @@ def validated(p):
             "Missing queue, identity or approved issuer")
     return cfg,q
 
-def commands(p):
+def commands(p, qm_dir):
     cfg,q=validated(p); channel=cfg["channel_name"]; listener=cfg["listener_name"]
-    repo=f"/var/mqm/qmgrs/{q['name']}/ssl/application/keystore"
+    directory = Path(qm_dir)
+    require(directory.is_absolute() and directory.resolve() == directory,
+            "Invalid discovered queue manager data directory")
+    repo=str(directory/"ssl"/"application"/"keystore")
     # Deny unspecified and default admin channels, then allow only approved certificate DN+issuer.
     deny_names=["*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel]
     out=[f"ALTER QMGR CHLAUTH(ENABLED) SSLKEYR('{repo}') CERTLABL('qm-application')",
@@ -54,11 +68,16 @@ def commands(p):
     return out
 
 def run(name,*args,data=None):
-    r=subprocess.run(["/opt/mqm/bin/"+name,*args],input=data,text=True,
+    require(MQ_BIN is not None, "MQ binary directory was not supplied by inventory")
+    r=subprocess.run([str(MQ_BIN/name),*args],input=data,text=True,
                      stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60,
                      env={k:v for k,v in os.environ.items() if not k.startswith('MQ') and k not in ('LD_PRELOAD','LD_LIBRARY_PATH')} | {'LC_ALL':'C'})
     if r.returncode or re.search(r"\bAMQ\d{4}E\b",r.stdout):
-        raise RuntimeError(name+" failed; inspect sanitized vendor logs")
+        codes = sorted(set(re.findall(r"\bAMQ\d{4}[A-Z]\b", r.stdout)))
+        raise RuntimeError(
+            f"{name} failed: rc={r.returncode}; "
+            f"vendor_codes={','.join(codes) or 'none'}"
+        )
     return r.stdout
 
 def active(qm,local):
@@ -77,7 +96,10 @@ def mqsc(qm,local,command):
     return "\n".join(line for line in output.splitlines() if not re.match(r"^\s*\d+\s*:",line))
 
 def fields(text):
-    return dict(re.findall(r"([A-Z]+)\(([^)]*)\)",text))
+    pairs=re.findall(r"([A-Z]+)\(([^)]*)\)",text)
+    require(len(pairs)==len(dict(pairs)),
+            "Duplicate MQ readback field")
+    return dict(pairs)
 
 def require_attrs(text,expected):
     got=fields(text)
@@ -126,15 +148,23 @@ def grant_or_verify(p,local,apply):
             active(qm,local)
             args=auth_args(qm,name,queue)
             if apply: run("setmqaut",*args,*["+"+x for x in rights])
-            readback=run("dspmqaut",*args)
-            got=set(re.findall(r"(?m)^\s+([a-z]+)\s*$",readback))
-            require(got==set(rights),"OAM readback differs from explicit least privilege")
+            principal=list(args)
+            principal[principal.index("-g")]="-p"
+            for identity_args in (args,principal):
+                active(qm,local)
+                readback=run("dspmqaut",*identity_args)
+                require("following authorizations" in readback.lower(),
+                        "Unknown OAM readback")
+                got=set(re.findall(r"(?m)^\s+([a-z]+)\s*$",readback))
+                require(got==set(rights),
+                        "OAM readback differs from explicit least privilege")
 
 def verify(p,local,control):
     cfg,q=validated(p);qm=q["name"];channel=cfg["channel_name"];listener=cfg["listener_name"]
     check_conn_auth(qm,local)
+    expected_key_repo = str(qm_data_dir(qm)/"ssl"/"application"/"keystore")
     require_attrs(mqsc(qm,local,"DISPLAY QMGR CHLAUTH SSLKEYR CERTLABL"),
-                  {"CHLAUTH":"ENABLED","SSLKEYR":f"/var/mqm/qmgrs/{qm}/ssl/application/keystore",
+                  {"CHLAUTH":"ENABLED","SSLKEYR":expected_key_repo,
                    "CERTLABL":"qm-application"})
     require_attrs(mqsc(qm,local,f"DISPLAY CHANNEL('{channel}') CHLTYPE TRPTYPE SSLCIPH SSLCAUTH MCAUSER"),
                   {"CHANNEL":channel,"CHLTYPE":"SVRCONN","TRPTYPE":"TCP","SSLCIPH":"ANY_TLS12",
@@ -164,24 +194,211 @@ def verify(p,local,control):
 
 def running(p,local):
     cfg,q=validated(p);listener=cfg["listener_name"]
-    require_attrs(mqsc(q["name"],local,f"DISPLAY LSSTATUS('{listener}') STATUS PORT"),
-                  {"LISTENER":listener,"STATUS":"RUNNING","PORT":q["listener_port"]})
+    require_attrs(mqsc(q["name"],local,f"DISPLAY LSSTATUS('{listener}') STATUS PORT CONTROL TRPTYPE"),
+                  {"LISTENER":listener,"STATUS":"RUNNING","PORT":q["listener_port"],
+                   "CONTROL":"QMGR","TRPTYPE":"TCP"})
 
-def configure(p,local,mode):
+def verify_recovery_chlauth(p,local):
+    cfg,q=validated(p)
+    channel=cfg["channel_name"]
+    raw=mqsc(q["name"],local,"DISPLAY CHLAUTH(*) ALL")
+    records=[fields("CHLAUTH("+x)
+             for x in raw.split("CHLAUTH(")[1:]]
+
+    deny_names={"*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN",
+                "SYSTEM.DEF.SVRCONN",channel}
+
+    denies=[r for r in records if r.get("TYPE")=="ADDRESSMAP"]
+    maps=[r for r in records if r.get("TYPE")=="SSLPEERMAP"]
+    blocks=[r for r in records if r.get("TYPE")=="BLOCKUSER"]
+
+    require(len(records)==len(denies)+len(maps)+len(blocks),
+            "Unexpected CHLAUTH record type")
+
+    require(len(denies)==len(deny_names)
+            and {r.get("CHLAUTH") for r in denies}==deny_names
+            and all(r.get("ADDRESS")=="*"
+                    and r.get("USERSRC")=="NOACCESS"
+                    and r.get("WARN")=="NO"
+                    for r in denies),
+            "Unexpected CHLAUTH deny rules")
+
+    require(len(blocks)==1
+            and blocks[0].get("CHLAUTH")=="*"
+            and blocks[0].get("WARN")=="NO"
+            and "*MQADMIN" in blocks[0].get("USERLIST","").split(","),
+            "Unsafe privileged-user block")
+
+    require(len(maps)==len(cfg["clients"]),
+            "Unexpected certificate mapping count")
+
+    for user in cfg["clients"]:
+        name=user["name"]
+        expected={"CHLAUTH":channel,
+                  "SSLPEER":"CN="+name,
+                  "SSLCERTI":p["client_issuer"],
+                  "USERSRC":"MAP",
+                  "MCAUSER":name,
+                  "CHCKCLNT":"ASQMGR",
+                  "ADDRESS":" "}
+        # IBM MQ represents an unrestricted SSLPEERMAP address
+        # as blank; accept the equivalent wildcard representation.
+        for record in maps:
+            if record.get("ADDRESS", "").strip() == "*":
+                record["ADDRESS"] = " "
+            elif "ADDRESS" in record and not record["ADDRESS"].strip():
+                record["ADDRESS"] = " "
+        require(sum(all(r.get(k)==v for k,v in expected.items())
+                    for r in maps)==1,
+                "Unexpected certificate mapping")
+
+
+def recover_existing(p,local):
+    cfg,q=validated(p)
+    qm=q["name"]
+    active(qm,local)
+
+    # Recovery requires existing ownership and TLS checkpoints.
+    app_dir=qm_data_dir(qm)/"ssl"/"application"
+    require(app_dir.is_dir() and not app_dir.is_symlink(),
+            "Invalid recovery directory")
+
+    for name in (".app-prepared",".app-tls"):
+        marker=app_dir/name
+        require(marker.is_file() and not marker.is_symlink(),
+                "Missing or unsafe recovery checkpoint")
+        require(marker.stat().st_uid==os.getuid()
+                and marker.stat().st_mode & 0o077==0,
+                "Unsafe recovery checkpoint ownership or permissions")
+
+    require((app_dir/".app-prepared").read_text().strip()==p["fingerprint"],
+            "Recovery preparation fingerprint mismatch")
+
+    tls=json.loads((app_dir/".app-tls").read_text())
+    require(tls=={"plan":p["fingerprint"],"pins":p["pins"][local]},
+            "Recovery TLS checkpoint mismatch")
+
+    verify(p,local,"MANUAL")
+    verify_recovery_chlauth(p,local)
+
+    expected = {
+        "CHANNEL": {cfg["channel_name"]},
+        "LISTENER": {cfg["listener_name"]},
+        "QUEUE": {entry["name"] for entry in cfg["queues"]},
+    }
+
+    for query,key in (
+        ("DISPLAY CHANNEL(*) CHLTYPE","CHANNEL"),
+        ("DISPLAY LISTENER(*) TRPTYPE","LISTENER"),
+        ("DISPLAY QLOCAL(*) DEFTYPE","QUEUE"),
+    ):
+        raw=mqsc(qm,local,query)
+        rows=[fields(key+"("+x) for x in raw.split(key+"(")[1:]]
+        actual=set()
+        for row in rows:
+            name=row.get(key,"")
+            if name.startswith("SYSTEM."):
+                continue
+            if key=="QUEUE" and name.startswith("AMQ.") and row.get("DEFTYPE")=="TEMPDYN":
+                continue
+            actual.add(name)
+        require(actual==expected[key],
+                "Recovery object inventory mismatch: "+key)
+
+
+def validate_runtime_paths(mq_bin_value, data_root_value, installation):
+    mq_bin = Path(mq_bin_value)
+    data_root = Path(data_root_value)
+    require(mq_bin.is_absolute() and mq_bin != Path("/") and not mq_bin.is_symlink()
+            and mq_bin.resolve() == mq_bin and mq_bin.is_dir(),
+            "Invalid inventory MQ binary directory")
+    require(data_root.is_absolute() and data_root != Path("/") and not data_root.is_symlink()
+            and data_root.resolve() == data_root and data_root.is_dir(),
+            "Invalid inventory MQ data root")
+    require(isinstance(installation, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", installation)
+            and installation not in {".", ".."}, "Invalid registered MQ installation name")
+    return mq_bin, data_root, installation
+
+
+def verify_registered_installation():
+    require(MQ_BIN is not None and MQ_INSTALLATION is not None,
+            "MQ installation context was not supplied by inventory")
+    raw = run("dspmqinst")
+    records = []
+    current = {}
+    for line in raw.splitlines():
+        match = re.fullmatch(r"\s*(InstName|InstPath|State):\s*(.*?)\s*", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        if key == "InstName" and current:
+            records.append(current)
+            current = {}
+        require(key not in current, "Duplicate dspmqinst field: " + key)
+        current[key] = value.strip()
+    if current:
+        records.append(current)
+    expected_path = str(MQ_BIN.parent)
+    matches = [item for item in records
+               if item.get("InstName") == MQ_INSTALLATION
+               and item.get("InstPath") == expected_path
+               and item.get("State") == "Available"]
+    require(len(matches) == 1,
+            "Registered IBM MQ installation name/path does not match inventory")
+
+
+def qm_data_dir(qm):
+    require(MQ_BIN is not None and DATA_ROOT is not None and MQ_INSTALLATION is not None,
+            "MQ installation context was not supplied by inventory")
+    raw = run("dspmqinf", qm)
+    values = {}
+    for line in raw.splitlines():
+        match = re.fullmatch(r"\s*(Name|Directory|Prefix|InstallationName)=([^\r\n]+)\s*", line)
+        if match:
+            key, value = match.groups()
+            require(key not in values, "Duplicate dspmqinf field: " + key)
+            values[key] = value.strip()
+    require(set(values) == {"Name", "Directory", "Prefix", "InstallationName"}
+            and values["Name"] == qm
+            and values["InstallationName"] == MQ_INSTALLATION,
+            "Queue manager registration differs from the approved MQ installation")
+    prefix = Path(values["Prefix"])
+    directory = values["Directory"]
+    require(prefix.is_absolute() and prefix.resolve() == prefix and prefix == DATA_ROOT
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", directory)
+            and directory not in {".", ".."},
+            "Queue manager Prefix/Directory differs from the approved inventory data root")
+    result = prefix / "qmgrs" / directory
+    require(result.is_dir() and not result.is_symlink() and result.resolve() == result,
+            "Registered queue manager data directory is missing or unsafe")
+    return result
+
+
+def configure(p,local,mode,mq_bin_value,data_root_value,installation):
+    global MQ_BIN, DATA_ROOT, MQ_INSTALLATION
+    MQ_BIN, DATA_ROOT, MQ_INSTALLATION = validate_runtime_paths(
+        mq_bin_value, data_root_value, installation
+    )
+    verify_registered_installation()
     cfg,q=validated(p);qm=q["name"];listener=cfg["listener_name"]
     require(local in p["base"]["nodes"],"Unknown node")
     if mode=="verify":
         verify(p,local,"QMGR");running(p,local)
         print("UNCHANGED: application readback verified");return
-    require(mode=="apply","Invalid application operation")
-    active(qm,local);check_conn_auth(qm,local);check_fresh(qm,local)
-    for statement in commands(p): mqsc(qm,local,statement)
-    grant_or_verify(p,local,True)
+    require(mode in {"apply","recover"},"Invalid application operation")
+    active(qm,local);check_conn_auth(qm,local)
+    if mode=="recover":
+        recover_existing(p,local)
+        print("RECOVERY: Existing application objects verified")
+    else:
+        check_fresh(qm,local)
+        for statement in commands(p, qm_data_dir(qm)): mqsc(qm,local,statement)
+        grant_or_verify(p,local,True)
     verify(p,local,"MANUAL")
     mqsc(qm,local,"REFRESH SECURITY TYPE(SSL)")
     try:
         # Only now permit startup, including after future role changes.
-        mqsc(qm,local,f"ALTER LISTENER('{listener}') CONTROL(QMGR)")
+        mqsc(qm,local,f"ALTER LISTENER('{listener}') TRPTYPE(TCP) CONTROL(QMGR)")
         mqsc(qm,local,f"START LISTENER('{listener}')")
         for attempt in range(15):
             try: running(p,local);break
@@ -189,19 +406,30 @@ def configure(p,local,mode):
                 if attempt==14: raise
                 time.sleep(2)
         verify(p,local,"QMGR")
-    except Exception:
-        # Best effort for this new listener only; preserve all objects/certificates for inspection.
-        try:
-            mqsc(qm,local,f"ALTER LISTENER('{listener}') CONTROL(MANUAL)")
-            mqsc(qm,local,f"STOP LISTENER('{listener}')")
-        except Exception:
-            pass
+    except Exception as original:
+        rollback_errors=[]
+        for statement in (
+            f"ALTER LISTENER('{listener}') TRPTYPE(TCP) CONTROL(MANUAL)",
+            f"STOP LISTENER('{listener}')",
+        ):
+            try:
+                mqsc(qm,local,statement)
+            except Exception as exc:
+                rollback_errors.append(type(exc).__name__+" "+str(exc))
+        if rollback_errors:
+            raise RuntimeError(
+                "Activation failed; listener rollback incomplete: "
+                + "; ".join(rollback_errors)
+            ) from original
         raise
     print("CHANGED: new application listener and security configured")
 
 if __name__=="__main__":
     a=argparse.ArgumentParser()
-    a.add_argument("plan");a.add_argument("node");a.add_argument("mode",choices=["apply","verify"])
+    a.add_argument("plan");a.add_argument("node");a.add_argument("mode",choices=["apply","verify","recover"])
+    a.add_argument("--mq-bin", required=True)
+    a.add_argument("--mq-data-root", required=True)
+    a.add_argument("--mq-installation", required=True)
     args=a.parse_args()
-    try: configure(json.loads(args.plan),args.node,args.mode)
+    try: configure(json.loads(args.plan),args.node,args.mode,args.mq_bin,args.mq_data_root,args.mq_installation)
     except Exception as exc: raise SystemExit("STOP: "+str(exc))

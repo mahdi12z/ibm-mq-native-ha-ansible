@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Run an explicitly approved frozen late application enrollment under the cluster lock."""
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from add_qm_plan import load, require
+from bulk_qm import private_file, private_dir, require_operation_lock
+from late_application_plan import candidate
+from sign_add_qm import secure_file, publish_noreplace, fsync_directory, load_ca
+from sign_add_qm_application import sign
+
+ROOT = Path(__file__).resolve().parents[1]
+PHASES = ('prepared', 'signed', 'activated', 'verified')
+
+
+def approved(batch, qm, application):
+    private_file(application)
+    cfg = load(application)
+    require(cfg.get('authorize_application') is True, 'Explicit application approval required')
+    p = candidate(batch, qm, dict(cfg, authorize_application=False))
+    require(load(secure_file(batch/'late-application-plans'/(qm+'.json'))) == p, 'Frozen plan mismatch')
+    return p
+
+
+def checkpoint(directory, phase, fingerprint):
+    fd, tmp = tempfile.mkstemp(prefix='.phase-', dir=directory)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            json.dump({'phase': phase, 'fingerprint': fingerprint}, f)
+            f.flush(); os.fsync(f.fileno())
+        publish_noreplace(Path(tmp), directory/(phase+'.json'))
+        fsync_directory(directory)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+
+def run(a):
+    p = approved(a.batch, a.qm, a.application)
+    inv = a.batch/a.qm/'inventory'; req = a.batch/a.qm/'request.yml'
+    require_operation_lock(inv)
+    p = approved(a.batch, a.qm, a.application)
+    directory = a.batch/'late-application-plans'/a.qm
+    private_dir(directory, create=True)
+    done = []
+    for phase in PHASES:
+        path = directory/(phase+'.json')
+        if path.exists() or path.is_symlink():
+            require(len(done) == PHASES.index(phase), 'Noncontiguous checkpoints')
+            require(load(secure_file(path)) == {'phase':phase,'fingerprint':p['fingerprint']}, 'Checkpoint drift')
+            done.append(phase)
+    flags = [f for f, enabled in [('--ask-pass',a.ask_pass),('--ask-become-pass',a.ask_become_pass)] if enabled]
+    def wrapper(mode):
+        require(approved(a.batch,a.qm,a.application)==p,'Approval drift')
+        subprocess.run(['bash',str(ROOT/'bin/add-qm-app.sh'),mode,str(inv),str(req),str(a.application),*flags],cwd=ROOT,pass_fds=(8,),check=True)
+    if 'verified' in done:
+        wrapper('verify'); return
+    require(type(a.days) is int and 31 <= a.days <= 3650, 'Invalid validity days')
+    private_dir(a.client_csrs)
+    load_ca(a.server_cert,a.server_key,p['config']['server_ca_sha256'])
+    load_ca(a.client_cert,a.client_key,p['config']['client_ca_sha256'])
+    if 'prepared' not in done:
+        wrapper('prepare'); checkpoint(directory,'prepared',p['fingerprint'])
+    if 'activated' not in done:
+        sign(p,a.server_cert,a.server_key,a.client_cert,a.client_key,a.client_csrs,a.days)
+        if 'signed' not in done: checkpoint(directory,'signed',p['fingerprint'])
+        wrapper('activate'); checkpoint(directory,'activated',p['fingerprint'])
+    wrapper('verify'); checkpoint(directory,'verified',p['fingerprint'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('batch','application','server-cert','server-key','client-cert','client-key','client-csrs'):
+        parser.add_argument('--'+name,type=Path,required=True)
+    parser.add_argument('--qm',required=True)
+    parser.add_argument('--days',type=int,required=True)
+    parser.add_argument('--ask-pass',action='store_true')
+    parser.add_argument('--ask-become-pass',action='store_true')
+    a=parser.parse_args(); run(a)
+
+if __name__=='__main__':
+    os.umask(0o077)
+    try: main()
+    except Exception as exc: raise SystemExit('STOP: '+str(exc))

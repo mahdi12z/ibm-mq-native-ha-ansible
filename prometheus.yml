@@ -1,0 +1,8 @@
+---
+- name: Deploy local Prometheus on each MQ node
+  hosts: mq_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - mq_prometheus

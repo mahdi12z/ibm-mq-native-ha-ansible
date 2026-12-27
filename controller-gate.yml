@@ -25,7 +25,17 @@
         else ("resume-initial" if release_resume_initial | default(false) | bool else "check"))) }}
       - '{{ release_inventory_dir }}'
       - '{{ release_config_path }}'
+      - --identity-output
+    register: approved_identity_output
     changed_when: false
+  - name: Record remote identities from validated certificate plan
+    ansible.builtin.set_fact:
+      approved_remote_identities: '{{ approved_identity_output.stdout | from_json }}'
+  - name: Require exact approved MQ node identity mapping
+    ansible.builtin.assert:
+      that:
+      - approved_remote_identities.keys() | list | sort == groups.mq_nodes | sort
+      - approved_remote_identities.values() | list | unique | length == groups.mq_nodes | length
   - name: Validate actual inventory against approved file
     ansible.builtin.assert:
       that:

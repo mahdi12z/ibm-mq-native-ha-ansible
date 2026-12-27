@@ -1,0 +1,9 @@
+[Unit]
+Description=Poll MQ last PUT/GET metadata
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=120s
+RandomizedDelaySec=15s
+Unit=mq-qstatus.service
+[Install]
+WantedBy=timers.target

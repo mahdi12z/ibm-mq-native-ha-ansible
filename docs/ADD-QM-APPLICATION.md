@@ -1,8 +1,19 @@
-# Add-QM application provisioning (RC5 candidate)
+# Add-QM application provisioning (retained in RC6 candidate)
 
 This is a separate, explicitly approved operation for a newly created **isolated** Native HA QM. It does not configure existing QMs, change NGINX or register mqweb. The validated implementation profile remains the dedicated IBM MQ Developer lab; do not run disruptive acceptance in production. No live MQ command execution is claimed by CI.
 
 ## Inputs and sequence
+
+The inventory must explicitly define `mq_install_path`, `mq_data_root` and
+`mq_installation`; these values are not restricted to the default
+`/opt/mqm`, `/var/mqm` or `Installation1` layout. The application runner
+checks the registered installation with `dspmqinst`, then resolves the target
+QM's `Name`, `Directory`, `Prefix` and `InstallationName` using
+`dspmqinf`. It proceeds only when the registered installation path/name and
+the QM prefix agree with the inventory. It derives the application keystore
+and recovery paths from that verified QM data directory; it never guesses a
+fallback path. A QM with an alternate per-manager prefix must be represented
+by a separately supported inventory contract before enrollment.
 
 1. Preserve the immutable original inventory used for add-QM. Configure a unique `mq_client_connection_host` DNS FQDN on every MQ node **before** creating the add plan. The exact DNS name must resolve to that node from all peers and application clients.
 2. Run add-QM plan, prepare, external replication CA signing and activate. Verify 3/3 health. Use optional monitoring enrollment **before** exposing the application listener. Keep original state; review and promote the expanded inventory only after enrollment.
@@ -65,3 +76,23 @@ bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --application-confi
 ```
 
 The wrapper verifies the completed application checkpoint and actual TLS/OAM/listener state before and after the lab operation. It verifies the reserved application port listens only on the elected Active. This still does not prove message delivery or persistence; run the explicit client tests with a dedicated lab queue.
+
+For serial multi-QM lifecycle orchestration with optional application/monitoring and remote Web registration, see [bulk provisioning](BULK-QUEUE-MANAGERS.md). Remote-admin certificate and security requirements remain distinct; do not use application CA or bypass CHLAUTH to repair Web Console.
+
+
+## Web bridge provisioning for the approved QM
+
+For the **initial deployment**, the application template defines the dedicated
+Web bridge channel and exact deny-by-default CHLAUTH mappings, and
+`tasks/remote-oam.yml` applies the approved minimum console authorities on the
+verified Active. Bridge account names come from the approved inventory
+identity contract, not the queue manager name.
+
+For the **add-QM workflow**, `bin/add_qm_app_objects.py` only configures the
+application channel, its application users/queues and listener. Remote-console
+CA import into the application CMS, dedicated Web channel/CHLAUTH and approved
+Web OAM must be separately provisioned and verified for this new QM before
+`add-qm-web.sh` can register it. The Web stage verifies these prerequisites and
+does not create them implicitly or relax access. Existing bridge identities and
+certificates must match the immutable identity mapping. See
+[WEB-CONSOLE.md](WEB-CONSOLE.md) and [STAGE10-INTEGRATION.md](STAGE10-INTEGRATION.md).

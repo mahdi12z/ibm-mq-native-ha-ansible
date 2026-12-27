@@ -36,3 +36,7 @@ class NativeHA(unittest.TestCase):
     def test_wrong_qm(self):
         with self.assertRaises(ValueError):
             mod.parse(sample(),"OTHER")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

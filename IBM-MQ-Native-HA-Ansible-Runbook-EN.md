@@ -1,5 +1,7 @@
 # IBM MQ Native HA Ansible — RC4 end-to-end installation and recovery runbook
 
+For the RC7 offline lab session, multi-QM enrollment and complete helper source, see [RC7 lab installation](docs/RC7-LAB-INSTALLATION-EN.md).
+
 **Release:** 1.0.0-rc.4 (implementation candidate)  
 **Baseline:** IBM MQ 10.0.0.5 Developer media, Ubuntu 24.04 LTS amd64 targets, Python 3.12 controller.  
 **Scope:** three MQ Linux VMs, one dedicated NGINX VM, separate Ansible controller. No Docker, Kubernetes, additional NGINX, VIP, shared disk or CRR.

@@ -1,0 +1,15 @@
+[Unit]
+Description=Independent expected MQ roster
+[Service]
+Type=simple
+User=mqroster
+Group=mqroster
+EnvironmentFile=/etc/mq-roster.env
+ExecStart=/usr/bin/python3 /usr/local/lib/ibmmq-observability/roster.py serve --file ${ROSTER_FILE} --port ${ROSTER_PORT}
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

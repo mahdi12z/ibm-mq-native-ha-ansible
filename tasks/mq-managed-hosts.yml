@@ -1,0 +1,58 @@
+---
+- name: Require supported topology
+  ansible.builtin.assert:
+    that:
+      - groups.mq_nodes | length == 3
+      - groups.nginx_nodes | length == 1
+      - ansible_limit is not defined or not ansible_limit
+      - nginx_public_fqdn is string
+      - mq_hosts_extra is sequence
+      - mq_hosts_extra is not string
+- name: Initialize inventory-derived mappings
+  ansible.builtin.set_fact:
+    mq_hosts_entries: []
+- name: Add replication names
+  ansible.builtin.set_fact:
+    mq_hosts_entries: "{{ mq_hosts_entries + [{'name': hostvars[item].replication_address, 'address': hostvars[item].ansible_host}] }}"
+  loop: "{{ groups.mq_nodes }}"
+- name: Add optional client names
+  ansible.builtin.set_fact:
+    mq_hosts_entries: "{{ mq_hosts_entries + [{'name': hostvars[item].mq_client_connection_host, 'address': hostvars[item].ansible_host}] }}"
+  loop: "{{ groups.mq_nodes }}"
+  when: hostvars[item].mq_client_connection_host is defined
+- name: Add frontend mapping
+  ansible.builtin.set_fact:
+    mq_hosts_entries: "{{ mq_hosts_entries + [{'name': nginx_public_fqdn, 'address': hostvars[groups.nginx_nodes[0]].ansible_host}] + mq_hosts_extra }}"
+- name: Read existing hosts file
+  ansible.builtin.slurp:
+    src: "{{ mq_hosts_file }}"
+  register: mq_hosts_original
+- name: Validate requested names and unmanaged entries before editing
+  ansible.builtin.command:
+    argv: [python3, -c, "{{ lookup('ansible.builtin.file', playbook_dir + '/bin/mq-validate-hosts.py') }}"]
+    stdin: "{{ {'entries': mq_hosts_entries, 'existing': mq_hosts_original.content | b64decode} | to_json }}"
+  register: mq_hosts_validated
+  changed_when: false
+- name: Maintain only the managed block
+  ansible.builtin.blockinfile:
+    path: "{{ mq_hosts_file }}"
+    marker: "# {mark} ANSIBLE IBM MQ NATIVE HA"
+    backup: true
+    block: |
+      {% for name, address in (mq_hosts_validated.stdout | from_json | dictsort) %}
+      {{ address }} {{ name }}
+      {% endfor %}
+- name: Verify system name resolution
+  ansible.builtin.command:
+    argv: [getent, ahostsv4, "{{ item.key }}"]
+  loop: "{{ mq_hosts_validated.stdout | from_json | dict2items }}"
+  register: mq_hosts_resolution
+  changed_when: false
+- name: Require the expected IPv4 address
+  ansible.builtin.assert:
+    that:
+      - item.stdout_lines | length > 0
+      - item.stdout_lines | map('split') | map('first') | unique | list == [item.item.value]
+  loop: "{{ mq_hosts_resolution.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"

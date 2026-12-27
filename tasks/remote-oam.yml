@@ -4,7 +4,7 @@
   ansible.builtin.command:
     argv: "{{ [mq_install_path + '/bin/setmqaut','-m',qm.name,'-p',item.0] + item.1 }}"
   become_user: mqm
-  loop: "{{ ['mqrweb1','mqrweb2','mqrweb3'] | product(remote_oam_grants) | list }}"
+  loop: "{{ (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) | product(remote_oam_grants) | list }}"
   vars:
     remote_oam_grants:
       - ['-t','qmgr','+inq','+setall','+dsp','+connect','+altusr']

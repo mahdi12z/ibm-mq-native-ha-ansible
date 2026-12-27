@@ -16,3 +16,30 @@ openssl x509 -in "$STATE/bundle/ca/web-frontend.crt" -noout -subject -issuer -da
 ```
 
 Pins generated during initial sign detect later drift but are not independent third-party CA approval. Confirm organizational CA policy separately.
+
+## RC6 public certificate expiry report
+
+Maintain an explicit private YAML mapping of safe labels to canonical absolute
+paths of **public PEM certificates or PEM certificate bundles** for all approved
+replication, application, web and remote-admin trust domains. Use public
+certificates extracted through supported tooling, not private keys, JKS or CMS
+files. The controller reads the supplied copies, not the live TLS endpoint.
+
+```bash
+python bin/cert_expiry.py "$PRIVATE_PUBLIC_CERT_MANIFEST" --warn-days "$WARN_DAYS"
+```
+
+Exit 0 = valid outside warning window, 1 = approaching expiry, 2 = invalid,
+expired, or malformed input. The earliest expiry in each PEM bundle is reported;
+no key bytes or secrets are printed. Schedule with the organization's private
+monitoring system if desired. This does not verify signature chains, whether
+live processes have loaded the same certificate, or automatically rotate
+certificates. Existing PKI policy verification remains mandatory.
+
+For rotation qualify a new CA/leaf set separately; record current fingerprints
+and trust topology, validate new SAN/EKU/chain/keys and overlap trust where
+supported. Use an approved staged maintenance window; do not overwrite existing
+private keys or remove a trusted CA before all peers and clients are verified.
+Validate one QM and endpoint group first, monitor actual TLS/replication and
+restore previous verified trust/keys through the approved procedure if needed.
+Automated in-place rotation is out of this candidate until tested.

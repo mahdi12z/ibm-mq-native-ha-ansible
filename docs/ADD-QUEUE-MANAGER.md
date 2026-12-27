@@ -1,11 +1,11 @@
-# Add a Native HA queue manager (RC4 extension candidate)
+# Add a Native HA queue manager (single-QM workflow; retained in RC6)
 
 This independent operation provisions exactly one additional Native HA QM on the three existing MQ VMs. It never runs site.yml, package installation, clean recovery, NGINX, mqweb registration, or existing QM configuration. It does not expose a client listener. An optional, separately approved enrollment command prepares an expanded private inventory and runs the existing monitoring workflow. The new QM remains isolated until separately approved application security and monitoring changes. Developer media is not production licensing; qualify commercial MQ Advanced, supported maintenance, capacity, and organizational PKI first. No live VM test is claimed.
 
 ## Prerequisites and boundaries
 
-- Current private inventory must describe **all existing QMs** and exactly three healthy MQ nodes, with DNS replication names. Existing installed release and layout must match RC4.
-- Schedule an exclusive maintenance/change window for all tools and operators; the local wrapper lock is not distributed and does not lock the original deploy or monitoring commands.
+- Current private inventory must describe **all existing QMs** and exactly three healthy MQ nodes, with DNS replication names. Existing installed release and layout must match the supported deployment contract.
+- Schedule an exclusive maintenance/change window for all tools and operators; RC6 supported mutation wrappers share a local cluster lock on one controller/UID, but direct commands and other controllers are not locked.
 - Ensure dedicated free log/data capacity on each independent local filesystem, correct DNS on every node, and externally approved replication firewall reachability. Reserve all TCP ports, including exporter ports and any external allocations.
 - QM names may start with A-Z and contain uppercase letters, digits and underscores (up to 48 characters). The full-install PKI plan may impose additional length limits for generated certificate names.
 - Obtain a dedicated, approved direct-root replication CA; verify its SHA256 fingerprint independently. This workflow does not transfer CA or endpoint private keys.
@@ -42,7 +42,7 @@ Activation verifies the certificate/CSR key match, chain, pin, SAN, EKU and uniq
 
 ## 3. Application and monitoring enrollment (separate change)
 
-The separate [application provisioning workflow](ADD-QM-APPLICATION.md) automates new dedicated identities, independent application PKI, MQSC, OAM, CCDT and the listener. It requires separate approval and external CA signing. Remote mqweb registration is still excluded. Perform the isolated acceptance and optional monitoring enrollment before exposing the new listener. Do not run original deploy/site.yml to achieve this.
+The separate [application provisioning workflow](ADD-QM-APPLICATION.md) automates new dedicated identities, independent application PKI, MQSC, OAM, CCDT and the listener. It requires separate approval and external CA signing. Remote mqweb registration is excluded from this single-QM application workflow; the separate RC6 [Web Console enrollment](WEB-CONSOLE.md) can be used after security prerequisites are approved. Perform the isolated acceptance and optional monitoring enrollment before exposing the new listener. Do not run original deploy/site.yml to achieve this.
 
 Before opening the application listener, run the separately approved enrollment command from the original immutable inventory and approved monitoring config:
 
@@ -50,7 +50,7 @@ Before opening the application listener, run the separately approved enrollment 
 bash bin/add-qm-enroll.sh "$INV" "$ADD" "$MONITORING_CONFIG" --ask-pass --ask-become-pass
 ```
 
-This creates an expanded private inventory and monitoring config below `state_dir/enrollment`, verifies the new QM health and checkpoints, and reconciles monitoring using the existing workflow. Existing port assignments are preserved; legacy migration cannot be combined. Review and promote the expanded inventory only after successful validation. It reconciles all inventory QMs, so this is not a guaranteed no-impact operation. Verify HTTP-SD shows the new QM only on its Active and existing targets remain healthy. Web Console registration remains unresolved and is not included. External HAProxy and firewall changes remain separate.
+This creates an expanded private inventory and monitoring config below `state_dir/enrollment`, verifies the new QM health and checkpoints, and reconciles monitoring using the existing workflow. Existing port assignments are preserved; legacy migration cannot be combined. Review and promote the expanded inventory only after successful validation. It reconciles all inventory QMs, so this is not a guaranteed no-impact operation. Verify HTTP-SD shows the new QM only on its Active and existing targets remain healthy. Web Console registration is not included in monitoring enrollment; use the separate RC6 [Web Console enrollment](WEB-CONSOLE.md). Existing authentication issues and runtime connection tests remain open. External HAProxy and firewall changes remain separate.
 
 ## 4. Acceptance and recovery
 
@@ -75,3 +75,5 @@ bash bin/add-qm-acceptance.sh reboot "$INV" "$ADD" "$TARGET" --ask-pass --ask-be
 Health checks include full role maps independently from all three VMs, exact checkpoint ownership, monitor enabled/running, and confirmation that the reserved application port is not listening. Failover requires interactive ISOLATED-LAB approval, stops only the new active monitor, checks both survivors agree on the new Active with 2/3 quorum, attempts restoration in always, and checks all groups return to 3/3. Reboot is separately approved and requires a common replica for every QM; if none exists, stop instead of disrupting an existing active group. Never run these disruptive tests against production or without independent recovery access. If the controller disconnects, always cannot guarantee restoration; use the approved manual recovery procedure in FAILOVER.md. No second node is stopped. Collect sanitized actual logs and record the precise Git commit, MQ version, topology, test start/end, and result.
 
 The fixture suite exercises role election, synchronized recovery, missing peers, wrong identity, duplicate status, backlog, quorum loss and multiple active rejection. It does not execute IBM MQ. Persistent message survival, actual application mTLS/CCDT, HTTP-SD enrollment, web console and production integration remain separate live acceptance gates. Do not mark those passed using these fixtures. Live test status remains unexecuted until a dedicated lab and installed MQ media are available.
+
+For many QMs use [Bulk Queue Managers](BULK-QUEUE-MANAGERS.md); run [capacity planning](CAPACITY-PLANNING.md) and review all requested application/Web/monitoring integrations first.

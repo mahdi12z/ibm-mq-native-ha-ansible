@@ -1,0 +1,25 @@
+test_config_preserves_labels (test_pack.Tests.test_config_preserves_labels) ... ok
+test_dashboards (test_pack.Tests.test_dashboards) ... ok
+test_qstatus (test_pack.Tests.test_qstatus) ... ok
+test_roster_dynamic (test_pack.Tests.test_roster_dynamic) ... ok
+test_rules (test_pack.Tests.test_rules) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.032s
+
+OK
+
+Dashboard panel counts:
+ibmmq-01-fleet 14
+ibmmq-02-traffic 18
+ibmmq-03-queues 35
+ibmmq-04-native-ha 23
+ibmmq-05-channels 18
+ibmmq-06-storage 22
+ibmmq-07-infrastructure 23
+ibmmq-08-metric-explorer 3
+Total: 156
+ibmmq-alerts.yml 18
+ibmmq-recording.yml 17
+Promtool test scenarios: 9
+Promtool unavailable locally; test scenarios not executed. Grafana rendering/import and production integration not executed.

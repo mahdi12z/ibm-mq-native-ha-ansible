@@ -1,0 +1,33 @@
+---
+- name: Allocate private APT staging
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: mq-grafana-debs-
+  register: stage
+- name: Resolve approved offline packages
+  block:
+    - name: Copy bundle
+      ansible.builtin.copy:
+        src: "{{ ubuntu_deb_source }}/"
+        dest: "{{ stage.path }}/"
+        local_follow: false
+        owner: root
+        group: root
+        mode: '0600'
+        directory_mode: '0700'
+    - name: Verify checksums
+      ansible.builtin.command: sha256sum -c SHA256SUMS
+      args:
+        chdir: "{{ stage.path }}"
+      changed_when: false
+    - name: Install using existing offline resolver
+      ansible.builtin.script:
+        cmd: "{{ (playbook_dir ~ '/../bin/install-offline-debs.py') | quote }} {{ stage.path | quote }} grafana"
+        executable: /usr/bin/python3
+      register: apt_result
+      changed_when: "'OFFLINE_APT_CHANGED' in apt_result.stdout"
+  always:
+    - name: Remove private staging
+      ansible.builtin.file:
+        path: "{{ stage.path }}"
+        state: absent

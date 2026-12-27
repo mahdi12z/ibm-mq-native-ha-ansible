@@ -4,6 +4,7 @@ Description=Refresh Native HA metrics - %i
 [Timer]
 OnBootSec=5s
 OnUnitInactiveSec=15s
+RandomizedDelaySec=5s
 AccuracySec=1s
 Unit=ibm-mq-monitoring@%i.service
 

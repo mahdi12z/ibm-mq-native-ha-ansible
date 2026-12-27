@@ -7,7 +7,7 @@ SET CHLAUTH('FOURVM.APP.SVRCONN') TYPE(SSLPEERMAP) SSLPEER('{{ a.certificate_dn 
 {% endfor %}
 DEFINE CHANNEL('FOURVM.WEB.SVRCONN') CHLTYPE(SVRCONN) TRPTYPE(TCP) SSLCIPH('ANY_TLS12') SSLCAUTH(REQUIRED) MCAUSER('nobody')
 SET CHLAUTH('FOURVM.WEB.SVRCONN') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS) ACTION(REPLACE)
-{% for svc in ['mqrweb1','mqrweb2','mqrweb3'] %}
+{% for svc in (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) %}
 SET CHLAUTH('FOURVM.WEB.SVRCONN') TYPE(SSLPEERMAP) SSLPEER('CN={{ svc }}') SSLCERTI('CN=FourVM remote-admin-{{ qm.name }}') USERSRC(MAP) MCAUSER('{{ svc }}') CHCKCLNT(ASQMGR) ACTION(REPLACE)
 {% endfor %}
 DEFINE LISTENER('FOURVM.APP.LISTENER') TRPTYPE(TCP) PORT({{ qm.listener_port }}) CONTROL(QMGR)

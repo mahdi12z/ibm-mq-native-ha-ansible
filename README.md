@@ -1,12 +1,16 @@
 # IBM MQ Native HA Ansible
 
-**Version 1.0.0-rc.5 — new-QM automation and monitoring integration candidate, not runtime-certified.**
+**Version 1.0.0-rc.6 — multi-QM management candidate; not runtime-certified.**
 
 Automates a fresh four-VM IBM MQ Native HA lab: three Ubuntu 24.04 amd64 MQ nodes and one dedicated NGINX HTTPS reverse proxy. Application connections go directly to MQ through CCDT and mTLS; NGINX serves only the web console. No Kubernetes, shared storage, CRR, RDQM, Keepalived, managed firewall, external DNS changes, or runtime Internet downloads. IBM MQ binaries are not included.
 
+## Consolidated runbook
+
+Start with [Complete installation and operations runbook](INSTALLATION-COMPLETE-EN.md) for IBM MQ, Prometheus, Federation and Grafana. Original documents remain available below.
+
 ## Quick start
 
-Read [the step-by-step RC4 end-to-end runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
+Read [the historical fresh-install runbook](IBM-MQ-Native-HA-Ansible-Runbook-EN.md), [the installation reference](docs/INSTALLATION.md), [inventory reference](docs/INVENTORY.md), [architecture](docs/ARCHITECTURE.md), and [security policy](SECURITY.md) before deploying. Install controller Python 3.12 and approved dependencies (`requirements.txt`); for an offline controller use the wheelhouse procedure in [AIRGAP](docs/AIRGAP.md).
 
 ```bash
 python3.12 -m venv .venv
@@ -38,6 +42,29 @@ Omit password flags only when SSH keys and sudo are already configured and verif
 
 Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/add-qm.sh {plan|prepare|activate} INVENTORY_DIR PRIVATE_REQUEST.yml` for a new isolated TLS-protected Native HA group on already installed MQ nodes. This is not a clean deployment. Run the independent isolated acceptance, optional `bin/add-qm-enroll.sh` monitoring enrollment and [application provisioning](docs/ADD-QM-APPLICATION.md) stages under separate approval. Application provisioning includes DNS CCDT and mTLS with external CA signing. The core add-QM stage stays isolated. Runtime and commercial production qualification remain mandatory.
 
+## RC7 approved scope
+
+The approved RC7 requirements and explicit exclusions are recorded in [RC7-SCOPE](docs/RC7-SCOPE.md). Do not expand the release into independent lifecycle, capacity, audit, distributed-lock, DR or backup subsystems.
+
+## RC6 multi-QM operations
+
+For an installed three-node cluster, do not rerun the fresh installer. Use
+[Bulk Queue Managers](docs/BULK-QUEUE-MANAGERS.md), [Web Console](docs/WEB-CONSOLE.md),
+[RC5 to RC6](docs/UPGRADE-RC6.md) and
+the [developer handover](docs/RC6-HANDOVER.md). The bulk controller uses explicit
+private plans, deterministic port allocation and a sequential, checkpointed
+workflow. External signing, unknown partial states, new web identities and
+real client/UI validation remain explicit gates. There is no automatic
+adoption of arbitrary runtime-created QMs or replacement of a working registration. The
+opt-in [RC7 Auto Discovery and Web Reconciliation](docs/AUTO-DISCOVERY.md) phase provides local read-only
+Native HA observation and policy-gated automatic Web Console remote registration; dynamic Prometheus exporter enrollment remains pending.
+
+All supported mutation wrappers share a cluster-keyed **controller-local**
+lock, even when private inventory snapshots differ; this is not distributed
+coordination. Only one authorized controller/UID may operate the cluster and an
+exclusive change window is required. Direct Ansible invocations and other
+controllers are not covered by this lock.
+
 ## Documentation
 
 - [Installation](docs/INSTALLATION.md), [Air-gap media and dependencies](docs/AIRGAP.md), [Inventory](docs/INVENTORY.md)
@@ -45,6 +72,7 @@ Use [the independent add-QM runbook](docs/ADD-QUEUE-MANAGER.md) and `bash bin/ad
 - [Client connection](docs/CLIENT-CONNECTION.md), [Web console](docs/WEB-CONSOLE.md)
 - [Monitoring installation and acceptance](docs/MONITORING.md)
 - [Production qualification](docs/PRODUCTION-QUALIFICATION.md), [Add-QM application](docs/ADD-QM-APPLICATION.md)
+- [RC7 execution runbook (completed stages and remaining lab acceptance)](docs/RC7-EXECUTION-RUNBOOK-EN.md)
 - [Operations](docs/OPERATIONS.md), [Failover](docs/FAILOVER.md), [Backup/restore](docs/BACKUP-RESTORE.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md), [Validation](docs/VALIDATION.md), [GitHub publication](docs/GITHUB.md), [Changelog](CHANGELOG.md)
 
@@ -54,4 +82,8 @@ Supported candidate: IBM MQ 10.0 Developer lab media, default DEB installation `
 
 Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit `6a73329bf4341ca347e93ad6bbd650213033b1fa`. Original MIT attribution is retained in `UPSTREAM-LICENSE.txt` and `LICENSE`; IBM binaries/trademarks remain subject to IBM terms. See [Validation](docs/VALIDATION.md) for what was actually tested.
 
-**Known RC5 limitations:** arbitrary runtime-created QMs are not automatically granted monitoring privileges; the inventory is authoritative. Underscore QM names are supported by the source contract but require actual MQ runtime validation. Remote MQ Web Console behavior remains unresolved. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).
+**Known RC6 limitations:** arbitrary runtime-created QMs are not automatically granted monitoring privileges; the inventory is authoritative. Underscore QM names, bulk provisioning and remote Web Console enrollment require actual MQ runtime validation; the existing FRA_FDCS authentication issue is not certified fixed. External HAProxy nodes, where present, are outside this four-VM installer and are not configured by it. See [architecture](docs/ARCHITECTURE.md) and [validation](docs/VALIDATION.md).
+
+## Local Prometheus
+
+The optional [local Prometheus playbook](docs/LOCAL-PROMETHEUS.md) installs a loopback-only Prometheus on each MQ node from approved offline Ubuntu packages. It follows the existing local MQ discovery service, including newly enrolled QMs. Web and Native HA settings remain unchanged.

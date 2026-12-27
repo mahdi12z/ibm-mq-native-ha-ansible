@@ -8,7 +8,7 @@ groups:
         annotations:
           summary: "Native HA state cannot be trusted on {{ $labels.instance }}"
       - alert: MQNativeHAActiveCardinality
-        expr: sum by(cluster,qmgr) (mq_nativeha_active{job="ibmmq-node"} and on(cluster,instance,qmgr) (time() - mq_nativeha_last_collection_timestamp_seconds{job="ibmmq-node"} < 60)) != 1
+        expr: (sum by(cluster,qmgr) (mq_nativeha_active{job="ibmmq-node"} and on(cluster,instance,qmgr) (time() - mq_nativeha_last_collection_timestamp_seconds{job="ibmmq-node"} < 60) and on(cluster,instance,qmgr) (mq_nativeha_collection_success{job="ibmmq-node"} == 1)) or on(cluster,qmgr) (0 * max by(cluster,qmgr) (mq_http_sd_qmgr_active{job="ibmmq-discovery-health"}))) != 1
         for: 1m
         labels: {severity: critical}
         annotations:
@@ -49,6 +49,12 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "MQ discovery endpoint or local state collection failed"
+      - alert: MQDiscoveryQmStateUnavailable
+        expr: mq_http_sd_qmgr_collection_success{job="ibmmq-discovery-health"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Discovery could not validate the current state of {{ $labels.qmgr }} on {{ $labels.instance }}"
       - alert: MQMultipleExportersReachable
         expr: sum by(cluster,qmgr) (up{job="ibmmq"}) > 1
         for: 1m

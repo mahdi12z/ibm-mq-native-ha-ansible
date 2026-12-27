@@ -12,6 +12,11 @@ from pki_policy import EKU, fingerprint, validity_deadline
 
 def write(p,b):
     with p.open('xb') as f: f.write(b)
+
+def write_private(p,b):
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(b)
 def pem(k): return k.private_bytes(s.Encoding.PEM,s.PrivateFormat.PKCS8,s.NoEncryption())
 def name(cn): return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,cn)])
 def base(subject, issuer, key, not_before, not_after):
@@ -43,7 +48,7 @@ def sign(state):
     roots = {domain: root(domain, not_before, not_after) for domain in sorted(domains)}
     pins={}
     for d,(k,c) in roots.items():
-        write(state/'ca-private'/f'{d}.key',pem(k)); write(out/'ca'/f'{d}.crt',c.public_bytes(s.Encoding.PEM)); pins[d]=fingerprint(c)
+        write_private(state/'ca-private'/f'{d}.key',pem(k)); write(out/'ca'/f'{d}.crt',c.public_bytes(s.Encoding.PEM)); pins[d]=fingerprint(c)
     for id,v in p['endpoints'].items():
         csr=x509.load_pem_x509_csr((csrdir/f'{id}.csr').read_bytes()); k,ca=roots[v['trust_domain']]; c=leaf(v,csr,k,ca); write(out/'issued'/f'{id}.crt',c.public_bytes(s.Encoding.PEM))
     check_issued(p,csrdir,out,pins); write(state/'ca-pins.json',json.dumps(pins,indent=2).encode()); print('COMPLETE CSR SET AND ISSUED BUNDLE VERIFIED')

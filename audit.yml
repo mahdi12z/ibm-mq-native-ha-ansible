@@ -70,9 +70,17 @@
     ansible.builtin.assert:
       that: fs_type.stdout | trim in ['ext4','xfs']
     when: inventory_hostname in groups.mq_nodes
-  - name: Verify actual replication address on MQ host
+  - name: Resolve replication address on MQ host
+    ansible.builtin.command:
+      argv: [getent, ahostsv4, "{{ replication_address }}"]
+    register: replication_dns
+    changed_when: false
+    when: inventory_hostname in groups.mq_nodes
+  - name: Verify all resolved replication IPv4 addresses belong to MQ host
     ansible.builtin.assert:
-      that: replication_address in ansible_facts.all_ipv4_addresses
+      that:
+      - replication_dns.stdout_lines | length > 0
+      - replication_dns.stdout_lines | map('split') | map('first') | unique | difference(ansible_facts.all_ipv4_addresses) | length == 0
     when: inventory_hostname in groups.mq_nodes
   - name: Check free space on required paths
     ansible.builtin.command:
@@ -96,7 +104,7 @@
       - getent
       - passwd
       - '{{ item }}'
-    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |
@@ -113,7 +121,7 @@
       - getent
       - group
       - '{{ item }}'
-    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + [''mqrweb1'',''mqrweb2'',''mqrweb3''] + ((hostvars.localhost.security_inputs
+    loop: '{{ (([] if (mq_preinstalled_adopted | default(false) | bool) else [''mqm'']) + (hostvars.localhost.approved_remote_identities | dictsort | map(attribute=1) | list) + ((hostvars.localhost.security_inputs
       | default({})).client_identities | default([]) | map(attribute=''name'') | list)
       + ((hostvars.localhost.security_inputs | default({})).web_accounts | default([])
       | selectattr(''role'',''equalto'',''MQWebUser'') | map(attribute=''name'') |

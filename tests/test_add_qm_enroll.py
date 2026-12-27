@@ -37,6 +37,13 @@ class Enrollment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 enrollment(self.inv,self.site,self.req,cfg)
 
+    def test_preserves_opt_in_autodiscovery_settings(self):
+        self.monitor["monitoring_autodiscovery_enabled"] = True
+        self.monitor["monitoring_autodiscovery_poll_interval"] = 45
+        _, _, cfg = enrollment(self.inv, self.site, self.req, self.monitor)
+        self.assertTrue(cfg["monitoring_autodiscovery_enabled"])
+        self.assertEqual(cfg["monitoring_autodiscovery_poll_interval"], 45)
+
     def test_requires_explicit_approval(self):
         self.req["authorize_add"]=False
         with self.assertRaises(ValueError):

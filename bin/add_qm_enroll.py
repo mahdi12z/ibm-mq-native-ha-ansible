@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from add_qm_plan import load, plan, require, ROOT
 from check_contract import validate
+from remote_identity import configured
 
 def enrollment(inv, site, request, config):
     p = plan(inv, site, request)
@@ -21,10 +22,13 @@ def enrollment(inv, site, request, config):
                "monitoring_subscriptions", "monitoring_hide_jobname", "monitoring_ports",
                "monitoring_cluster", "monitoring_migrate_legacy",
                "monitoring_discovery_bind_address", "monitoring_discovery_port",
-               "monitoring_discovery_allowed_cidrs", "monitoring_discovery_proxy_exporters"}
+               "monitoring_discovery_allowed_cidrs", "monitoring_discovery_proxy_exporters",
+               "monitoring_autodiscovery_enabled", "monitoring_autodiscovery_poll_interval"}
     require(not set(config)-allowed, "Unexpected monitoring configuration fields")
     require(isinstance(config.get("monitoring_bundle_dir"), str)
             and Path(config["monitoring_bundle_dir"]).is_absolute(), "Approved monitoring bundle required")
+    configured(p["nodes"], p, occupied=[config.get("monitoring_user", "mqmetrics"),
+                                        config.get("monitoring_group", "mqmetrics")])
     require(config.get("monitoring_manage_oam", True) is True,
             "New QM requires explicit monitoring OAM provisioning")
     require(config.get("monitoring_migrate_legacy", False) is False,
@@ -33,8 +37,8 @@ def enrollment(inv, site, request, config):
             "Discovery port differs from the approved add plan")
     existing = {q["name"]: p["monitoring_ports"][q["name"]] for q in p["existing"]}
     old_ports = config.get("monitoring_ports", {})
-    if not old_ports and len(existing) == 1:
-        old_ports = {next(iter(existing)): 9157}
+    require(isinstance(old_ports, dict) and bool(old_ports),
+            "Supply the verified existing monitoring_ports map, including a single QM")
     require(old_ports == existing or old_ports == p["monitoring_ports"],
             "Existing monitoring port allocation must remain unchanged")
     future = copy.deepcopy(site)
