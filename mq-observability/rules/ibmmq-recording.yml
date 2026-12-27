@@ -1,0 +1,81 @@
+groups:
+- name: ibmmq-fleet
+  interval: 30s
+  rules:
+  - record: mq:expected_qmgr
+    expr: max by (cluster,qmgr) (mq_expected_qmgr{job="mq-roster"} == 1)
+  - record: mq:expected_node
+    expr: max by (cluster,node) (mq_expected_node{job="mq-roster"} == 1)
+  - record: mq:expected_node_count
+    expr: count by (cluster) (mq:expected_node)
+  - record: mq:node_source_up
+    expr: (max by(cluster,node) (up{job="mq-federate"}) and on(cluster,node) mq:expected_node) or on(cluster,node) (0 * mq:expected_node)
+  - record: mq:qm_observer_ok
+    expr: |
+      max by(cluster,node,qmgr) (
+        (mq_nativeha_collection_success{job="node"} == 1)
+        and on(cluster,node,qmgr) (time() - mq_nativeha_last_collection_timestamp_seconds{job="node"} >= 0)
+        and on(cluster,node,qmgr) (time() - mq_nativeha_last_collection_timestamp_seconds{job="node"} < 120)
+      )
+      and on(cluster,node) (mq:node_source_up == 1)
+      and on(cluster,qmgr) mq:expected_qmgr
+      and on(cluster,node) (max by(cluster,node) (up{job="node"}) == 1)
+  - record: mq:qm_active
+    expr: |
+      max by(cluster,node,qmgr) (mq_nativeha_active{job="node"} == 1)
+      and on(cluster,node,qmgr) mq:qm_observer_ok
+  - record: mq:qm_target_up
+    expr: |
+      max by(cluster,node,qmgr) (
+        (up{job="ibmmq"} == 1)
+        and (time() - timestamp(up{job="ibmmq"}) < 120)
+      )
+      and on(cluster,node) (mq:node_source_up == 1)
+      and on(cluster,qmgr) mq:expected_qmgr
+  - record: mq:qm_exporter_live
+    expr: mq:qm_target_up and on(cluster,node,qmgr) mq:qm_active
+  - record: mq:qm_observers
+    expr: count by(cluster,qmgr) (mq:qm_observer_ok) or on(cluster,qmgr) (0 * mq:expected_qmgr)
+  - record: mq:qm_active_count
+    expr: count by(cluster,qmgr) (mq:qm_active) or on(cluster,qmgr) (0 * mq:expected_qmgr)
+  - record: mq:qm_exporter_count
+    expr: count by(cluster,qmgr) (mq:qm_exporter_live) or on(cluster,qmgr) (0 * mq:expected_qmgr)
+  - record: mq:qm_target_count
+    expr: count by(cluster,qmgr) (mq:qm_target_up) or on(cluster,qmgr) (0 * mq:expected_qmgr)
+  - record: mq:qm_observation_complete
+    expr: mq:qm_observers == bool on(cluster) group_left mq:expected_node_count
+  # Enumerated state. All vectors carry only cluster,qmgr.
+  - record: mq:qm_state
+    expr: |
+      (0 * ((mq:qm_active_count == 0) and on(cluster,qmgr) (mq:qm_observation_complete == 1)))
+      or
+      (1 + 0 * ((mq:qm_active_count == 1) and on(cluster,qmgr) (mq:qm_exporter_count == 1) and on(cluster,qmgr) (mq:qm_observation_complete == 1)))
+      or
+      (3 + 0 * ((mq:qm_active_count == 1) and on(cluster,qmgr) (mq:qm_exporter_count == 0)))
+      or
+      (4 + 0 * (mq:qm_active_count > 1))
+      or
+      (5 + 0 * ((mq:qm_active_count == 1) and on(cluster,qmgr) (mq:qm_exporter_count == 1) and on(cluster,qmgr) (mq:qm_observation_complete == 0)))
+      or
+      (2 + 0 * mq:expected_qmgr)
+  - record: mq:queue_fill_percent
+    expr: |
+      (100 * ibmmq_queue_depth{job="ibmmq"} / on(cluster,node,qmgr,queue) group_left
+        max by(cluster,node,qmgr,queue) (ibmmq_queue_attribute_max_depth{job="ibmmq"} > 0))
+      and on(cluster,node,qmgr) mq:qm_exporter_live
+  - record: mq:queue_put_observed_timestamp_seconds
+    expr: |
+      max by(cluster,qmgr,queue) (
+        time() + 0 * (
+          (increase(ibmmq_queue_mqput_mqput1_count{job="ibmmq"}[2m]) > 0)
+          and on(cluster,node,qmgr) mq:qm_exporter_live
+        )
+      )
+  - record: mq:qmgr_put_observed_timestamp_seconds
+    expr: |
+      max by(cluster,qmgr) (
+        time() + 0 * (
+          (increase(ibmmq_qmgr_interval_mqput_mqput1_total_count{job="ibmmq"}[2m]) > 0)
+          and on(cluster,node,qmgr) mq:qm_exporter_live
+        )
+      )

@@ -1,0 +1,608 @@
+rule_files:
+- ../rules/ibmmq-recording.yml
+- ../rules/ibmmq-alerts.yml
+evaluation_interval: 30s
+tests:
+- name: two independent active placements
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 1
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 1
+- name: multiple QMs active on same node
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 1
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 1
+- name: complete outage with all observers
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 0
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 1
+- name: all federation sources lost retains roster
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 0+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 0+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 0+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 2
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 2
+- name: partial observation active exporter reachable
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 5
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 5
+- name: active exporter missing
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 3
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 1
+- name: multiple active observations
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="ibmmq",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_B"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 4
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_B"}'
+      value: 1
+- name: new and removed membership
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_C"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_C"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_C"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_C"}
+    values: 0+0x8
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_C"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_C"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_C"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_C"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_C"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_C"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_C"}
+    values: 0+0x8
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_C"}'
+      value: 1
+- name: failover retains identity and changes active placement
+  interval: 30s
+  input_series:
+  - series: mq_roster_valid{job="mq-roster"}
+    values: 1+0x8
+  - series: up{job="mq-roster"}
+    values: 1+0x8
+  - series: mq_expected_qmgr{job="mq-roster",cluster="site",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_expected_node{cluster="site",node="n1",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n1",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n1",job="node",qmgr="QM_A"}
+    values: 1 1 1 1 0 0 0 0 0
+  - series: up{cluster="site",node="n1",job="ibmmq",qmgr="QM_A"}
+    values: 1 1 1 1 stale _ _ _ _
+  - series: mq_expected_node{cluster="site",node="n2",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n2",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n2",job="node",qmgr="QM_A"}
+    values: 0 0 0 0 1 1 1 1 1
+  - series: mq_expected_node{cluster="site",node="n3",job="mq-roster"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="mq-federate"}
+    values: 1+0x8
+  - series: up{cluster="site",node="n3",job="node"}
+    values: 1+0x8
+  - series: mq_nativeha_collection_success{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 1+0x8
+  - series: mq_nativeha_last_collection_timestamp_seconds{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+30x8
+  - series: mq_nativeha_active{cluster="site",node="n3",job="node",qmgr="QM_A"}
+    values: 0+0x8
+  - series: up{cluster="site",node="n2",job="ibmmq",qmgr="QM_A"}
+    values: _ _ _ _ 1 1 1 1 1
+  promql_expr_test:
+  - expr: mq:qm_state
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_state",cluster="site",qmgr="QM_A"}'
+      value: 1
+  - expr: mq:qm_active
+    eval_time: 1m
+    exp_samples:
+    - labels: '{__name__="mq:qm_active",cluster="site",node="n1",qmgr="QM_A"}'
+      value: 1
+  - expr: mq:qm_active
+    eval_time: 4m
+    exp_samples:
+    - labels: '{__name__="mq:qm_active",cluster="site",node="n2",qmgr="QM_A"}'
+      value: 1

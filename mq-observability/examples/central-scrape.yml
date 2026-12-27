@@ -1,0 +1,29 @@
+# Merge with the existing CENTRAL (not local MQ node) Prometheus.
+# Replace sample names/ports with one reachable authenticated path per node.
+# For SSH local forwarding, the target endpoints must bind to central loopback.
+# If using HTTPS/mTLS proxies instead, set scheme and tls_config per job and
+# replace targets with approved DNS names; never disable TLS verification.
+scrape_configs:
+- job_name: mq-federate
+  honor_labels: true
+  honor_timestamps: true
+  metrics_path: /federate
+  scrape_interval: 30s
+  scrape_timeout: 20s
+  params:
+    'match[]':
+    - '{job="ibmmq"}'
+    - '{job="ibmmq-discovery"}'
+    - '{job="node"}'
+    - '{job="prometheus"}'
+  static_configs:
+  - targets: ["127.0.0.1:19091"]
+    labels: {cluster: example-mq, node: example-node1}
+  - targets: ["127.0.0.1:19092"]
+    labels: {cluster: example-mq, node: example-node2}
+  - targets: ["127.0.0.1:19093"]
+    labels: {cluster: example-mq, node: example-node3}
+- job_name: mq-roster
+  scrape_interval: 30s
+  static_configs:
+  - targets: ["127.0.0.1:19160"]

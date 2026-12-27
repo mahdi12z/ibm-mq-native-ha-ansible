@@ -1,0 +1,11 @@
+[Unit]
+Description=Optional MQ last PUT/GET metadata collection
+After=network.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mq-qstatus.env
+ExecStart=/usr/bin/python3 /usr/local/lib/ibmmq-observability/qstatus_textfile.py --discovery-port ${DISCOVERY_PORT} --mq-bin ${MQ_BIN} --mq-user ${MQ_USER} --timezone ${MQ_TIMEZONE} --output ${QSTATUS_OUTPUT}
+NoNewPrivileges=true
+PrivateTmp=true
+TimeoutStartSec=900
