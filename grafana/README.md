@@ -125,3 +125,13 @@ these dashboards, so changes in the UI are not persisted to Git.
 Dashboard rendering, JSON uniqueness and YAML parsing were checked
 locally. Live Ansible execution, Grafana rendering, package install,
 central datasource queries and authentication require lab acceptance.
+
+## Confirm the installation host
+
+Each installation run asks for the exact inventory alias of the single
+Grafana host. For the lab, add the existing NGINX host to the separate
+Grafana inventory using its existing SSH settings. Enter its alias at
+the prompt. A mismatch stops before changes. NGINX is not reconfigured.
+Check port availability and host capacity before installing alongside
+NGINX. For approved unattended runs pass `-e grafana_confirm_host=ALIAS`
+with the same alias as the inventory. Keep credentials in Vault.
