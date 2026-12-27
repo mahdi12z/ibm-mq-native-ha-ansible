@@ -92,7 +92,11 @@
       run_once: true
     - name: Validate dedicated identity state before mutation
       ansible.builtin.script:
-        cmd: "bin/add_qm_app_users.py {{ item.name }} {{ 'verify' if (app_prepared or item.name in (app_plan.config.reuse_existing_users | default([]))) else 'fresh' }}"
+        cmd: >-
+          bin/add_qm_app_users.py {{ item.name }}
+          {{ ('os-password' if app_phase == 'prepare' else 'password-active')
+             if app_plan.config.authentication | default('mtls') == 'os_password'
+             else ('verify' if (app_prepared or item.name in (app_plan.config.reuse_existing_users | default([]))) else 'fresh') }}
         executable: /usr/bin/python3
       loop: "{{ app_plan.config.clients }}"
       changed_when: false
@@ -141,7 +145,7 @@
           when: item.name not in (app_plan.config.reuse_existing_users | default([]))
         - name: Verify locked identity
           ansible.builtin.script:
-            cmd: "bin/add_qm_app_users.py {{ item.name }} verify"
+            cmd: "bin/add_qm_app_users.py {{ item.name }} {{ 'os-password' if app_plan.config.authentication | default('mtls') == 'os_password' else 'verify' }}"
             executable: /usr/bin/python3
           loop: "{{ app_plan.config.clients }}"
           changed_when: false
@@ -281,3 +285,4 @@
           ansible.builtin.assert:
             that: groups.mq_nodes | map('extract',hostvars,'app_final_roles') | unique | list | length == 1
           run_once: true
+

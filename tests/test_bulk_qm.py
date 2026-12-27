@@ -237,6 +237,35 @@ class BulkQM(unittest.TestCase):
         self.assertIn(('QM03','monitor'), calls)
         self.assertEqual(plan['steps'][1]['monitoring_config']['monitoring_ports'], {'QM01':9157,'QM02':9158})
 
+    def test_shared_identity_requires_explicit_password_mode(self):
+        app_path, _ = self.integrations_fixture()
+        app = json.loads(app_path.read_text())
+        self.config['integrations']['applications']['QM03'] = str(app_path)
+        with self.assertRaises(ValueError):
+            bulk_qm.build_plan(self.inv, self.site, self.config)
+        app['authentication'] = 'os_password'
+        app['reuse_existing_users'] = [u['name'] for u in app['clients']]
+        app_path.write_text(json.dumps(app))
+        plan = bulk_qm.build_plan(self.inv, self.site, self.config)
+        self.assertEqual(plan['steps'][0]['application_config']['authentication'], 'os_password')
+
+    def test_explicit_web_security_refresh_precedes_registration(self):
+        _, web_path = self.integrations_fixture()
+        web = json.loads(web_path.read_text())
+        web['authorize_security_refresh'] = True
+        web_path.write_text(json.dumps(web))
+        plan = bulk_qm.build_plan(self.inv, self.site, self.config)
+        bulk_qm.initialize(plan, self.inv)
+        calls = []
+        def remote(step, action, flags):
+            calls.append((step['request']['queue_manager']['name'], action))
+        with patch.object(bulk_qm, 'run_phase', side_effect=remote), \
+             patch.object(bulk_qm, 'signed_ready', return_value=True), \
+             patch.object(bulk_qm, 'application_signed_ready', return_value=True):
+            self.assertEqual(bulk_qm.advance(plan, [], validate_only=False), 0)
+        self.assertLess(calls.index(('QM02', 'web_secure')), calls.index(('QM02', 'web_apply')))
+        self.assertLess(calls.index(('QM02', 'web_apply')), calls.index(('QM02', 'web_verify')))
+
     def test_completed_integrations_reverify_monitor_and_web(self):
         self.integrations_fixture()
         plan = bulk_qm.build_plan(self.inv, self.site, self.config)
@@ -417,3 +446,4 @@ class BulkQM(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

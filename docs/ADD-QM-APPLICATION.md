@@ -110,3 +110,13 @@ approval. Sharing an identity increases the impact of credential compromise.
 Application certificates must still satisfy the approved client CA and CN
 policy. Retain client private keys at the client. Do not change an already
 frozen request or checkpoint to enable reuse.
+
+
+## Optional Linux OS password authentication
+
+The default workflow remains mTLS. For a new QM, an explicit
+`authentication: os_password` request can reuse approved existing restricted
+OS identities and require MQCSP passwords over TLS. See
+[OS application passwords](OS-APPLICATION-PASSWORDS.md) for prerequisites,
+limitations, Web mTLS separation and live acceptance. Frozen plans cannot be
+edited to change authentication mode.

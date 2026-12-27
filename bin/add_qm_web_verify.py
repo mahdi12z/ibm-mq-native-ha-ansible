@@ -328,12 +328,20 @@ def fresh_security(p, cfg, node, data_root):
     app_users=p["application_users"]
     require(isinstance(app_users,list) and app_users and len(set(app_users))==len(app_users),
             "Missing application identity contract")
-    app_maps=[r for r in records if r.get("CHLAUTH")==app_channel and r.get("TYPE")=="SSLPEERMAP"]
-    require(len(app_maps)==len(app_users),"Unexpected application TLS mappings")
+    auth=p.get("application_authentication","mtls")
+    require(auth in {"mtls","os_password"},"Unknown application authentication")
+    map_type="USERMAP" if auth=="os_password" else "SSLPEERMAP"
+    app_maps=[r for r in records if r.get("CHLAUTH")==app_channel and r.get("TYPE")==map_type]
+    require(len(app_maps)==len(app_users),"Unexpected application mappings")
     for user in app_users:
-        expected={"SSLPEER":"CN="+user,"SSLCERTI":p["application_issuer"],"USERSRC":"MAP","MCAUSER":user,"CHCKCLNT":"ASQMGR"}
+        expected={"USERSRC":"MAP","MCAUSER":user,
+                  "CHCKCLNT":"REQUIRED" if auth=="os_password" else "ASQMGR"}
+        if auth=="os_password":
+            expected["CLNTUSER"]=user
+        else:
+            expected.update(SSLPEER="CN="+user,SSLCERTI=p["application_issuer"])
         require(sum(all(r.get(k)==v for k,v in expected.items()) for r in app_maps)==1,
-                "Application TLS mapping differs")
+                "Application identity mapping differs")
     for r in records:
         require(r in app_maps or r.get("TYPE") in {"BLOCKUSER","BLOCKADDR"} or
                 (r.get("TYPE")=="ADDRESSMAP" and r.get("USERSRC")=="NOACCESS"),
@@ -497,3 +505,4 @@ if __name__ in {"__main__", "web_security_entry"}:
         # Only constant exception class leaves this process, no command args or vendor output.
         print("WEB_PREFLIGHT_STOP=" + STAGE)
         raise SystemExit(1)
+

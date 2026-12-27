@@ -100,3 +100,20 @@ Each QM and each node still requires its own distinct private key and leaf certi
 ## Worked lab procedure
 
 For the separate isolated-QM plus monitoring workflow, subsequent guarded Native HA failover and local metric checks, follow sections 13–14 of [RC7 lab installation](RC7-LAB-INSTALLATION-EN.md). This workflow leaves Web enrollment pending. Use the complete latest inventory for subsequent batches and preserve all previous state.
+
+
+## Optional Web security enrollment
+
+A new Web request may explicitly set `authorize_security_refresh: true`.
+When present in an approved bulk plan, the orchestrator runs the separate
+Web security enrollment before registration. The refresh can interrupt TLS
+connections for the selected QM. Schedule and authorize that impact. The
+default is false and existing plans are unchanged. Web mTLS remains separate
+from application OS-password authentication.
+
+The journal records `web_securing` and `web_secured`. An interruption during
+security enrollment can leave partial state. The existing security preflight
+may refuse a retry. Preserve the state and inspect the selected QM before
+any approved recovery. Do not force the journal or repeat a TLS refresh
+blindly. Late Web enrollment still requires a separately authorized secure
+phase before its apply phase.

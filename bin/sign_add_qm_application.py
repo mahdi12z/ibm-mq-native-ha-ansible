@@ -129,3 +129,4 @@ if __name__=='__main__':
     os.umask(0o077)
     try: main()
     except Exception as exc: raise SystemExit('STOP: '+str(exc))
+

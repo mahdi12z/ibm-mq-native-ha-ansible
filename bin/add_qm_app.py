@@ -49,7 +49,7 @@ def require_same_client_dns(base, app, web):
 def application_plan(base, config):
     keys = {"authorize_application","listener_name","channel_name","queues",
             "clients","server_ca_sha256","client_ca_sha256"}
-    require(keys <= set(config) <= keys | {"client_endpoints", "reuse_existing_users"}, "Invalid application config fields")
+    require(keys <= set(config) <= keys | {"client_endpoints", "reuse_existing_users", "authentication"}, "Invalid application config fields")
     require(type(config["authorize_application"]) is bool, "Explicit boolean approval required")
     require(object_name(config["listener_name"],48) and object_name(config["channel_name"],20),
             "Invalid listener or channel name")
@@ -80,6 +80,10 @@ def application_plan(base, config):
     require(isinstance(reuse, list) and all(isinstance(n, str) for n in reuse)
             and len(reuse) == len(set(reuse)) and set(reuse) <= users,
             "Reuse list must contain distinct approved application identities")
+    auth=config.get("authentication","mtls")
+    require(auth in ("mtls","os_password"),"Unsupported application authentication")
+    if auth=="os_password":
+        require(set(reuse)==users,"Password mode requires explicitly approved existing OS identities")
     for key in ("server_ca_sha256","client_ca_sha256"):
         require(isinstance(config[key],str) and re.fullmatch(r"[a-f0-9]{64}",config[key]),"Invalid CA pin")
     require(len({base["ca_sha256"],config["server_ca_sha256"],config["client_ca_sha256"]})==3,
@@ -140,7 +144,7 @@ def validate_signed(p):
         keys.add(spki(leaf))
         pins[node]={"site-ca":fingerprint(ca_server),"client-ca":fingerprint(ca_client),
                     "qm-application":fingerprint(leaf)}
-    for user in p["config"]["clients"]:
+    for user in (p["config"]["clients"] if p["config"].get("authentication","mtls")=="mtls" else []):
         name=user["name"]
         leaf=read(public_file(signed/("client-"+name+".crt")))
         check_leaf(leaf,ca_client,{"cn":name,"dns":[],"ips":[],"eku":["clientAuth"]},now)
@@ -197,3 +201,4 @@ if __name__=="__main__":
     os.umask(0o077)
     try: main()
     except Exception as exc: raise SystemExit("STOP: "+str(exc))
+
