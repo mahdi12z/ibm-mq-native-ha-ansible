@@ -106,4 +106,21 @@
           ansible.builtin.include_tasks: tasks/native-ha-health.yml
           vars:
             ha_health_retries: 90
+- name: Wait for stable monitor units before final acceptance
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require all local MQ monitor units stable after recovery
+      ansible.builtin.script:
+        cmd: >-
+          {{ (playbook_dir ~ '/wait-monitor-stable.py') | quote }}
+          --qms {{ mq_queue_managers | map(attribute='name') | list | to_json | quote }}
+          --timeout {{ native_monitor_stability_timeout | default(180) | int }}
+          --interval {{ native_monitor_stability_interval | default(3) | int }}
+          --samples {{ native_monitor_stability_samples | default(3) | int }}
+        executable: /usr/bin/python3
+      changed_when: false
+
 - import_playbook: ../native-verify.yml

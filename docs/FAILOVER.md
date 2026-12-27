@@ -50,3 +50,20 @@ IBM references for version 10:
 ## Native HA acceptance without Web enrollment
 
 `native-verify` checks the three MQ members, synchronized quorum, per-QM role cardinality and monitor units. `native-failover` uses it before and after the existing guarded outage. The selected QM alone is stopped. The full `verify` command still checks Web registration and NGINX. Run Web acceptance separately after onboarding. Native acceptance does not prove client traffic or Web availability.
+
+### Recovery stability gate
+
+After restoring the selected monitor and checking quorum, failover acceptance
+waits for all local monitor units to report active for consecutive samples on
+each node before final Native verification. Defaults are 180 seconds total,
+3 seconds between samples and 3 consecutive samples. Override with inventory
+variables `native_monitor_stability_timeout`, `native_monitor_stability_interval`
+and `native_monitor_stability_samples` when justified. A timeout fails acceptance
+and reports the last observed states. This gate never starts or stops services.
+Investigate sustained deactivation with systemctl status and journalctl on the
+affected node. The original outage and restoration checks remain in force.
+
+Lab evidence before this change showed a successful role move and subsequent
+3/3 health, but final verification caught a deactivating monitor. A later
+independent check passed. The new stability gate still requires live lab
+acceptance; it does not prove application continuity or central scraping.
