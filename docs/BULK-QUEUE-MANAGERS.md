@@ -90,3 +90,9 @@ There is no automatic rollback that deletes a QM, private key or messages. Stop 
 ## RC7 Web Console automation
 
 For each QM that must appear automatically in the IBM MQ Web Console, include its approved Web enrollment in the bulk manifest and run the existing Web apply stage after application/channel/OAM provisioning. The Web apply stage requires autodiscovery to be enabled and active on all three nodes; after fresh-state checks, all-node preflight and remote readback succeed, RC7 creates the per-node encrypted credential and reconciliation policy automatically. This removes ongoing manual Web registration after all prerequisites pass. New-QM bridge channel, remote CA trust and OAM provisioning are still a separate approved operation; existing bridge users are reused. QMs without completed Web enrollment remain pending and are not auto-registered. See [AUTO-DISCOVERY.md](AUTO-DISCOVERY.md).
+
+## Shared replication CA policy
+
+For an approved environment, multiple Queue Managers may use the same direct-root replication CA. Set `replication_ca_sha256` to the SHA-256 fingerprint of that approved CA certificate. Preserve the same pin for subsequent batches while that CA remains approved and valid. This setting does not configure the signer or issue certificates by itself.
+
+Each QM and each node still requires its own distinct private key and leaf certificate with the node's configured replication DNS SAN and the required EKUs. Keep the CA private key in the approved signing system, never in the batch manifest or target inventory. Verify the CA fingerprint independently before signing. Shared CA use broadens the impact of a CA compromise and expiry, so follow the site's trust policy and rotation process. Existing QMs and their certificates are not changed by planning a new batch.
