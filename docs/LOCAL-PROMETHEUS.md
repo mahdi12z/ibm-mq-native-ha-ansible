@@ -224,3 +224,85 @@ to the Prometheus QM list is needed.
 References: [Prometheus HTTP SD](https://prometheus.io/docs/prometheus/latest/http_sd/),
 [configuration](https://prometheus.io/docs/prometheus/2.45/configuration/configuration/),
 [Ubuntu Noble package](https://packages.ubuntu.com/noble/prometheus).
+
+## Lab acceptance record — Ubuntu 24.04 amd64
+
+The lab used IBM MQ 10.0.0.5 and Ubuntu Prometheus DEB
+`2.45.3+ds-2ubuntu0.3`. This is a historical tested version, not a
+required version for every site. Select an approved supported package
+from the site's signed repository. The controller used a private
+complete inventory for three MQ nodes and an approved offline bundle.
+The config directory was `/etc/ibm-mq/prometheus`, data directory
+`/var/lib/ibm-mq-prometheus`, retention 15d, and listener
+127.0.0.1:9090. Discovery was 9160 and Node Exporter 9100.
+
+- Initial validation rejected the former two-component default config
+  path before changes. The example and role defaults now use the
+  validated nested path.
+- Offline installation and readiness passed on all three nodes.
+  Reapplication changed only temporary package staging tasks, with
+  no config or service restart handler changes observed.
+- Three QMs were scraped successfully, including two Active on one
+  node. During the isolated TESTQM failover, the Active moved from
+  ibm022 to ibm1. The old target briefly reported down and disappeared
+  from the current query after refresh. The new target reported up=1.
+  The other two QMs remained up on ibm033. Native HA readback showed
+  3/3 synchronization after recovery.
+- This verifies observed scrape behavior, not zero scrape gaps,
+  application reconnect, alert delivery or 27+ QM capacity.
+
+### Site-specific configuration and repeat testing
+
+Use the current full inventory and monitoring configuration after each
+add-QM operation. Enroll each new QM via the monitoring workflow and
+allocate a unique exporter port. Discovery advertises eligible local
+Actives; the Prometheus config has no fixed QM list. New names alone
+do not provision exporters. Check all three local Prometheus APIs.
+A replica-only node legitimately has no ibmmq target.
+
+The following example uses private paths and reads the actual monitoring
+settings. Keep these files outside Git. Set NODE_TARGET to the verified
+local Node Exporter address before running.
+
+~~~bash
+read -r -p 'Current inventory directory: ' INV_CURRENT
+read -r -p 'Private monitoring YAML: ' MON_CFG
+read -r -p 'Private environment directory: ' ENV_DIR
+read -r -p 'Approved bundle directory: ' PROM_DEBS
+read -r -p 'Approved exact DEB version: ' PROM_VERSION
+read -r -p 'Local Node Exporter address: ' NODE_TARGET
+export INV_CURRENT MON_CFG ENV_DIR PROM_DEBS PROM_VERSION NODE_TARGET
+export PROM_CFG="$ENV_DIR/prometheus.yml"
+test -f "$INV_CURRENT/hosts.yml" && test -f "$MON_CFG" || exit 1
+python bin/check-prometheus-bundle.py "$PROM_DEBS" "$PROM_VERSION" || exit 1
+umask 077
+python - <<'PYCONFIG'
+import os
+from pathlib import Path
+import yaml
+e = os.environ
+m = yaml.safe_load(Path(e["MON_CFG"]).read_text())
+c = yaml.safe_load(Path("prometheus.example.yml").read_text())
+c.update(mq_prometheus_deb_dir=e["PROM_DEBS"],
+         mq_prometheus_package_version=e["PROM_VERSION"],
+         mq_prometheus_cluster=m["monitoring_cluster"],
+         mq_prometheus_discovery_port=m["monitoring_discovery_port"],
+         mq_prometheus_node_target=e["NODE_TARGET"])
+p = Path(e["PROM_CFG"])
+if p.exists():
+    raise SystemExit("STOP: review existing config before replacing")
+with p.open("x") as f:
+    yaml.safe_dump(c, f, sort_keys=False)
+p.chmod(0o600)
+PYCONFIG
+ansible-playbook -i "$INV_CURRENT/hosts.yml" prometheus.yml -e "@$PROM_CFG" --syntax-check
+~~~
+
+After reviewing inputs, run the deployment and verification in sections
+3 and 4. For a repeat deployment use the existing reviewed config.
+No internet is required on the MQ nodes. Provide Ansible controller
+Python dependencies, the approved MQ and monitoring artifacts, Ubuntu
+dependency bundles and private inventory through the approved offline
+transfer process. Never commit private keys, Vault passwords or site
+credentials. The Prometheus bundle does not replace the MQ exporter,
+discovery or Node Exporter installation bundles.
