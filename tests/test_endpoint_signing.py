@@ -45,6 +45,12 @@ class EndpointSigningTest(unittest.TestCase):
             signer.issue(self.csr("other.example"), self.ca, self.ca_key,
                 dict(cn="node.example", dns=["node.example"], ips=[], eku=["serverAuth"]))
 
+    def test_csr_validation_even_on_retry(self):
+        policy = dict(cn="node.example", dns=["node.example"], ips=[], eku=["serverAuth"])
+        signer.validate_csr(self.csr("node.example"), policy)
+        with self.assertRaises(ValueError):
+            signer.validate_csr(self.csr("other.example"), policy)
+
     def test_client(self):
         policy = dict(cn="bridge", dns=[], ips=[], eku=["clientAuth"])
         cert = signer.issue(self.csr("bridge"), self.ca, self.ca_key, policy)

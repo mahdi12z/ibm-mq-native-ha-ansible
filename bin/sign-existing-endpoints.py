@@ -39,6 +39,24 @@ def private_path(path, directory=False):
     return path
 
 
+def public_input(path):
+    path = Path(path)
+    require(path.is_absolute() and path.resolve() == path, "Unsafe public input path")
+    st = path.stat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o022,
+            "Unsafe public input permissions")
+    return path
+
+
+def validate_csr(csr, policy):
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, policy["cn"])])
+    require(csr.is_signature_valid and csr.subject == subject, "CSR identity mismatch")
+    pub = csr.public_key()
+    require(isinstance(pub, rsa.RSAPublicKey) and pub.key_size >= 3072,
+            "CSR requires RSA >=3072")
+    return subject
+
+
 def issue(csr, ca, key, policy):
     now = datetime.now(timezone.utc)
     check_ca(ca, now)
@@ -120,7 +138,7 @@ def main():
     jobs = []
     keys = {spki(ca)}
     # Do not reuse already issued replication or application endpoint keys.
-    prior = list((root / "signed").glob("*.crt"))
+    prior = [root / "signed" / (node + ".crt") for node in nodes]
     if role == "remote_admin":
         prior += list((root / "application/signed").glob("*.crt"))
     for path in prior:
@@ -137,10 +155,11 @@ def main():
             src = root / "web/csr" / (node + ".csr")
             dst = root / "web/bundle/issued" / (node + ".crt")
             policy = {"cn": identities[node], "dns": [], "ips": [], "eku": ["clientAuth"]}
-        raw = private_path(src).read_bytes()
+        raw = public_input(src).read_bytes()
         require(hashlib.sha256(raw).hexdigest() == approval["csr_sha256"][node],
                 "CSR approval mismatch")
         csr = x509.load_pem_x509_csr(raw)
+        validate_csr(csr, policy)
         require(spki(csr) not in keys, "Duplicate endpoint key")
         keys.add(spki(csr))
         private_path(dst.parent, True)
@@ -151,7 +170,7 @@ def main():
         if dst.exists() or dst.is_symlink():
             cert = read(private_path(dst))
             check_leaf(cert, ca, policy, datetime.now(timezone.utc))
-            require(spki(cert) == spki(csr), "Existing certificate differs")
+            require(cert.subject == csr.subject and spki(cert) == spki(csr), "Existing certificate differs")
         else:
             cert = issue(csr, ca, key, policy)
         issued.append((dst, cert.public_bytes(serialization.Encoding.PEM)))
