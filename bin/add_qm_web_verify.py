@@ -320,7 +320,59 @@ def authority_args(qm, user, typ, name):
     return args + (["-n", name] if name else [])
 
 
+def parse_tz_records(raw, profile, entity, entity_type):
+    """Accept only unambiguous exact OAM records; never adopt generic grants."""
+    if raw.strip() == "No matching authority records.":
+        return set()
+    blocks = [b for b in re.split(r"(?m)(?=^profile:)", raw.strip()) if b.strip()]
+    require(blocks and all(b.startswith("profile:") for b in blocks), "Unknown OAM dump")
+    rights = set()
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        require(len(lines) == 4, "Unexpected OAM record layout")
+        header = re.fullmatch(r"profile:\s*([^,]+),\s*type:\s*(\w+)", lines[0])
+        require(header and header.group(1).strip() == profile and header.group(2).lower() == "queue",
+                "Generic or unexpected OAM profile")
+        require(lines[1] == "entity: " + entity and lines[2] == "entity type: " + entity_type,
+                "Unexpected OAM entity")
+        match = re.fullmatch(r"authority:\s*([a-z ]+)", lines[3])
+        require(match is not None, "Unknown OAM authority record")
+        values = set(match.group(1).split())
+        require(values and "none" not in values, "Explicit deny or empty authority requires review")
+        rights.update(values)
+    return rights
+
+
+def tz_record_rights(active, args):
+    # The Console creates this queue temporarily. Query OAM records instead
+    # of requiring the object to exist. CRT belongs to the queue class.
+    entity_flag = "-g" if "-g" in args else "-p"
+    entity = args[args.index(entity_flag) + 1]
+    entity_type = "group" if entity_flag == "-g" else "principal"
+    result = set()
+    for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@CLASS"):
+        active()
+        command = [MQ / "dmpmqaut", "-m", args[args.index("-m")+1],
+                   "-t", "queue", "-n", profile, entity_flag, entity]
+        if profile != "@CLASS":
+            command.append("-x")
+        env = {k:v for k,v in os.environ.items()
+               if not k.startswith("MQ") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
+        env["LC_ALL"] = "C"
+        proc = subprocess.run([str(x) for x in command], capture_output=True,
+                              timeout=60, env=env)
+        require(proc.returncode == 0, "OAM dump failed")
+        output = (proc.stdout + proc.stderr).decode("utf-8").strip()
+        values = parse_tz_records(output, profile, entity, entity_type)
+        if profile == "@CLASS":
+            require(values <= {"crt"}, "Unexpected queue class authority")
+        result.update(values)
+    return result
+
+
 def read_authority(active, args):
+    if "-n" in args and args[args.index("-n")+1] == "SYSTEM.REST.REPLY.QUEUE.TZ":
+        return tz_record_rights(active, args)
     active()
     raw = run([MQ / "dspmqaut", *args]).decode()
     require("following authorizations" in raw.lower(), "Unknown OAM readback")
@@ -540,4 +592,5 @@ if __name__ in {"__main__", "web_security_entry", "existing_web_entry"}:
         # Only constant exception class leaves this process, no command args or vendor output.
         print("WEB_PREFLIGHT_STOP=" + STAGE)
         raise SystemExit(1)
+
 
