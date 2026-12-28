@@ -53,7 +53,7 @@ bash bin/existing-qm-web.sh apply "$INV" "$WEB_REQUEST" --ask-pass --ask-become-
 bash bin/existing-qm-web.sh verify "$INV" "$WEB_REQUEST" --ask-pass --ask-become-pass
 ```
 
-The registration-only path does not create a missing bridge or modify App. If the bridge is absent, stop and obtain a reviewed site-specific security implementation. Do not replace a shared CMS or change global authentication to force a pass.
+The registration-only path does not create a missing bridge or modify App. For a supported external password App with no Web bridge, follow [the constrained PKI bootstrap and monitoring workflow](EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). Do not replace a shared CMS or change global authentication to force a pass.
 
 ## Monitoring
 
@@ -85,6 +85,7 @@ Preserve journals and private state on failure. Registration rollback removes on
 
 Check DNS/SAN, certificate expiry and trust, installation paths, MQ version, socket ownership, quorum and disk capacity, OS identity/group collisions, TLS refresh impact, existing monitoring services, firewall and proxy rules. Keep all secrets outside Git and all inputs private.
 
-## External password-App Web security candidate
+## External password-App Web security
 
-See [constrained external Web enrollment](EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). This candidate requires pre-provisioned node-local JKS and isolated identities. It has not been live-qualified; review and test on a clone before production.
+See [constrained external Web enrollment](EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). The bootstrap creates node-local JKS using the existing CA. Isolated OS identities must already exist. Review compatibility and live-qualify before production.
+
