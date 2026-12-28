@@ -18,6 +18,18 @@ if "runtime" not in globals():
 
 MQ = None  # Set only from the validated inventory supplied by the playbook.
 STAGE = "input"
+SAFE_FAILURE = "validation"
+
+
+class VendorFailure(ValueError):
+    """Report only a numeric return code and recognized MQ message IDs."""
+    def __init__(self, returncode, output):
+        global SAFE_FAILURE
+        ids = sorted(set(re.findall(rb"\bAMQ[0-9]{4}[EWI]\b", output)))
+        codes = "_".join(x.decode("ascii").lower() for x in ids[:3])
+        rc = str(returncode) if 0 <= returncode <= 255 else "signal"
+        SAFE_FAILURE = "vendor_rc_" + rc + ("_" + codes if codes else "")
+        super().__init__("MQ command failed")
 
 
 def require(ok, msg):
@@ -31,7 +43,8 @@ def run(argv, data=None, extra_env=None, timeout=60):
     env.update({"LC_ALL": "C", **(extra_env or {})})
     result = subprocess.run([str(x) for x in argv], input=data, capture_output=True,
                             timeout=timeout, env=env)
-    require(result.returncode == 0, "Vendor command rejected: " + Path(argv[0]).name)
+    if result.returncode != 0:
+        raise VendorFailure(result.returncode, result.stdout + result.stderr)
     return result.stdout
 
 
@@ -650,6 +663,7 @@ if __name__ in {"__main__", "web_security_entry", "existing_web_entry"}:
     except Exception as exc:
         # Only constant exception class leaves this process, no command args or vendor output.
         print("WEB_PREFLIGHT_STOP=" + STAGE)
+        print("WEB_FAILURE=" + SAFE_FAILURE)
         raise SystemExit(1)
 
 
