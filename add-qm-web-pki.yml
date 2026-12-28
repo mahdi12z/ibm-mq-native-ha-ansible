@@ -219,6 +219,18 @@
       become_user: mqm
       changed_when: false
       no_log: true
+      register: jks_verification
+      failed_when: false
+      when: web_pki_phase in ['import', 'verify']
+    - name: Require JKS verification and report only the safe stage code
+      ansible.builtin.assert:
+        that:
+          - (jks_verification.rc | default(1) | int) == 0
+        fail_msg: >-
+          JKS verification failed. Diagnostic
+          {{ (jks_verification.stdout | default('') | regex_search('WEB_PREFLIGHT_STOP=jks(_[a-z]+)*'))
+             | default('stage unavailable', true) }}.
+          Preserve the existing state and investigate before retrying.
       when: web_pki_phase in ['import', 'verify']
     - name: Report only the staged outcome
       ansible.builtin.debug:
