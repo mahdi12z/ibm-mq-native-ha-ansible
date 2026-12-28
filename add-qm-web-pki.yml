@@ -209,7 +209,7 @@
     - name: Verify exact node-local JKS aliases, entry types, certificate pins and chain
       ansible.builtin.command:
         argv: >-
-          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
                '--plan', web_plan | to_json, '--node', inventory_hostname,
                '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
                '--mq-installation', mq_installation, '--jks-only'] }}
