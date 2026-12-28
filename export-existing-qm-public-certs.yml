@@ -1,0 +1,75 @@
+---
+# Extract only the public application-server certificate. Never export a key.
+- name: Collect approved public application certificates
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - export_qm is match('^[A-Z][A-Z0-9_]{0,47}$')
+          - export_qm in (mq_queue_managers | map(attribute='name') | list)
+          - export_dir is match('^/')
+    - name: Check private controller directory
+      ansible.builtin.stat:
+        path: "{{ export_dir }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: destination
+    - ansible.builtin.assert:
+        that:
+          - destination.stat.isdir | default(false)
+          - not (destination.stat.islnk | default(false))
+          - destination.stat.mode == '0700'
+    - name: Check destination does not exist
+      ansible.builtin.stat:
+        path: "{{ export_dir }}/{{ inventory_hostname }}.pem"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: existing
+    - ansible.builtin.assert:
+        that:
+          - not existing.stat.exists
+          - not (existing.stat.islnk | default(false))
+    - name: Extract public certificate in a temporary directory
+      become_user: mqm
+      block:
+        - ansible.builtin.tempfile:
+            state: directory
+            prefix: mq-public- 
+          register: temporary
+        - ansible.builtin.command:
+            argv:
+              - "{{ mq_install_path }}/bin/runmqakm"
+              - -cert
+              - -extract
+              - -db
+              - "{{ mq_data_root }}/qmgrs/{{ export_qm }}/ssl/application/keystore.kdb"
+              - -stashed
+              - -label
+              - qm-application
+              - -target
+              - "{{ temporary.path }}/public.pem"
+              - -format
+              - ascii
+          changed_when: false
+        - ansible.builtin.fetch:
+            src: "{{ temporary.path }}/public.pem"
+            dest: "{{ export_dir }}/{{ inventory_hostname }}.pem"
+            flat: true
+        - ansible.builtin.file:
+            path: "{{ export_dir }}/{{ inventory_hostname }}.pem"
+            mode: '0600'
+          delegate_to: localhost
+          become: false
+      always:
+        - ansible.builtin.file:
+            path: "{{ temporary.path }}"
+            state: absent
+          when: temporary.path is defined
