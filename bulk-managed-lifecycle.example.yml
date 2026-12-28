@@ -1,0 +1,13 @@
+# Copy outside Git; set mode 0600. Review the bulk plan before authorizing.
+authorize_tls_refresh: false
+authorize_federation_http: false
+ca_config: /private/site/existing-ca.yml
+vault: /private/site/mqweb.vault.yml
+days: 365
+work_dir: /private/site/lifecycle-work
+prometheus_config: /private/site/prometheus.yml
+roster_port: 9188
+web_channels:
+  EXAMPLE_QM: EXAMPLE.WEB.SVRCONN
+# For password-only Apps this map remains empty. For mTLS, map QM to approved CSR directory.
+client_csrs: {}
