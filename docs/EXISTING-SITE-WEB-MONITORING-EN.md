@@ -84,3 +84,7 @@ Preserve journals and private state on failure. Registration rollback removes on
 ## Risks
 
 Check DNS/SAN, certificate expiry and trust, installation paths, MQ version, socket ownership, quorum and disk capacity, OS identity/group collisions, TLS refresh impact, existing monitoring services, firewall and proxy rules. Keep all secrets outside Git and all inputs private.
+
+## External password-App Web security candidate
+
+See [constrained external Web enrollment](EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). This candidate requires pre-provisioned node-local JKS and isolated identities. It has not been live-qualified; review and test on a clone before production.
