@@ -355,29 +355,39 @@ def parse_tz_records(raw, profile, entity, entity_type):
 
 
 def tz_record_rights(active, args):
-    # The Console creates this queue temporarily. Query OAM records instead
-    # of requiring the object to exist. CRT belongs to the queue class.
-    entity_flag = "-g" if "-g" in args else "-p"
-    entity = args[args.index(entity_flag) + 1]
-    entity_type = "group" if entity_flag == "-g" else "principal"
+    # Linux group-based OAM may return no records for -p even when the
+    # primary group has rights. Check both the explicit group and any
+    # principal records. Refuse ambiguous multi-group identities.
+    import pwd
+    import grp
+    flag = "-g" if "-g" in args else "-p"
+    entity = args[args.index(flag) + 1]
+    queries = [(flag, entity, "group" if flag == "-g" else "principal")]
+    if flag == "-p":
+        user = pwd.getpwnam(entity)
+        primary = grp.getgrgid(user.pw_gid).gr_name
+        require(primary == entity and set(os.getgrouplist(entity, user.pw_gid)) == {user.pw_gid},
+                "Web identity must have its own sole primary group")
+        queries.insert(0, ("-g", primary, "group"))
     result = set()
-    for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@class"):
-        active()
-        command = [MQ / "dmpmqaut", "-m", args[args.index("-m")+1],
-                   "-t", "queue", "-n", profile, entity_flag, entity]
-        if profile != "@class":
-            command.append("-x")
-        env = {k:v for k,v in os.environ.items()
-               if not k.startswith("MQ") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
-        env["LC_ALL"] = "C"
-        proc = subprocess.run([str(x) for x in command], capture_output=True,
-                              timeout=60, env=env)
-        require(proc.returncode == 0, "OAM dump failed")
-        output = (proc.stdout + proc.stderr).decode("utf-8").strip()
-        values = parse_tz_records(output, profile, entity, entity_type)
-        if profile == "@class":
-            require(values <= {"crt"}, "Unexpected queue class authority")
-        result.update(values)
+    for query_flag, query_entity, kind in queries:
+        for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@class"):
+            active()
+            command = [MQ / "dmpmqaut", "-m", args[args.index("-m")+1],
+                       "-t", "queue", "-n", profile, query_flag, query_entity]
+            if profile != "@class":
+                command.append("-x")
+            env = {k:v for k,v in os.environ.items()
+                   if not k.startswith("MQ") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
+            env["LC_ALL"] = "C"
+            proc = subprocess.run([str(x) for x in command], capture_output=True,
+                                  timeout=60, env=env)
+            require(proc.returncode == 0, "OAM dump failed")
+            output = (proc.stdout + proc.stderr).decode("utf-8").strip()
+            values = parse_tz_records(output, profile, query_entity, kind)
+            if profile == "@class":
+                require(values <= {"crt"}, "Unexpected queue class authority")
+            result.update(values)
     return result
 
 
