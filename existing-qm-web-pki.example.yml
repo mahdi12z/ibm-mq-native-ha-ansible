@@ -1,0 +1,26 @@
+# Copy outside Git. Replace every placeholder using approved site values.
+# Set approvals to true only after reviewing the requested change.
+authorize_registration: false
+queue_manager: REPLACE_QM
+state_dir: /absolute/private/new-web-state
+ca_config: /absolute/private/existing-ca.yml
+schema: /absolute/private/installed-ccdt-schema.json
+web:
+  authorize_web: false
+  authorize_security_refresh: false
+  channel_name: REPLACE.WEB.SVRCONN
+  issuer_cn: REPLACE REMOTE ADMIN CA CN
+  remote_ca_sha256: REPLACE
+  server_ca_sha256: REPLACE
+  client_ca_sha256: REPLACE
+  # Populated by the bootstrap signer. Leave empty.
+  node_client_sha256: {}
+  node_server_sha256:
+    node1: REPLACE
+    node2: REPLACE
+    node3: REPLACE
+  client_endpoints:
+    node1: mq-node1.example.invalid
+    node2: mq-node2.example.invalid
+    node3: mq-node3.example.invalid
+  vault_file: /absolute/private/mqweb.vault.yml
