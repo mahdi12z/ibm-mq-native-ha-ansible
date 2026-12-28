@@ -41,7 +41,7 @@ if json.loads((stage/'plan.json').read_text()) != json.loads(Path(sys.argv[2]).r
     raise SystemExit('STOP: bootstrap input drift')
 PY
   .venv/bin/python bin/external-web-pki.py verify "${args[@]}"
-  bash bin/existing-qm-web-security.sh "$inv" "$stage/approved-web.yml" "$contract" "$@"
+  bash bin/existing-qm-web-security.sh "$inv" "$stage/approved-web.yml" "$contract" --verify-only "$@"
   bash bin/existing-qm-web.sh verify "$inv" "$stage/approved-web.yml" "$@"
   echo 'EXISTING WEB VERIFIED'
   exit 0
