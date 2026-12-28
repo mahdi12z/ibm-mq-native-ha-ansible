@@ -15,7 +15,7 @@ def attach_app_contract(plan, contract):
         raise ValueError('Invalid application contract')
     channel = contract['application_channel']
     users = contract['application_users']
-    if (contract['authentication'] != 'os_password' or
+    if (contract['authentication'] not in {'os_password', 'mtls'} or
         not isinstance(channel, str) or not re.fullmatch(r'[A-Z][A-Z0-9_.]{0,19}', channel) or
         channel == plan['config']['channel_name'] or
         not isinstance(users, list) or not users or len(set(users)) != len(users) or
@@ -25,7 +25,7 @@ def attach_app_contract(plan, contract):
     if set(users) & set(plan['remote_admin_identities'].values()):
         raise ValueError('Application and Web identities must be separate')
     return dict(plan, application_channel=channel, application_users=users,
-                application_authentication='os_password')
+                application_authentication=contract['authentication'])
 
 
 def main():
@@ -47,8 +47,7 @@ def main():
     plan = result['existing_web_plan']
     contract = yaml.safe_load(args.app_contract.read_text())
     plan = attach_app_contract(plan, contract)
-    # Password mapping does not use the client issuer, but the trust domains
-    # must still be distinct. The CA config was validated by prepare().
+    # The issuer is also required for mTLS application mapping verification.
     cfg = yaml.safe_load(Path(yaml.safe_load(args.request.read_text())['ca_config']).read_text())
     ca = read(Path(cfg['application_client']['certificate']))
     from cryptography.x509.oid import NameOID
