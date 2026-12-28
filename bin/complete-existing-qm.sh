@@ -14,6 +14,10 @@ if [[ ${1:-} != --authorize-pki || ${2:-} != --authorize-tls-refresh || ${3:-} !
   exit 2
 fi
 shift 3
+identity_flag=()
+if [[ ${1:-} == --authorize-identities ]]; then
+  identity_flag=(--authorize-identities); shift
+fi
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) exit 2;; esac; done
 cd "$ROOT"
 source bin/operation-lock.sh
@@ -50,7 +54,7 @@ PY
 .venv/bin/ansible-playbook -i "$inv/hosts.yml" monitoring.yml -e "@$mon" --syntax-check
 .venv/bin/ansible-playbook -i "$inv/hosts.yml" monitoring/verify.yml -e "@$mon" --syntax-check
 bash bin/bootstrap-existing-web.sh "$inv" "$draft" "$contract" "$days" \
-  --authorize-pki --authorize-tls-refresh "$@"
+  --authorize-pki --authorize-tls-refresh "${identity_flag[@]}" "$@"
 .venv/bin/ansible-playbook -i "$inv/hosts.yml" monitoring.yml -e "@$mon" "$@"
 .venv/bin/ansible-playbook -i "$inv/hosts.yml" monitoring/verify.yml -e "@$mon" "$@"
 echo 'WEB AND MONITORING CONFIGURATION VERIFIED. Browser, Grafana and failover acceptance remain separate.'
