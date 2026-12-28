@@ -32,8 +32,27 @@ class VendorFailure(ValueError):
         super().__init__("MQ command failed")
 
 
+# Fixed labels only. Never emit MQ output, arguments or credentials.
+VALIDATION_REASONS = {
+    "Unknown OAM readback": "oam_readback_format",
+    "OAM dump failed": "oam_dump_failed",
+    "Unknown OAM dump": "oam_dump_format",
+    "Unexpected OAM record layout": "oam_record_layout",
+    "Generic or unexpected OAM profile": "oam_profile_mismatch",
+    "Unexpected OAM entity": "oam_entity_mismatch",
+    "Unknown OAM authority record": "oam_rights_format",
+    "Explicit deny or empty authority requires review": "oam_explicit_deny",
+    "Unexpected queue class authority": "oam_class_rights",
+    "Unverified queue class create authority": "oam_class_unverified",
+    "Web identity must have its own sole primary group": "oam_group_identity",
+}
+
+
 def require(ok, msg):
+    global SAFE_FAILURE
     if not ok:
+        if msg in VALIDATION_REASONS:
+            SAFE_FAILURE = VALIDATION_REASONS[msg]
         raise ValueError(msg)
 
 
@@ -488,13 +507,16 @@ def fresh_security(p, cfg, node, data_root, resume=False):
     for user in cfg["bridge_users"].values():
         for typ,name,rights in grants():
             args = authority_args(qm,user,typ,name)
-            STAGE = "active_oam_" + typ + "_group_query"
+            detail = {"SYSTEM.REST.REPLY.QUEUE": "rest", "SYSTEM.ADMIN.COMMAND.QUEUE": "admin",
+                      "SYSTEM.REST.REPLY.QUEUE.TZ": "tz"}.get(name, "") if typ == "queue" else ""
+            stage_type = typ + ("_" + detail if detail else "")
+            STAGE = "active_oam_" + stage_type + "_group_query"
             group_rights = read_authority(active,args)
-            STAGE = "active_oam_" + typ + "_group_excess"
+            STAGE = "active_oam_" + stage_type + "_group_excess"
             require(group_rights <= rights, "Unexpected preexisting bridge group authority")
-            STAGE = "active_oam_" + typ + "_user_query"
+            STAGE = "active_oam_" + stage_type + "_user_query"
             user_rights = read_authority(active,["-p" if x=="-g" else x for x in args])
-            STAGE = "active_oam_" + typ + "_user_excess"
+            STAGE = "active_oam_" + stage_type + "_user_excess"
             require(user_rights <= rights, "Unexpected preexisting bridge user authority")
     return active,mqsc
 
