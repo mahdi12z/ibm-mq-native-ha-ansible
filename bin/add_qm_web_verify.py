@@ -383,9 +383,15 @@ def fresh_security(p, cfg, node, data_root):
     STAGE = "active_oam"
     for user in cfg["bridge_users"].values():
         for typ,name,rights in grants():
-            require(read_authority(active,authority_args(qm,user,typ,name)) <= rights
-                    and read_authority(active,["-p" if x=="-g" else x for x in authority_args(qm,user,typ,name)]) <= rights,
-                    "Unexpected preexisting bridge authority")
+            args = authority_args(qm,user,typ,name)
+            STAGE = "active_oam_" + typ + "_group_query"
+            group_rights = read_authority(active,args)
+            STAGE = "active_oam_" + typ + "_group_excess"
+            require(group_rights <= rights, "Unexpected preexisting bridge group authority")
+            STAGE = "active_oam_" + typ + "_user_query"
+            user_rights = read_authority(active,["-p" if x=="-g" else x for x in args])
+            STAGE = "active_oam_" + typ + "_user_excess"
+            require(user_rights <= rights, "Unexpected preexisting bridge user authority")
     return active,mqsc
 
 
