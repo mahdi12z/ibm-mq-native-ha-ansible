@@ -157,6 +157,32 @@ after App verification; this wrapper is not an automatic hook into every bulk
 creation. The legacy bulk-wide remote runner has its own independent CA
 isolation policy; do not use it to bypass shared existing-CA approval.
 
+## Multiple existing managed QMs (including across historical batches)
+
+After preparing/validating the application for each explicitly selected QM,
+copy existing-web-batch.example.yml to a private manifest. Set the original
+CA configuration and Vault once, enter an approved leaf lifetime, and give
+each selected QM its own original batch, approved application request, Web
+channel, and existing private work directory. Set both approval booleans to
+true only after review. The wrapper validates each historical plan against
+the current inventory, confirms the original CA contract and completed
+application artifacts for the complete selection before beginning remote
+work, then runs the same staged enrollment under one local cluster lock.
+Names and the number of selected QMs are not hardcoded. For future QMs,
+include the newly approved application-ready entries in a new selection; do
+not add old unselected QMs to the manifest just to re-run enrollment.
+
+~~~bash
+bash bin/enroll-existing-web-batch.sh "$INV_TEST" "$WEB_BATCH_MANIFEST" \
+  --ask-pass --ask-become-pass
+~~~
+
+On partial failure preserve each work directory and its checkpoints. The batch
+is intentionally sequential, not an atomic transaction across QMs; correct
+the failed step and use the same approved manifest. No application enrollment
+is performed implicitly by this batch. Use the registration-only rollback
+for the individual selected QM if required.
+
 ## Registration-only path for compatible preconfigured existing QMs
 
 Copy existing-qm-web.example.yml to a private request outside Git. Specify

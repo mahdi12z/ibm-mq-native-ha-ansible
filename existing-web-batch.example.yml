@@ -1,0 +1,11 @@
+authorize: false
+authorize_tls_refresh: false
+ca_config: /private/path/to/existing-ca-preflight.yml
+vault: /private/path/to/mqweb.vault.yml
+days: 365
+queue_managers:
+  EXAMPLE_QM:
+    batch: /private/path/to/original/batch/state
+    application: /private/path/to/approved/application.yml
+    work: /private/path/to/existing/private/work-directory
+    channel: EXAMPLE.WEB.SVRCONN
