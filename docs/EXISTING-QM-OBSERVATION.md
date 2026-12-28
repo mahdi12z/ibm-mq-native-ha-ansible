@@ -43,7 +43,7 @@ Only the QM name, remote definition name and mutual-TLS flag are returned.
 No stored passwords or raw MQSC output are emitted. Set
 `mq_audit_monitor_unit_template` to the site's unit name containing one
 `{qm}` placeholder. The project default is `ibm-mq-monitoring@{qm}.timer`.
-Set it to an empty string to skip systemd monitoring observations. Service
+The audit accepts instantiated `.timer` or `.service` units. Timer state reports scheduling, not exporter health. Set it to an empty string to skip systemd monitoring observations. Service
 status does not prove successful Prometheus scraping.
 
 ## Run
