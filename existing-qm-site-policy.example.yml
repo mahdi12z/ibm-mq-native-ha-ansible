@@ -1,0 +1,14 @@
+# Copy outside Git. Public certificates are collected by the export playbook.
+# This describes existing Application settings and desired Web channel names.
+queue_managers:
+  REPLACE_QM:
+    application:
+      authentication: os_password # or mtls for a compatible existing channel
+      channel: REPLACE.APP.SVRCONN
+      users: [replaceapp]
+    web_channel: REPLACE.WEB.SVRCONN
+    # Optional when mq_client_connection_host is set on each inventory host.
+    client_endpoints:
+      node1: node1.example.invalid
+      node2: node2.example.invalid
+      node3: node3.example.invalid
