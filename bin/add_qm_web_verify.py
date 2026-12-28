@@ -240,6 +240,8 @@ def check_local_role(qm, node, role, nodes):
 
 
 def active_context(p, cfg, node, data_root):
+    global STAGE
+    STAGE = "active_role"
     qm = p["base"]["qm"]["name"]
 
     def active():
@@ -254,14 +256,17 @@ def active_context(p, cfg, node, data_root):
                 "MQSC readback failed")
         return "\n".join(line for line in raw.splitlines() if not re.match(r"^\s*\d+\s*:", line))
 
+    STAGE = "active_qmgr"
     manager = fields(mqsc("DISPLAY QMGR CHLAUTH CONNAUTH SSLKEYR CERTLABL"))
     auth = manager.get("CONNAUTH", "")
     require(manager.get("CHLAUTH") == "ENABLED" and manager.get("CERTLABL") == "qm-application"
             and manager.get("SSLKEYR") == str(data_root / "qmgrs" / qm / "ssl" / "application" / "keystore")
             and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", auth), "Unexpected QM security settings")
+    STAGE = "active_authinfo"
     auth_info = fields(mqsc(f"DISPLAY AUTHINFO('{auth}') AUTHTYPE CHCKCLNT"))
     require(auth_info.get("AUTHTYPE") == "IDPWOS" and auth_info.get("CHCKCLNT") in {"OPTIONAL", "REQDADM"},
             "Existing CONNAUTH does not permit the approved nonprivileged certificate-only flow")
+    STAGE = "active_blockuser"
     block = [fields("CHLAUTH(" + item) for item in mqsc("DISPLAY CHLAUTH('*') ALL").split("CHLAUTH(")[1:]]
     require(any(r.get("CHLAUTH") == "*" and r.get("TYPE") == "BLOCKUSER"
                 and "*MQADMIN" in r.get("USERLIST", "").split(",") for r in block),
@@ -324,19 +329,23 @@ def read_authority(active, args):
 
 def fresh_security(p, cfg, node, data_root):
     """Only add a previously absent channel; reject preexisting rules or excess grants."""
+    global STAGE
     active, mqsc = active_context(p, cfg, node, data_root)
     qm, channel = p["base"]["qm"]["name"], cfg["channel_name"]
+    STAGE = "active_channels"
     channels = re.findall(r"CHANNEL\(([^)]*)\)", mqsc("DISPLAY CHANNEL(*) CHLTYPE"))
     require(channels and channel not in channels, "Web channel already exists; refuse implicit adoption")
     app_channel=p["application_channel"]
     require(re.fullmatch(r"[A-Z][A-Z0-9_.]{0,19}",app_channel) and app_channel!=channel
             and app_channel in channels and all(n.startswith("SYSTEM.") or n==app_channel for n in channels),
             "Unexpected existing non-system channel; do not extend shared trust")
+    STAGE = "active_chlauth"
     raw = mqsc("DISPLAY CHLAUTH(*) ALL")
     records = [fields("CHLAUTH(" + item) for item in raw.split("CHLAUTH(")[1:]]
     require(records and all(r.get("CHLAUTH") != channel for r in records), "Existing Web channel rule")
     # Adding a trust anchor affects the whole application CMS. Refuse any
     # alternate allow rules that could accept this CA outside the dedicated channel.
+    STAGE = "active_app_mapping"
     require(p["application_issuer"] != "CN="+cfg["issuer_cn"],"Remote CA issuer overlaps application issuer")
     app_users=p["application_users"]
     require(isinstance(app_users,list) and app_users and len(set(app_users))==len(app_users),
@@ -371,6 +380,7 @@ def fresh_security(p, cfg, node, data_root):
     require(all((r.get("TYPE")=="BLOCKUSER" and "*MQADMIN" in r.get("USERLIST","").split(",")) or r.get("TYPE")=="BLOCKADDR" or
                 (r.get("TYPE")=="ADDRESSMAP" and r.get("USERSRC")=="NOACCESS") for r in matching),
             "Conflicting inherited channel rule")
+    STAGE = "active_oam"
     for user in cfg["bridge_users"].values():
         for typ,name,rights in grants():
             require(read_authority(active,authority_args(qm,user,typ,name)) <= rights
@@ -495,6 +505,7 @@ def main(*, security_entry=False, existing_entry=False):
         check_local_role(qm,node,role,nodes)
         inspect_cms(app,cfg,node)
         if args.active:
+            STAGE = "active_security"
             fresh_security(p,cfg,node,data_root)
         if args.cms_enroll:
             check_local_role(qm,node,role,nodes)
