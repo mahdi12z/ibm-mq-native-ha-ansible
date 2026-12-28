@@ -122,3 +122,7 @@ See the [offline lifecycle runbook](docs/OPERATIONS-OFFLINE-LIFECYCLE.md) for ma
 ## Offline bundle downloader
 
 See [Offline bundle download](docs/OFFLINE-BUNDLE-DOWNLOAD.md).
+
+## External password-App Web security candidate
+
+See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). This candidate requires pre-provisioned node-local JKS and isolated identities. It has not been live-qualified; review and test on a clone before production.
