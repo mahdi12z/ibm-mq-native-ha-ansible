@@ -111,7 +111,7 @@
       ansible.builtin.command:
         argv: >-
           {{ ['/usr/bin/python3','-c','import sys; exec(compile(sys.argv.pop(1), "existing-web", "exec"), {"__name__":"existing_web_entry"})',
-              (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+              (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
               '--plan', web_plan | to_json, '--node', inventory_hostname, '--mq-bin', mq_install_path + '/bin',
               '--mq-data-root', mq_data_root, '--mq-installation', mq_installation] + (['--active'] if inventory_hostname == active_node else []) }}
         expand_argument_vars: false
