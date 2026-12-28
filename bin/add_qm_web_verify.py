@@ -683,13 +683,14 @@ def main(*, security_entry=False, existing_entry=False):
     print("WEB PREFLIGHT VERIFIED; authenticated Console connection still requires UI acceptance")
 
 
-if __name__ in {"__main__", "web_security_entry", "existing_web_entry"}:
+if __name__ in {"__main__", "web_security_entry", "existing_web_entry", "external_security_entry"}:
     try:
-        main(security_entry=__name__ == "web_security_entry", existing_entry=__name__ == "existing_web_entry")
+        main(security_entry=__name__ in {"web_security_entry", "external_security_entry"}, existing_entry=__name__ in {"existing_web_entry", "external_security_entry"})
     except Exception as exc:
         # Only constant exception class leaves this process, no command args or vendor output.
         print("WEB_PREFLIGHT_STOP=" + STAGE)
         print("WEB_FAILURE=" + SAFE_FAILURE)
         raise SystemExit(1)
+
 
 
