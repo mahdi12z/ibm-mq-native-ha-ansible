@@ -89,3 +89,7 @@ Check DNS/SAN, certificate expiry and trust, installation paths, MQ version, soc
 
 See [constrained external Web enrollment](EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). The bootstrap creates node-local JKS using the existing CA. Isolated OS identities must already exist. Review compatibility and live-qualify before production.
 
+
+## Site-driven existing QM workflow
+
+Use [Existing QM Web and Monitoring Runbook](EXISTING-QM-WEB-MONITORING-RUNBOOK.md) for the complete site-driven procedure. It preserves supported password or mTLS Application configurations. The workflow requires an existing compatible CMS, CA and healthy Native HA; review the runbook before changes.
