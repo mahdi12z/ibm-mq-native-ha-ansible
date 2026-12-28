@@ -255,3 +255,25 @@ IBM reference:
 ### Password-mode Web preflight recovery
 
 The remote runner must only check application client leaves for mTLS applications. OS-password applications have no such leaf. A preflight ValueError on the older runner can occur after application verification and before remote PKI preparation. Preserve the original work directory and checkpoints. Inspect the per-QM web runner and security journals before retrying. If security-started exists without security-complete, stop for manual recovery; never replay a TLS refresh. Use the same approved application revision, CA configuration, work directory and certificate lifetime. Browser authentication and failover acceptance remain separate.
+
+### Read-only security preflight
+
+Before authorizing TLS refresh, run the following against the original
+immutable per-QM inventory, add request and signed Web configuration.
+
+~~~bash
+bash bin/add-qm-web.sh preflight "$ORIGINAL" "$ADD" "$FINAL" \
+  --ask-pass --ask-become-pass
+~~~
+
+The wrapper validates the existing controller-side plan and may create
+identical plan artifacts locally. On MQ nodes it checks roles, JKS, CMS,
+MQ security and OAM, then ends the play before CMS enrollment, MQ changes,
+TLS refresh or Web registration. It requires the same original Vault.
+A failure reports a fixed stage code without credentials. Do not infer
+successful Web connectivity from this check.
+
+An interrupted security-started journal remains blocking for the managed
+enrollment wrapper. Preserve it. Review the failed task and confirm whether
+any writes occurred before approving a targeted recovery. Do not repeatedly
+remove or archive the journal.
