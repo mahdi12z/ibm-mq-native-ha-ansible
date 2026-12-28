@@ -330,3 +330,11 @@ and Grafana data. Active movement, reconnection and repeated apply require
 separate acceptance evidence. Any planned failover or TLS refresh needs an
 approved maintenance window. Preserve checkpoints on failure. Registration
 rollback does not undo security provisioning.
+
+## Automatic integration for new managed bulk QMs
+
+For an explicitly approved new batch using the original CA, the
+[managed bulk lifecycle](BULK-MANAGED-LIFECYCLE.md) wraps creation, App,
+monitoring roster/federation and Web enrollment in one repeatable command.
+The existing registration-only and managed-existing procedures remain
+available for QMs already created.
