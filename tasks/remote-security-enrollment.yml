@@ -7,7 +7,8 @@
            '--plan', web_plan | to_json, '--node', inventory_hostname,
            '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
            '--mq-installation', mq_installation, '--security-preflight']
-         + (['--active'] if inventory_hostname == web_active_node else []) }}
+         + (['--active'] if inventory_hostname == web_active_node else [])
+         + (['--resume-security'] if web_security_resume | default(false) | bool else []) }}
     expand_argument_vars: false
     stdin: "{{ remote_jks_password }}"
     stdin_add_newline: false
@@ -56,7 +57,8 @@
       {{ ['/usr/bin/python3', '-c', 'import sys; exec(compile(sys.argv.pop(1), "web-security", "exec"), {"__name__": "web_security_entry"})', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
            '--plan', web_plan | to_json, '--node', inventory_hostname,
            '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
-           '--mq-installation', mq_installation, '--authorize-active', '--active'] }}
+           '--mq-installation', mq_installation, '--authorize-active', '--active']
+         + (['--resume-security'] if web_security_resume | default(false) | bool else []) }}
     expand_argument_vars: false
     stdin: "{{ remote_jks_password }}"
     stdin_add_newline: false
