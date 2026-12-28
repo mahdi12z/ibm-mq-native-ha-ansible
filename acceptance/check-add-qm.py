@@ -14,6 +14,11 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+def canonical_root(value):
+    return (isinstance(value, str) and re.fullmatch(r"/[A-Za-z0-9_./+~-]+", value) is not None
+            and all(part not in ("", ".", "..") for part in value.split("/")[1:]))
+
+
 def fields(line):
     pairs = FIELD.findall(line)
     result = dict(pairs)
@@ -55,7 +60,10 @@ def run(argv):
 
 def check(plan, local, mq_path, data_root, absent=None, qm_only=False, allow_listener=False,
           require_complete_registry=False):
-    require(mq_path == "/opt/mqm" and data_root == "/var/mqm", "Unsupported vendor layout")
+    require(canonical_root(mq_path) and canonical_root(data_root), "Unsafe inventory MQ path")
+    install, data = Path(mq_path), Path(data_root)
+    require(install != data and install not in data.parents and data not in install.parents,
+            "Overlapping MQ roots")
     require(len(plan["nodes"]) == 3 and all(NAME.fullmatch(n) for n in plan["nodes"]),
             "Invalid inventory node set")
     require(local in plan["nodes"], "Unknown local node")
@@ -125,7 +133,7 @@ def registry_for(names, command):
 def check_inventory(names, nodes, local, mq_path, outage_qm=None, absent=None):
     """Read every local QM, allowing only one explicitly stopped instance."""
     inventory_scope(names, nodes, local, outage_qm, absent)
-    require(mq_path == "/opt/mqm", "Unsupported vendor layout")
+    require(canonical_root(mq_path), "Unsafe inventory MQ install path")
     require(local in nodes, "Missing local inventory node")
     base = ["runuser", "-u", "mqm", "--", mq_path+"/bin/dspmq"]
     registry = registry_for(names, base)
