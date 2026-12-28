@@ -300,3 +300,33 @@ window. A successful resume writes the completion marker locally. It does not
 register the remote Web definition. Resume the managed wrapper with the same
 work directory after reviewing the result; it skips the completed refresh.
 Validate authenticated Web access, App connectivity and failover separately.
+
+## Operational acceptance and offline handoff
+
+The selected QM is supplied through the private request or original batch
+manifest. Never substitute a lab QM name in scripts or copy a previous QM's
+state. Review inventory membership, listener uniqueness and existing policy
+before each enrollment. The Web enrollment wrapper requires an application-ready
+managed QM and explicit approval for the TLS refresh. Existing password and
+mTLS application policies are preserved by the registration-only workflow.
+
+For subsequent QMs, repeat the managed enrollment with a separate private work
+directory and the current inventory. Bulk creation does not automatically
+invoke Web enrollment. Monitoring discovery and Web registration are separate
+operations. Check the roster and Prometheus targets after inventory promotion,
+and regenerate federation configuration when its inventory changes. Verify
+Grafana dashboards against the federated metrics. Use the monitoring and
+Grafana runbooks linked from the consolidated installation guide.
+
+Keep approved packages, Python wheels, MQ media, schemas, Vaults and CA material
+available locally. The deployed workflow does not download dependencies. Never
+commit private inventories, credentials, keys or generated private state.
+
+Record evidence separately for each selected QM. A successful remote
+registration and a visible Running row establish console visibility at the
+time of observation. Open the QM and inspect queues with the intended role,
+verify application authentication and negative tests, and confirm Prometheus
+and Grafana data. Active movement, reconnection and repeated apply require
+separate acceptance evidence. Any planned failover or TLS refresh needs an
+approved maintenance window. Preserve checkpoints on failure. Registration
+rollback does not undo security provisioning.
