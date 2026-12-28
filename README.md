@@ -125,4 +125,5 @@ See [Offline bundle download](docs/OFFLINE-BUNDLE-DOWNLOAD.md).
 
 ## External password-App Web security candidate
 
-See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). This candidate requires pre-provisioned node-local JKS and isolated identities. It has not been live-qualified; review and test on a clone before production.
+See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). The constrained bootstrap creates node-local JKS from the existing CA and enrolls Web while preserving password App. Isolated Web OS identities must already exist. The combined workflow also applies MQ monitoring. Live qualification remains required.
+
