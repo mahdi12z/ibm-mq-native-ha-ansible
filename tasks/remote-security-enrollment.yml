@@ -65,6 +65,20 @@
     stdin_add_newline: false
   become_user: mqm
   no_log: true
+  register: web_active_enrollment
+  failed_when: false
+  when: inventory_hostname == web_active_node
+
+- name: Require Active enrollment success without exposing credentials
+  ansible.builtin.assert:
+    that:
+      - (web_active_enrollment.rc | default(-1) | int) == 0
+      - "'WEB SECURITY ENROLLED' in (web_active_enrollment.stdout | default(''))"
+    fail_msg: >-
+      Active security enrollment failed.
+      {{ (web_active_enrollment.stdout | default('') | regex_search('(?m)^WEB_PREFLIGHT_STOP=[a-z_]+$'))
+         | default('stage unavailable', true) }}.
+      Preserve the security journal; inspect partial changes before retry.
   when: inventory_hostname == web_active_node
 
 - name: Recheck all instances and require the role map to remain unchanged
