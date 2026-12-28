@@ -329,15 +329,26 @@ def parse_tz_records(raw, profile, entity, entity_type):
     rights = set()
     for block in blocks:
         lines = [line.strip() for line in block.splitlines() if line.strip()]
-        require(len(lines) == 4, "Unexpected OAM record layout")
+        # IBM emits either "profile: X, type: queue" or a separate
+        # "object type: queue" line, followed by the entity type.
         header = re.fullmatch(r"profile:\s*([^,]+),\s*type:\s*(\w+)", lines[0])
-        require(header and header.group(1).strip() == profile and header.group(2).lower() == "queue",
+        if header:
+            found_profile, found_type = header.groups()
+            tail = lines[1:]
+        else:
+            require(len(lines) == 5 and lines[0].startswith("profile:")
+                    and lines[1].startswith("object type:"), "Unexpected OAM record layout")
+            found_profile = lines[0].split(":", 1)[1].strip()
+            found_type = lines[1].split(":", 1)[1].strip()
+            tail = lines[2:]
+        require(found_profile.strip() == profile and found_type.lower() == "queue",
                 "Generic or unexpected OAM profile")
-        require(lines[1] == "entity: " + entity and lines[2] == "entity type: " + entity_type,
+        require(len(tail) == 3 and re.fullmatch(r"entity:\s*" + re.escape(entity), tail[0])
+                and re.fullmatch(r"(?:entity type|type):\s*" + entity_type, tail[1]),
                 "Unexpected OAM entity")
-        match = re.fullmatch(r"authority:\s*([a-z ]+)", lines[3])
+        match = re.fullmatch(r"authority:\s*([a-z, ]+)", tail[2])
         require(match is not None, "Unknown OAM authority record")
-        values = set(match.group(1).split())
+        values = set(match.group(1).replace(",", " ").split())
         require(values and "none" not in values, "Explicit deny or empty authority requires review")
         rights.update(values)
     return rights
