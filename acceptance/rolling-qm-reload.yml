@@ -1,0 +1,63 @@
+---
+- name: Reload one selected Native HA QM through sequential instance restarts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    ha_qms: "{{ hostvars[groups.mq_nodes[0]].mq_queue_managers | map(attribute='name') | list }}"
+  tasks:
+    - name: Require explicit scope and maintenance approval
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - groups.mq_nodes | length == 3
+          - rolling_approved | default(false) | bool
+          - rolling_qm is match('^[A-Z][A-Z0-9_]{0,47}$')
+          - rolling_qm in early_adopt_qms
+          - rolling_qm not in early_adopt_protected_qms
+          - rolling_qm in ha_qms
+          - hostvars[item].mq_queue_managers | map(attribute='name') | list | sort == ha_qms | sort
+      loop: "{{ groups.mq_nodes }}"
+    - name: Confirm isolated maintenance and independent recovery access
+      ansible.builtin.pause:
+        prompt: "Restart instances of {{ rolling_qm }}, one at a time. Confirm maintenance window, no concurrent changes and recovery access. Type RELOAD"
+      register: consent
+    - ansible.builtin.assert:
+        that: consent.user_input | trim == 'RELOAD'
+    - name: Read full healthy role matrix
+      ansible.builtin.include_tasks: tasks/native-ha-health.yml
+    - name: Check canonical file on every node before restarting
+      ansible.builtin.script:
+        cmd: >-
+          {{ (playbook_dir ~ '/../bin/early_adopt.py') | quote }}
+          --qm {{ rolling_qm | quote }}
+          --root {{ hostvars[item].mq_data_root | quote }}
+          --bin {{ (hostvars[item].mq_install_path ~ '/bin') | quote }}
+          --installation {{ hostvars[item].mq_installation | quote }}
+          --state {{ early_adopt_state_dir | quote }}
+          --change-id {{ early_adopt_change_id | quote }}
+          --node {{ item | quote }} --mode verify
+        executable: /usr/bin/python3
+      delegate_to: "{{ item }}"
+      connection: "{{ hostvars[item].ansible_connection | default('ssh') }}"
+      become: true
+      changed_when: false
+      loop: "{{ groups.mq_nodes }}"
+    - name: Pin initial roles and order replicas before active
+      ansible.builtin.set_fact:
+        initial_roles: "{{ ha_agreement.roles }}"
+        reload_order: >-
+          {{ (ha_agreement.roles[rolling_qm] | dict2items | selectattr('value','equalto','Replica') | map(attribute='key') | sort | list)
+             + (ha_agreement.roles[rolling_qm] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | list) }}
+    - name: Require exactly three members
+      ansible.builtin.assert:
+        that: reload_order | unique | length == 3
+    - name: Restart each instance and recover full quorum before continuing
+      ansible.builtin.include_tasks: tasks/rolling-qm-step.yml
+      loop: "{{ reload_order }}"
+      loop_control:
+        loop_var: rolling_node
+    - name: Report file reload sequence completed
+      ansible.builtin.debug:
+        msg: "All instances of {{ rolling_qm }} restarted and full health verified. Client authentication still requires acceptance testing."
