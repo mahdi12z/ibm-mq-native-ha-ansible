@@ -53,3 +53,7 @@ Helper downloads only, removes copied IBM DEBs from the OS bundle, creates SHA25
 ## Target-aware resolution (RC3)
 
 Fetch each approved target's /var/lib/dpkg/status using Ansible fetch before building its bundle. Resolve on Ubuntu 24.04 amd64 with the approved Noble indices, even if the physical download machine is 22.04 (use a Noble VM/container). Pass `--status-file /absolute/path/to/status` after the destination and before the selected IBM package paths. Build per-target bundles, merge DEBs by filename only when identical, regenerate SHA256SUMS and test on exact target images. The target uses a private, digest-verified file-only APT index, installs missing roots instead of forcing all archives, rejects removal/downgrade, and never enables a network repository. The approved IBM media is installed using that same dependency resolver. Source manifests are not a validation gate; media and DEB checksums remain required.
+
+## Offline bundle downloader
+
+See [Offline bundle download](OFFLINE-BUNDLE-DOWNLOAD.md).
