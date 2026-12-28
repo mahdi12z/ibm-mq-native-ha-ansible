@@ -48,9 +48,18 @@ class TzAuthorityTests(unittest.TestCase):
         self.assertEqual(rights, {"inq", "dlt", "crt"})
 
     def test_generic_and_deny_rejected(self):
-        for profile, rights in (("SYSTEM.**", "put"), (TZ, "none")):
+        for profile, rights in (("SYSTEM.**", "put"), (TZ, "none put"), (TZ, "")):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
                 parse_tz_records(record(profile, "bridge", "group", rights), TZ, "bridge", "group")
+
+    def test_none_is_empty_only_for_exact_record(self):
+        self.assertEqual(parse_tz_records(record("@class", "bridge", "group", "none"),
+                                         "@class", "bridge", "group"), set())
+        self.assertEqual(parse_tz_records(record(TZ, "bridge", "group", "none"),
+                                         TZ, "bridge", "group"), set())
+        with self.assertRaises(ValueError):
+            parse_tz_records(record("SYSTEM.**", "bridge", "group", "none"),
+                             TZ, "bridge", "group")
 
     def test_class_create_is_included(self):
         outputs = [record(TZ, "bridge", "group", "inq dlt"),
