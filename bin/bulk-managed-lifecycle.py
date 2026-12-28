@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Complete a new managed bulk batch through Web enrollment and observability."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -119,8 +120,8 @@ def execute(inventory, manifest, policy, flags):
          '--output', str(roster), '--preserve-unchanged'])
     run([str(Path(sys.executable).with_name('ansible-playbook')), '-i', str(current/'hosts.yml'),
          'federation/observability.yml', '-e', '@'+cfg['prometheus_config'],
-         '-e', 'mq_roster_json='+str(roster), '-e', 'mq_roster_port='+str(cfg['roster_port']),
-         '-e', 'mq_federation_http_approved=true', *flags])
+         '-e', json.dumps({'mq_roster_json': str(roster), 'mq_roster_port': cfg['roster_port'],
+                           'mq_federation_http_approved': True}), *flags])
     run(['bash', str(ROOT/'bin/enroll-existing-web-batch.sh'), str(current), str(web), *flags])
     print('LIFECYCLE REGISTERED: review final inventory, browser/App and failover acceptance separately')
 
