@@ -100,3 +100,10 @@ For existing Native HA queue managers, see the
 It preserves the existing application authentication method, reuses approved
 trust roots, and registers the selected compatible QM on all three mqweb
 nodes. External nonconforming security configurations require reviewed adoption.
+
+## New managed bulk lifecycle (opt-in)
+
+See [Managed bulk lifecycle with existing CA](docs/BULK-MANAGED-LIFECYCLE.md)
+for a single controller command integrating approved new QM creation, App,
+monitoring, roster/federation and Web enrollment. Live browser and failover
+acceptance remain separate.
