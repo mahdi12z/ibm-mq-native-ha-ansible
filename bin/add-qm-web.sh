@@ -17,10 +17,12 @@ shift 4
 case "$mode" in plan|preflight|secure|apply|verify) ;; *) exit 2;; esac
 flags=()
 refresh=false
+resume=false
 for flag in "$@"; do
     case "$flag" in
       --ask-pass|--ask-become-pass) flags+=("$flag");;
       --authorize-tls-refresh) refresh=true;;
+      --resume-security) resume=true;;
       *) exit 2;;
     esac
 done
@@ -29,6 +31,7 @@ if [[ "$mode" == secure ]]; then
 else
     [[ "$refresh" == false ]] || exit 2
 fi
+if [[ "$resume" == true && "$mode" != secure ]]; then exit 2; fi
 cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
 unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
@@ -45,4 +48,4 @@ if [[ "$mode" == preflight ]]; then
 fi
 extra=$("$PYTHON" bin/add_qm_web.py "$plan_mode" "$inv" "$req" "$web")
 if [[ "$mode" == plan ]]; then printf '%s\n' "$extra"; exit 0; fi
-"$ANSIBLE_PLAYBOOK" --forks 5 -i "$inv/hosts.yml" add-qm-web.yml -e "$extra" --ask-vault-pass -e "{\"web_security_refresh_authorized\":$refresh,\"web_security_preflight_only\":$preflight_only}" "${flags[@]}"
+"$ANSIBLE_PLAYBOOK" --forks 5 -i "$inv/hosts.yml" add-qm-web.yml -e "$extra" --ask-vault-pass -e "{\"web_security_refresh_authorized\":$refresh,\"web_security_preflight_only\":$preflight_only,\"web_security_resume\":$resume}" "${flags[@]}"
