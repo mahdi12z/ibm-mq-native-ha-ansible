@@ -134,3 +134,7 @@ cannot be silently converted to password mode.
 IBM reference
 - https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=reference-set-chlauth-create-modify-channel-authentication-record
 - https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=records-interaction-chlauth-connauth
+
+### Password-mode signing interruption
+
+If signing stopped with `NoneType` after preparation, preserve the per-QM state and revision. The corrected signer validates the pinned public client CA without requiring a client private key or client CSR in OS-password mode. Server CSRs are still signed with the existing server CA. Pull the fix and run the signer regression tests before retrying the same approved runner with the same revision, paths and validity. Check the preparation checkpoint and current HA health first. Preparation may have created local keys and CSRs on the nodes. Activation and client acceptance remain separate milestones. Do not delete checkpoints or change existing mTLS applications to recover.
