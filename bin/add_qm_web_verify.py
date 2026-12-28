@@ -487,6 +487,7 @@ def fresh_security(p, cfg, node, data_root, resume=False):
 
 
 def enroll_active(p, cfg, node, data_root, resume=False):
+    global STAGE
     active,mqsc = fresh_security(p,cfg,node,data_root,resume=resume)
     qm,channel = p["base"]["qm"]["name"],cfg["channel_name"]
     # Deny and exact issuer mappings BEFORE creating the channel; no REPLACE used.
@@ -495,9 +496,11 @@ def enroll_active(p, cfg, node, data_root, resume=False):
         for user in sorted(cfg["bridge_users"].values()):
             mqsc(f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={user}') "
                  f"SSLCERTI('CN={cfg['issuer_cn']}') USERSRC(MAP) MCAUSER('{user}') CHCKCLNT(ASQMGR) ACTION(ADD)")
+    STAGE = "enroll_chlauth_verify"
     verify_chlauth(mqsc(f"DISPLAY CHLAUTH('{channel}') ALL"),cfg)
     for user in sorted(cfg["bridge_users"].values()):
         for typ,name,rights in grants():
+            STAGE = "enroll_oam_read_" + typ
             args=authority_args(qm,user,typ,name)
             missing=rights-read_authority(active,args)
             if missing:
@@ -505,17 +508,23 @@ def enroll_active(p, cfg, node, data_root, resume=False):
                 if typ == "queue" and "crt" in missing:
                     active()
                     class_args = authority_args(qm, user, "queue", "@class")
+                    STAGE = "enroll_oam_class_write"
                     run([MQ/"setmqaut", *class_args, "+crt"])
                     missing = missing - {"crt"}
                 if missing:
                     active()
+                    STAGE = "enroll_oam_write_" + typ
                     run([MQ/"setmqaut",*args,*("+"+right for right in sorted(missing))])
+            STAGE = "enroll_oam_verify_" + typ
             require(read_authority(active,args)==rights and
                     read_authority(active,["-p" if x=="-g" else x for x in args])==rights,"OAM readback differs")
+    STAGE = "enroll_channel_define"
     mqsc(f"DEFINE CHANNEL('{channel}') CHLTYPE(SVRCONN) TRPTYPE(TCP) "
          "SSLCIPH('ANY_TLS12') SSLCAUTH(REQUIRED) MCAUSER('nobody')")
+    STAGE = "enroll_verify_before_refresh"
     verify_active(p,cfg,node,data_root)
     # May disconnect TLS clients of this QM; explicit operator authorization required.
+    STAGE = "enroll_tls_refresh"
     mqsc("REFRESH SECURITY TYPE(SSL)")
     verify_active(p,cfg,node,data_root)
 
