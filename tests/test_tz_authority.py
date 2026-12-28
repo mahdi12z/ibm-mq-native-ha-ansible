@@ -37,9 +37,10 @@ class TzAuthorityTests(unittest.TestCase):
 
     def test_class_create_is_included(self):
         outputs = [record(TZ, "bridge", "group", "inq dlt"),
-                   record("@CLASS", "bridge", "group", "crt")]
+                   record("@class", "bridge", "group", "crt")]
         def query(argv, **kwargs):
             profile = argv[argv.index("-n") + 1]
+            self.assertIn(profile, (TZ, "@class"))
             return SimpleNamespace(returncode=0, stdout=outputs.pop(0).encode(), stderr=b"")
         with patch("add_qm_web_verify.MQ", Path("/opt/mqm/bin")), \
              patch("add_qm_web_verify.subprocess.run", side_effect=query):
@@ -49,4 +50,5 @@ class TzAuthorityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
