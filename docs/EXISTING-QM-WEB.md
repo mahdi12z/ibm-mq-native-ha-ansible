@@ -277,3 +277,26 @@ An interrupted security-started journal remains blocking for the managed
 enrollment wrapper. Preserve it. Review the failed task and confirm whether
 any writes occurred before approving a targeted recovery. Do not repeatedly
 remove or archive the journal.
+
+
+### Resume an interrupted pre-channel security enrollment
+
+Use only for an interrupted enrollment whose approved journal and frozen
+Web request still match. The resume path requires the pinned remote CA on
+all nodes, the exact four approved Web CHLAUTH records, no Web channel,
+healthy unchanged Native HA roles, and no excess OAM rights. It preserves
+the rules and grants missing rights only. Any mismatch stops the play.
+If the channel already exists, or a previous refresh may have run, use a
+reviewed manual recovery plan. Do not delete the journal.
+
+```bash
+bash bin/resume-managed-web-security.sh "$WORK" "$ORIGINAL" "$ADD" "$FINAL" \
+  --authorize-tls-refresh --ask-pass --ask-become-pass
+```
+
+The explicit authorization permits a queue-manager-wide TLS refresh, which
+disconnects TLS clients until they reconnect. Run in the approved maintenance
+window. A successful resume writes the completion marker locally. It does not
+register the remote Web definition. Resume the managed wrapper with the same
+work directory after reviewing the result; it skips the completed refresh.
+Validate authenticated Web access, App connectivity and failover separately.
