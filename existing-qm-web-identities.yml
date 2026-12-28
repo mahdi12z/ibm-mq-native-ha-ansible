@@ -1,0 +1,67 @@
+---
+# Only invoked by the approved bootstrap wrapper. Existing accounts are never edited.
+- name: Verify or create dedicated locked Web identities
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - bootstrap_identities_authorized | default(false) | bool
+          - bootstrap.identities.keys() | list | sort == groups.mq_nodes | sort
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+    - name: Verify complete healthy HA registry before creating identities
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --inventory-qms {{ bootstrap.qms | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: ha
+      changed_when: false
+    - ansible.builtin.set_fact:
+        identity_ha_roles: "{{ ha.stdout | trim | from_json }}"
+    - ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract', hostvars, 'identity_ha_roles') | unique | list | length == 1
+      run_once: true
+    - name: Inspect all identities before any account changes
+      ansible.builtin.script:
+        cmd: "bin/web-identity-state.py {{ item | quote }}"
+        executable: /usr/bin/python3
+      loop: "{{ bootstrap.identities.values() | list | sort }}"
+      register: identity_checks
+      changed_when: false
+    - name: Require consistent existing or absent identities
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim in ['absent', 'verified']
+      loop: "{{ identity_checks.results }}"
+    - name: Create private groups for absent identities
+      ansible.builtin.group:
+        name: "{{ item.item }}"
+        system: true
+        state: present
+      loop: "{{ identity_checks.results }}"
+      when: item.stdout | trim == 'absent'
+    - name: Create locked noninteractive users only for absent identities
+      ansible.builtin.user:
+        name: "{{ item.item }}"
+        group: "{{ item.item }}"
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+        password_lock: true
+        state: present
+      loop: "{{ identity_checks.results }}"
+      when: item.stdout | trim == 'absent'
+    - name: Verify all dedicated identities
+      ansible.builtin.script:
+        cmd: "bin/web-identity-state.py {{ item | quote }}"
+        executable: /usr/bin/python3
+      loop: "{{ bootstrap.identities.values() | list | sort }}"
+      register: identity_readback
+      changed_when: false
+      failed_when: identity_readback.rc != 0 or identity_readback.stdout | trim != 'verified'
