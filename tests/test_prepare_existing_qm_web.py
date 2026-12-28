@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -10,8 +11,10 @@ import yaml
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'bin'))
 spec = importlib.util.spec_from_file_location(
-    'prepare_existing', Path(__file__).resolve().parents[1] / 'bin/prepare-existing-qm-web.py')
+    'prepare_existing', ROOT / 'bin/prepare-existing-qm-web.py')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
