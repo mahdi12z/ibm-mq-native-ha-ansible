@@ -251,3 +251,7 @@ real MQ 10 behavior must be verified in the target lab before promoting.
 IBM reference:
 - https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=mccr-setmqweb-remote-set-mqweb-server-remote-queue-manager-configuration
 - https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=mccr-setmqweb-remote-set-mqweb-server-remote-queue-manager-configuration
+
+### Password-mode Web preflight recovery
+
+The remote runner must only check application client leaves for mTLS applications. OS-password applications have no such leaf. A preflight ValueError on the older runner can occur after application verification and before remote PKI preparation. Preserve the original work directory and checkpoints. Inspect the per-QM web runner and security journals before retrying. If security-started exists without security-complete, stop for manual recovery; never replay a TLS refresh. Use the same approved application revision, CA configuration, work directory and certificate lifetime. Browser authentication and failover acceptance remain separate.
