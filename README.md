@@ -111,3 +111,9 @@ acceptance remain separate.
 ## Offline operations
 
 See the [Persian offline lifecycle runbook](docs/OPERATIONS-OFFLINE-LIFECYCLE.md) for managed new QMs, existing QM enrollment, prerequisites, validation and recovery. Live browser and failover acceptance remain separate.
+
+
+### راهنماهای فارسی آفلاین
+
+- [نصب تا بهره‌برداری و ساخت QM](docs/INSTALL-TO-OPERATIONS-FA.md)
+- [محیط موجود، Web و Monitoring با حفظ App](docs/EXISTING-SITE-WEB-MONITORING-FA.md)
