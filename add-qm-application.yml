@@ -258,7 +258,7 @@
             expand_argument_vars: false
           become_user: mqm
           register: app_configure
-          changed_when: "'CHANGED:' in app_configure.stdout"
+          changed_when: "app_configure.stdout_lines | select('match', '^CHANGED:') | list | length > 0"
           when: app_roles[qm.name][inventory_hostname] == 'Active'
         - name: Record application completion after successful readback
           ansible.builtin.copy:
