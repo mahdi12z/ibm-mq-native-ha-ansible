@@ -20,8 +20,12 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(result['application_authentication'], 'os_password')
         self.assertNotIn('application_channel', self.plan)
 
-    def test_reject_shared_channel_identity_or_mtls(self):
+    def test_mtls_contract_preserved(self):
+        result = module.attach_app_contract(self.plan, dict(self.contract, authentication='mtls'))
+        self.assertEqual(result['application_authentication'], 'mtls')
+
+    def test_reject_shared_channel_identity_or_unknown_authentication(self):
         for change in ({'application_channel': 'WEB.SVRCONN'},
-                       {'application_users': ['webuser']}, {'authentication': 'mtls'}):
+                       {'application_users': ['webuser']}, {'authentication': 'unknown'}):
             with self.assertRaises(ValueError):
                 module.attach_app_contract(self.plan, dict(self.contract, **change))
