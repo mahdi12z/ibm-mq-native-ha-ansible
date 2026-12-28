@@ -22,6 +22,14 @@ class TzAuthorityTests(unittest.TestCase):
         self.assertEqual(parse_tz_records(record(TZ, "bridge", "group", "inq dlt"),
                                          TZ, "bridge", "group"), {"inq", "dlt"})
 
+    def test_ibm_documented_layout(self):
+        raw = ("profile:     @CLASS\nobject type: queue\nentity:      bridge\n"
+               "entity type: group\nauthority:   crt\n")
+        self.assertEqual(parse_tz_records(raw, "@CLASS", "bridge", "group"), {"crt"})
+        raw = ("profile:     " + TZ + "\nobject type: queue\nentity: bridge\n"
+               "type: group\nauthority: inq, dlt\n")
+        self.assertEqual(parse_tz_records(raw, TZ, "bridge", "group"), {"inq", "dlt"})
+
     def test_generic_and_deny_rejected(self):
         for profile, rights in (("SYSTEM.**", "put"), (TZ, "none")):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
