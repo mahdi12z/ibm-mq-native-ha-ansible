@@ -13,7 +13,7 @@
           - external_phase in ['preflight', 'enroll']
           - external_phase != 'enroll' or (external_tls_approved | default(false) | bool)
           - groups.mq_nodes | length == 3
-          - external_web_plan.application_authentication == 'os_password'
+          - external_web_plan.application_authentication in ['os_password', 'mtls']
     - ansible.builtin.include_vars:
         file: "{{ external_web_plan.config.vault_file }}"
         name: external_vault
