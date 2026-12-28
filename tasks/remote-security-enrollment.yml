@@ -43,7 +43,8 @@
            '--plan', web_plan | to_json, '--node', inventory_hostname,
            '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
            '--mq-installation', mq_installation, '--cms-enroll']
-         + (['--active'] if inventory_hostname == web_active_node else []) }}
+         + (['--active'] if inventory_hostname == web_active_node else [])
+         + (['--resume-security'] if web_security_resume | default(false) | bool else []) }}
     expand_argument_vars: false
     stdin: "{{ remote_jks_password }}"
     stdin_add_newline: false
