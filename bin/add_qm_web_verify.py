@@ -63,19 +63,25 @@ def pin(data, expected):
 
 
 def verify_jks(directory, password, cfg, node):
+    global STAGE
+    STAGE = "jks_directory"
     require(directory.is_dir() and not directory.is_symlink() and directory.resolve() == directory
             and directory.stat().st_uid == os.getuid() and directory.stat().st_mode & 0o077 == 0,
             "Unsafe remote-console directory")
     for store, labels in (("client.jks", {"remote-console": "PrivateKeyEntry", "site-ca": "trustedCertEntry"}),
                           ("trust.jks", {"server-ca": "trustedCertEntry"})):
+        STAGE = "jks_file"
         path = private_file(directory / store)
         env = {"FOURVM_JKS": password}
         base = [MQ / "runmqktool", "-keystore", path, "-storepass:env", "FOURVM_JKS"]
+        STAGE = "jks_list"
         listing = run([base[0], "-list", *base[1:]], extra_env=env).decode("utf-8")
+        STAGE = "jks_aliases"
         entries = re.findall(r"(?m)^([^,\r\n]+),[^\r\n]*?,\s*(PrivateKeyEntry|trustedCertEntry),?\s*$", listing)
         require(len(entries) == len(labels) and dict(entries) == labels,
                 "Unexpected JKS aliases or unapproved key/trust entries")
         for label in labels:
+            STAGE = "jks_export"
             der = run([base[0], "-exportcert", "-alias", label, *base[1:]], extra_env=env)
             if label == "remote-console":
                 expected = cfg["node_client_sha256"][node]
@@ -83,17 +89,21 @@ def verify_jks(directory, password, cfg, node):
                 expected = cfg["remote_ca_sha256"]
             else:
                 expected = cfg["server_ca_sha256"]
+            STAGE = "jks_pin"
             pin(der, expected)
+            STAGE = "jks_expiry"
             run(["openssl", "x509", "-inform", "DER", "-checkend", "2592000", "-noout"], data=der)
             if label == "remote-console":
                 client = der
             elif label == "site-ca":
                 ca = der
+    STAGE = "jks_chain"
     with tempfile.TemporaryDirectory(prefix="mq-public-web-") as work:
         ca_file, leaf_file = Path(work) / "ca.crt", Path(work) / "leaf.crt"
         ca_file.write_text(ssl.DER_cert_to_PEM_cert(ca))
         leaf_file.write_text(ssl.DER_cert_to_PEM_cert(client))
         run(["openssl", "verify", "-purpose", "sslclient", "-CAfile", ca_file, leaf_file])
+        STAGE = "jks_subject"
         dn = run(["openssl", "x509", "-in", leaf_file, "-subject", "-issuer", "-nameopt", "RFC2253", "-noout"]).decode()
         require(f"subject=CN={cfg['bridge_users'][node]}" in dn.splitlines()
                 and f"issuer=CN={cfg['issuer_cn']}" in dn.splitlines(),
