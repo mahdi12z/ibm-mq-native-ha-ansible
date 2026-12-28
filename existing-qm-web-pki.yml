@@ -81,6 +81,37 @@
         executable: /usr/bin/python3
       loop: "{{ bootstrap.identities | dictsort | map(attribute=1) | list }}"
       changed_when: false
+    - name: Inspect installed Web security root
+      ansible.builtin.stat:
+        path: "{{ remote_dir | dirname | dirname }}"
+        follow: false
+      register: security_root
+    - name: Require an existing canonical Web security root
+      ansible.builtin.command:
+        argv: [realpath, -e, "{{ remote_dir | dirname | dirname }}"]
+      register: resolved_security_root
+      changed_when: false
+    - ansible.builtin.assert:
+        that:
+          - security_root.stat.isdir | default(false)
+          - not (security_root.stat.islnk | default(false))
+          - resolved_security_root.stdout == (remote_dir | dirname | dirname)
+    - name: Inspect remote parent before optional creation
+      ansible.builtin.stat:
+        path: "{{ remote_dir | dirname }}"
+        follow: false
+      register: initial_parent
+    - name: Create absent remote parent without changing an existing directory
+      ansible.builtin.file:
+        path: "{{ remote_dir | dirname }}"
+        state: directory
+        owner: mqm
+        group: mqm
+        mode: '0700'
+      when:
+        - bootstrap_phase == 'prepare'
+        - not initial_parent.stat.exists
+        - not (initial_parent.stat.islnk | default(false))
     - name: Check existing Web parent without following links
       ansible.builtin.stat:
         path: "{{ remote_dir | dirname }}"
