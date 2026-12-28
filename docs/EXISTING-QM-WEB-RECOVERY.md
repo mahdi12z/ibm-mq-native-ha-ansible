@@ -45,6 +45,19 @@ Do not print private keys or Vault contents. Use approved site identities in
 remote_admin_identities in site.yml. Existing Web accounts must be isolated,
 locked system accounts as required by the project.
 
+## Inspect before defining policy
+
+```bash
+export AUDIT="$(mktemp -d "$PRIVATE_PARENT/audit-XXXXXXXX")"
+ansible-playbook -i "$INV/hosts.yml" inspect-existing-qms.yml \
+  -e "mq_audit_report_path=$AUDIT/report.json" --ask-pass --ask-become-pass
+python bin/classify-qm-workflow.py --report "$AUDIT/report.json" --qm "$QM"
+```
+
+Inspect the private report for the target's active_observation channels,
+rules, qmgr SSLKEYR/CERTLABL and auth. Verify the current mapped identities
+against site records. A healthy HA result alone does not prove Web connectivity.
+
 ## Define the target policy
 
 ```bash
@@ -86,15 +99,20 @@ export APP_CONTRACT="$WORK/requests/$QM/app-contract.yml"
 test -f "$WEB" && test -f "$APP_CONTRACT" || exit 1
 read -r -p 'Approved certificate lifetime in days: ' DAYS
 export DAYS
-bash bin/bootstrap-existing-web.sh "$INV" "$WEB" "$APP_CONTRACT" "$DAYS"
 ```
 
-The last command validates the local draft only. Review the draft, public CA
+Review the draft, public CA
 pins, DNS, identities, existing Application contract and intended changes.
 After site approval edit the draft's authorize_registration,
 web.authorize_web and web.authorize_security_refresh values to true.
 No Application password is reset. Back up existing MQ/Web configuration and
-arrange a maintenance window. TLS refresh can briefly interrupt connections
+arrange a maintenance window. After setting the three approval flags, validate the local plan with
+
+```bash
+bash bin/bootstrap-existing-web.sh "$INV" "$WEB" "$APP_CONTRACT" "$DAYS"
+```
+
+TLS refresh can briefly interrupt connections
 and the public remote CA is added to the shared application CMS.
 
 ## Enroll Web
