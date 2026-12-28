@@ -26,7 +26,7 @@ source .venv/bin/activate
 
 Provide a trusted Python package index through your normal pip configuration. The script invokes pip download, which resolves wheels for this reference interpreter. Do not embed credentials in the manifest.
 
-Obtain licensed IBM MQ media from your authorized IBM channel, https://www.ibm.com/support/pages/downloading-ibm-mq-1000-lts . Use an independently approved SHA256. Go releases and checksums are published at https://go.dev/dl/ . Use an approved version compatible with the pinned exporter source and MQ SDK. Download sources may be HTTPS URLs or absolute local files. All three artifacts require independently approved SHA256 pins.
+Obtain licensed IBM MQ media from your authorized IBM channel, https://developer.ibm.com/articles/mq-downloads/ . Use an independently approved SHA256. Go releases and checksums are published at https://go.dev/dl/ . Use an approved version compatible with the pinned exporter source and MQ SDK. Download sources may be HTTPS URLs or absolute local files. All three artifacts require independently approved SHA256 pins.
 
 The MQ exporter is built against the exact MQ SDK version. On a trusted connected reference with the matching MQ SDK, Go and C compiler installed, build it using the existing project helper. The build helper fetches the pinned IBM source tag and verifies Go modules. Review and approve the resulting binary and its provenance before adding its hash to the bundle manifest.
 
