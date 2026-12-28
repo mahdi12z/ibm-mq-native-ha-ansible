@@ -354,7 +354,7 @@ def parse_tz_records(raw, profile, entity, entity_type):
     return rights
 
 
-def tz_record_rights(active, args):
+def tz_record_rights(active, args, profiles=("SYSTEM.REST.REPLY.QUEUE.TZ", "@class")):
     # Linux group-based OAM may return no records for -p even when the
     # primary group has rights. Check both the explicit group and any
     # principal records. Refuse ambiguous multi-group identities.
@@ -371,7 +371,7 @@ def tz_record_rights(active, args):
         queries.insert(0, ("-g", primary, "group"))
     result = set()
     for query_flag, query_entity, kind in queries:
-        for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@class"):
+        for profile in profiles:
             active()
             command = [MQ / "dmpmqaut", "-m", args[args.index("-m")+1],
                        "-t", "queue", "-n", profile, query_flag, query_entity]
@@ -397,7 +397,14 @@ def read_authority(active, args):
     active()
     raw = run([MQ / "dspmqaut", *args]).decode()
     require("following authorizations" in raw.lower(), "Unknown OAM readback")
-    return set(re.findall(r"(?m)^\s+([a-z]+)\s*$", raw))
+    values = set(re.findall(r"(?m)^\s+([a-z]+)\s*$", raw))
+    # dspmqaut includes class-wide CRT on every queue. Validate the class
+    # grant separately; do not treat it as an object-specific permission.
+    if "-t" in args and args[args.index("-t")+1] == "queue" and "crt" in values:
+        require(tz_record_rights(active, args, profiles=("@class",)) == {"crt"},
+                "Unverified queue class create authority")
+        values.remove("crt")
+    return values
 
 
 def fresh_security(p, cfg, node, data_root, resume=False):
