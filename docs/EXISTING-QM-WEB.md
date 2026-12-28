@@ -1,0 +1,227 @@
+# Existing Native HA queue managers: Web enrollment
+
+This workflow is deliberately additive and offline. It does not create a
+queue manager, CA, replication key, application queue, application user or
+password. It does not change NGINX, firewall, exporters, federation, Grafana,
+or restart mqweb. The selected QM is accessed through an independent
+certificate-only Web SVRCONN and a three-endpoint CCDT. Each mqweb node uses
+its own private key. Existing registered QMs are not rewritten.
+
+## Scope and supported profiles
+
+| Observed state | Procedure |
+|---|---|
+| Existing managed QM, application already provisioned by this repository | Managed automation below; verifies App before issuing per-node Web leaf certificates from original CA. |
+| Existing managed QM, no application listener/security | Provision application separately using the original immutable bulk state, with explicit password or mTLS choice. Then use managed automation. |
+| Existing external QM with compatible application/CMS and dedicated secure Web bridge/JKS already provisioned | Registration-only playbook, using explicit approved certificate pins and CCDT schema. No fabricated Add-QM checkpoint. |
+| External QM with unknown keystore labels, custom paths, other trust anchors, incompatible CONNAUTH, LDAP, conflicting channel rules, or no Web security material | Stop after audit. A reviewed migration to the supported security contract is required; do not replace the application's TLS configuration. |
+
+Both repository application modes (OS password over TLS, and mTLS) remain
+unchanged. Existing application TLS must not be downgraded. Even for password
+mode, Web is mTLS. Reuse the **original distinct CA for each trust domain**,
+not one root for all purposes. New Web private keys are generated locally,
+and only public CSRs go to the controller for signing. No new CA is generated.
+Private CA keys remain on the controller. The managed path adds the pinned
+remote-admin CA to the supported application CMS and provisions a separate
+bridge channel/OAM; it does not rewrite the existing application channel.
+TLS refresh can interrupt connections for the selected QM. Schedule an approved
+maintenance window; do not run the managed path on a live application without
+that approval. If a preflight rejects existing policy, stop.
+
+## Inputs and offline prerequisites
+
+Use the current complete inventory directory with hosts.yml and
+group_vars/all/site.yml. Keep all runtime configuration, original bulk state,
+Vault, CSR bundles, and approved CA configuration outside Git with mode 0600
+(files) and 0700 (directories). Use the already installed IBM MQ and its
+runmqakm/runmqktool, openssl, Python, systemd and the existing controller virtual
+environment (Ansible, PyYAML, cryptography, jsonschema). No downloads are
+performed. Use approved locally staged packages if a dependency is missing.
+Read [the existing CA reuse guide](EXISTING-CA-REUSE.md) and
+[OS password guide](OS-APPLICATION-PASSWORDS.md). Use a single authorized
+controller/change window; the shared cluster lock is local, not distributed.
+Do not export private keys or Vault passwords into command lines/logs.
+
+## Preflight
+
+~~~bash
+cd ~/ibm-mq-native-ha-ansible
+source .venv/bin/activate
+umask 077
+git pull --ff-only
+python -m unittest discover -s tests -p 'test_existing_web*.py' -v
+ansible-playbook -i "$INV_TEST/hosts.yml" existing-qm-web.yml --syntax-check
+python bin/check-existing-ca.py --config "$CA_CONFIG"
+export AUDIT_DIR="$(mktemp -d "$ENV_DIR/web-audit-XXXXXXXX")"
+ansible-playbook -i "$INV_TEST/hosts.yml" inspect-existing-qms.yml \
+  -e "mq_audit_report_path=$AUDIT_DIR/report.json" --ask-pass --ask-become-pass
+~~~
+
+All inventory QMs must have one Active, two synchronized replicas, and
+the expected monitoring services. The registration playbook independently
+rechecks live membership, DNS ownership, leaf pins, JKS, CMS, exact TLS
+channel, OAM, existing registration, and reachability of the current Active.
+An audit result or a TCP connection is not proof of authenticated Web access.
+
+## Managed QM, application not yet provisioned
+
+Only for a previously completed isolated bulk creation with no application
+state. Locate the original immutable batch for the selected QM (do not use
+the newest inventory as an old creation snapshot). For example, on a controller
+with ENV_DIR, gather the inputs without logging secrets:
+
+~~~bash
+find "$ENV_DIR" -path '*/state/*/add/add-plan.json' -type f -print
+~~~
+
+Set QM, BATCH and APP_SOURCE from the selected original batch and previously
+reviewed application request. Set APP_USER from the approved application
+account, not a Web bridge identity. Prepare a new work directory and password
+mode revision if the original frozen plan was mTLS and has never activated.
+
+~~~bash
+export WORK="$(mktemp -d "$ENV_DIR/existing-web-XXXXXXXX")"
+export APP_REVIEW="$WORK/application-review.yml"
+python bin/make-os-password-app-request.py \
+  --source "$APP_SOURCE" --output "$APP_REVIEW" --reuse "$APP_USER"
+python bin/late_application_plan.py --batch "$BATCH" --qm "$QM" \
+  --application "$APP_REVIEW" --create-revision
+~~~
+
+Record the exact revision fingerprint. Review the queue, permissions,
+listener/channel names, endpoints and authentication selection. The password
+mode requires explicitly configured ChlauthEarlyAdopt=Y, effective IDPWOS /
+ADOPTCTX(YES), secure CHLAUTH, and a usable OS credential on every node.
+If missing, stop for a reviewed configuration/maintenance change; no automatic
+global QM changes are made. For an already configured application do not run
+this application initialization. For mTLS use the original approved frozen
+request and provide client CA key and client CSRs to the late runner (see
+ADD-QM-APPLICATION.md). Do not convert an already configured mTLS application
+to password mode.
+
+Set OS password hashes in the encrypted Vault as documented; coordinate existing
+clients using that account. The password playbook requires explicit approval.
+Do not print the Vault.
+
+~~~bash
+ansible-playbook -i "$INV_TEST/hosts.yml" os-passwords.yml \
+  -e "@$OS_PASSWORD_VAULT" -e mq_os_password_change_approved=true \
+  --ask-vault-pass --ask-pass --ask-become-pass
+~~~
+
+After review, copy the reviewed application request to a new private file
+with authorize_application set to true (do not edit the frozen plan). Set
+APP_APPROVED to that file and REVISION to the recorded fingerprint. Read the
+paths from the approved CA configuration locally:
+
+~~~bash
+export SERVER_CERT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["CA_CONFIG"]))["application_server"]["certificate"])')"
+export SERVER_KEY="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["CA_CONFIG"]))["application_server"]["private_key"])')"
+export CLIENT_CERT="$(python -c 'import os,yaml; print(yaml.safe_load(open(os.environ["CA_CONFIG"]))["application_client"]["certificate"])')"
+bash bin/late-application-run.sh "$BATCH" "$QM" \
+  --application "$APP_APPROVED" --revision "$REVISION" \
+  --server-cert "$SERVER_CERT" --server-key "$SERVER_KEY" \
+  --client-cert "$CLIENT_CERT" --days "$CERT_DAYS" \
+  --ask-pass --ask-become-pass
+~~~
+
+CERT_DAYS is an explicit approved leaf lifetime (31–3650 days, within CA
+validity). If the password revision is not necessary, omit --revision and
+use the matching original frozen request. No new application client leaf is
+issued in password mode. Preserve all state on failure.
+
+## Managed QM, application ready: one command for Web
+
+Set the current inventory, original per-QM batch, QM, approved application
+request, original Vault path, original CA config, dedicated Web channel name
+and approved certificate days. Use a separate persistent WORK directory per
+QM. For each target, the wrapper runs App verify, prepares unique node-local
+JKS/CSRs, signs using the already pinned remote-admin CA, imports and verifies
+JKS, performs the separately approved TLS security enrollment and then registers
+on all three nodes using the **current complete inventory**. No new CA is
+created and the existing application configuration is preserved. Reuse the
+same WORK directory on retry.
+
+~~~bash
+bash bin/enroll-managed-existing-web.sh \
+  "$INV_TEST" "$BATCH/$QM/inventory" "$BATCH/$QM/request.yml" \
+  "$APP_APPROVED" "$CA_CONFIG" "$ENV_DIR/mqweb.vault.yml" \
+  "$WORK" "$WEB_CHANNEL" "$CERT_DAYS" --authorize-tls-refresh \
+  --ask-pass --ask-become-pass
+~~~
+
+Repeat for each explicitly selected QM, with its own original batch and
+WORK directory. Do not choose an already registered production QM just to
+test new enrollment. For a future bulk-created QM run this same enrollment
+after App verification; this wrapper is not an automatic hook into every bulk
+creation. The legacy bulk-wide remote runner has its own independent CA
+isolation policy; do not use it to bypass shared existing-CA approval.
+
+## Registration-only path for compatible preconfigured existing QMs
+
+Copy existing-qm-web.example.yml to a private request outside Git. Specify
+the target QM, approved CA config, private state directory (create it first),
+IBM CCDT schema copied from the installed MQ version, approved Web channel,
+issuer CN, distinct per-node leaf fingerprints and original Vault. The
+current supported profile uses the repository's existing application CMS
+aliases, paths, bridge identities, JKS labels/password derivation, and
+dedicated Web channel rules. It does not modify unfamiliar TLS stores or
+channel policy. For managed automation the request is generated in
+WORK/existing.yml with no manual fingerprint entry.
+
+~~~bash
+bash bin/existing-qm-web.sh plan "$INV_TEST" "$WORK/existing.yml"
+bash bin/existing-qm-web.sh apply "$INV_TEST" "$WORK/existing.yml" \
+  --ask-pass --ask-become-pass
+bash bin/existing-qm-web.sh verify "$INV_TEST" "$WORK/existing.yml" \
+  --ask-pass --ask-become-pass
+~~~
+
+The registration is added only when absent; exact existing definitions
+are preserved. All three mqweb backends use the same CCDT endpoint list, so
+the current Active is not hardcoded. Each backend has a separate client key.
+No active-selector daemon or shared timer changes are required for this
+registration workflow; actual console reconnect behavior must be tested on
+the installed MQ version.
+
+## Acceptance, failure and rollback
+
+1. Verify each backend through the approved HTTPS endpoint and original CA,
+   then normal login through NGINX. Confirm all previously visible QMs remain
+   visible. Open the selected remote QM and list queues; test read-only role
+   and intended admin role. Check that an untrusted certificate is denied.
+2. Run the verify command and record the reported Active alias. During an
+   approved idle lab maintenance test, use the existing single-QM failover
+   acceptance workflow (see the repository HA runbook). Never stop all QMs
+   or a VM. Wait until three members synchronize again, then rerun verify.
+   Confirm Active changed and log in/open the same remote QM through each
+   backend and NGINX. Confirm other QMs and monitoring remain available.
+   An existing browser session may need reconnect/refresh; no zero-gap
+   guarantee is made.
+3. Run apply again; exact definitions are preserved, with no App or CA changes.
+   Verify Prometheus and Grafana continue seeing all inventory QMs. Run the
+   normal App positive and negative authentication tests for its selected mode.
+4. Roll back only the selected registration introduced by this workflow:
+
+~~~bash
+bash bin/existing-qm-web.sh rollback "$INV_TEST" "$WORK/existing.yml" \
+  --ask-pass --ask-become-pass
+~~~
+
+Rollback requires the exact frozen plan and matching owned registration
+journal on the node. It deletes only the target remote unique name with the
+vendor command and confirms absence; preexisting definitions are not removed.
+CCDT, JKS, CMS, application channel, OAM, CA and logs are intentionally
+retained. This is registration rollback, not reversal of TLS/security
+provisioning. For failed or interrupted security enrollment, preserve
+security-started.json, original state, CSR, CA, keystores and evidence; do
+not delete checkpoints or replay the refresh. A targeted security rollback
+requires a reviewed maintenance plan and application connectivity tests.
+No rollback restores the entire shared remoteqmgrs.json.
+
+This code has local tests, not live vendor acceptance. Ansible syntax and
+real MQ 10 behavior must be verified in the target lab before promoting.
+
+IBM reference:
+- https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=mccr-setmqweb-remote-set-mqweb-server-remote-queue-manager-configuration
+- https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=mccr-setmqweb-remote-set-mqweb-server-remote-queue-manager-configuration

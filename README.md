@@ -94,3 +94,9 @@ The optional [local Prometheus playbook](docs/LOCAL-PROMETHEUS.md) installs a lo
 Use the [read-only existing QM audit](docs/EXISTING-QM-OBSERVATION.md) to
 inspect Native HA health, application policy, Web registrations and
 monitoring before planning changes to an existing site.
+
+For existing Native HA queue managers, see the
+[existing-QM Web enrollment and rollback runbook](docs/EXISTING-QM-WEB.md).
+It preserves the existing application authentication method, reuses approved
+trust roots, and registers the selected compatible QM on all three mqweb
+nodes. External nonconforming security configurations require reviewed adoption.

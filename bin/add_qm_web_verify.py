@@ -122,6 +122,9 @@ def verify_cms(path, cfg, node, include_remote=True):
             require(pem.count("-----BEGIN CERTIFICATE-----") == 1, "Expected one public certificate")
             pin(ssl.PEM_cert_to_DER_cert(pem.strip()), expected)
             run(["openssl", "x509", "-in", output, "-checkend", "2592000", "-noout"])
+        if "expected_server_dns" in cfg:
+            run(["openssl","verify","-purpose","sslserver","-verify_hostname",cfg["expected_server_dns"],
+                 "-CAfile",Path(work)/"site-ca.crt",Path(work)/"qm-application.crt"])
 
 
 def cms_entries(path):
@@ -404,7 +407,7 @@ def validate_runtime_paths(mq_bin_value, data_root_value, installation):
     return mq_bin, data_root
 
 
-def main(*, security_entry=False):
+def main(*, security_entry=False, existing_entry=False):
     global STAGE
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", required=True)
@@ -464,9 +467,14 @@ def main(*, security_entry=False):
             "Installed CCDT schema differs from validated controller copy")
     STAGE = "application_checkpoint"
     app = Path(args.mq_data_root) / "qmgrs" / qm / "ssl" / "application"
-    require((app / ".app-complete").is_file() and not (app / ".app-complete").is_symlink()
+    if not existing_entry:
+        require((app / ".app-complete").is_file() and not (app / ".app-complete").is_symlink()
             and (app / ".app-complete").read_text().strip() == p["app_fingerprint"],
             "Application activation checkpoint missing or changed")
+    if existing_entry:
+        check_local_role(qm,node,"Active" if args.active else "Replica",nodes)
+        endpoints = cfg.get("client_endpoints", {})
+        cfg["expected_server_dns"] = endpoints.get(node) or nodes[node]["mq_client_connection_host"]
     STAGE = "jks"
     password = sys.stdin.buffer.read(256).rstrip(b"\r\n").decode("ascii")
     require(re.fullmatch(r"[a-f0-9]{64}", password), "Incorrect derived credential format")
@@ -498,9 +506,9 @@ def main(*, security_entry=False):
     print("WEB PREFLIGHT VERIFIED; authenticated Console connection still requires UI acceptance")
 
 
-if __name__ in {"__main__", "web_security_entry"}:
+if __name__ in {"__main__", "web_security_entry", "existing_web_entry"}:
     try:
-        main(security_entry=__name__ == "web_security_entry")
+        main(security_entry=__name__ == "web_security_entry", existing_entry=__name__ == "existing_web_entry")
     except Exception as exc:
         # Only constant exception class leaves this process, no command args or vendor output.
         print("WEB_PREFLIGHT_STOP=" + STAGE)
