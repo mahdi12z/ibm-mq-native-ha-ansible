@@ -92,7 +92,7 @@ def monitor_state(template, qm):
     if not template:
         return {"state": "not_requested"}
     unit = template.replace("{qm}", qm)
-    if template.count("{qm}") != 1 or not re.fullmatch(r"[A-Za-z0-9_.@:-]+\.service", unit):
+    if template.count("{qm}") != 1 or not re.fullmatch(r"[A-Za-z0-9_.@:-]+\.(?:service|timer)", unit):
         return {"state": "unknown"}
     raw = invoke(["systemctl", "show", "--property=LoadState,ActiveState,UnitFileState", unit])
     if raw is None:
