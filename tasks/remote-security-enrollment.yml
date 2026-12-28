@@ -14,6 +14,26 @@
   become_user: mqm
   changed_when: false
   no_log: true
+  register: security_preflight_result
+  failed_when: false
+
+- name: Require security preflight success and show only a safe stage
+  ansible.builtin.assert:
+    that:
+      - (security_preflight_result.rc | default(-1) | int) == 0
+      - "'WEB SECURITY PREFLIGHT VERIFIED' in (security_preflight_result.stdout | default(''))"
+    fail_msg: >-
+      Security preflight failed.
+      rc={{ security_preflight_result.rc | default(-1) | int }}
+      {{ (security_preflight_result.stdout | default('') | regex_search('(?m)^WEB_PREFLIGHT_STOP=[a-z_]+$'))
+         | default('stage unavailable', true) }}.
+      {{ (security_preflight_result.stderr | default('') | regex_search('SyntaxError|IndentationError|ModuleNotFoundError|ImportError|PermissionError|FileNotFoundError|NameError|TypeError|ValueError|Traceback'))
+         | default('no recognized stderr category', true) }}.
+      Preserve the security journal.
+
+- name: End the play before any security writes for diagnostic runs
+  ansible.builtin.meta: end_play
+  when: web_security_preflight_only | default(false) | bool
 
 - name: Enroll only the pinned public remote CA in each application CMS
   ansible.builtin.command:
