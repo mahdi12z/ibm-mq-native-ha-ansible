@@ -297,10 +297,10 @@ def verify_active(p, cfg, node, data_root):
         for typ, name, permissions in minimum:
             # Recheck role immediately prior to each local MQ query.
             active()
-            args = [MQ / "dspmqaut", "-m", qm, "-p", user, "-t", typ]
+            args = ["-m", qm, "-p", user, "-t", typ]
             if name:
                 args += ["-n", name]
-            values = set(re.findall(r"(?m)^\s+([a-z]+)\s*$", run(args).decode()))
+            values = read_authority(active, args)
             require(permissions == values,
                     "Missing bridge authority or unsafe broad grant")
 
@@ -400,7 +400,7 @@ def read_authority(active, args):
     return set(re.findall(r"(?m)^\s+([a-z]+)\s*$", raw))
 
 
-def fresh_security(p, cfg, node, data_root):
+def fresh_security(p, cfg, node, data_root, resume=False):
     """Only add a previously absent channel; reject preexisting rules or excess grants."""
     global STAGE
     active, mqsc = active_context(p, cfg, node, data_root)
@@ -415,7 +415,18 @@ def fresh_security(p, cfg, node, data_root):
     STAGE = "active_chlauth"
     raw = mqsc("DISPLAY CHLAUTH(*) ALL")
     records = [fields("CHLAUTH(" + item) for item in raw.split("CHLAUTH(")[1:]]
-    require(records and all(r.get("CHLAUTH") != channel for r in records), "Existing Web channel rule")
+    require(records, "Missing channel authentication records")
+    web_rules = [r for r in records if r.get("CHLAUTH") == channel]
+    if resume:
+        require(len(web_rules) == 4 and sorted(r.get("TYPE", "") for r in web_rules)
+                == ["ADDRESSMAP", "SSLPEERMAP", "SSLPEERMAP", "SSLPEERMAP"],
+                "Incomplete or unexpected Web rules; manual review required")
+        verify_chlauth(raw, cfg)
+        require(all(r.get("WARN") in {None, "NO"} for r in web_rules) and
+                all(r.get("ADDRESS", "").strip() in {"", "*"} for r in web_rules if r.get("TYPE") == "SSLPEERMAP"),
+                "Warning-only or address-restricted Web rule")
+    else:
+        require(not web_rules, "Existing Web channel rule")
     # Adding a trust anchor affects the whole application CMS. Refuse any
     # alternate allow rules that could accept this CA outside the dedicated channel.
     STAGE = "active_app_mapping"
@@ -438,7 +449,7 @@ def fresh_security(p, cfg, node, data_root):
         require(sum(all(r.get(k)==v for k,v in expected.items()) for r in app_maps)==1,
                 "Application identity mapping differs")
     for r in records:
-        require(r in app_maps or r.get("TYPE") in {"BLOCKUSER","BLOCKADDR"} or
+        require(r in web_rules or r in app_maps or r.get("TYPE") in {"BLOCKUSER","BLOCKADDR"} or
                 (r.get("TYPE")=="ADDRESSMAP" and r.get("USERSRC")=="NOACCESS"),
                 "Unexpected allow rule outside approved application")
     for channel_pattern in ("*", "SYSTEM.*", "SYSTEM.ADMIN.SVRCONN", "SYSTEM.DEF.SVRCONN",app_channel):
@@ -446,7 +457,7 @@ def fresh_security(p, cfg, node, data_root):
                     and r.get("ADDRESS")=="*" and r.get("USERSRC")=="NOACCESS" for r in records),
                 "Missing application or inherited default deny")
     import fnmatch
-    matching = [r for r in records if fnmatch.fnmatchcase(channel, r.get("CHLAUTH",""))]
+    matching = [r for r in records if r not in web_rules and fnmatch.fnmatchcase(channel, r.get("CHLAUTH",""))]
     require(any(r.get("CHLAUTH")=="*" and r.get("TYPE")=="ADDRESSMAP"
                 and r.get("ADDRESS")=="*" and r.get("USERSRC")=="NOACCESS" for r in matching),
             "Missing global default deny")
@@ -468,14 +479,15 @@ def fresh_security(p, cfg, node, data_root):
     return active,mqsc
 
 
-def enroll_active(p, cfg, node, data_root):
-    active,mqsc = fresh_security(p,cfg,node,data_root)
+def enroll_active(p, cfg, node, data_root, resume=False):
+    active,mqsc = fresh_security(p,cfg,node,data_root,resume=resume)
     qm,channel = p["base"]["qm"]["name"],cfg["channel_name"]
     # Deny and exact issuer mappings BEFORE creating the channel; no REPLACE used.
-    mqsc(f"SET CHLAUTH('{channel}') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS) ACTION(ADD)")
-    for user in sorted(cfg["bridge_users"].values()):
-        mqsc(f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={user}') "
-             f"SSLCERTI('CN={cfg['issuer_cn']}') USERSRC(MAP) MCAUSER('{user}') CHCKCLNT(ASQMGR) ACTION(ADD)")
+    if not resume:
+        mqsc(f"SET CHLAUTH('{channel}') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS) ACTION(ADD)")
+        for user in sorted(cfg["bridge_users"].values()):
+            mqsc(f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={user}') "
+                 f"SSLCERTI('CN={cfg['issuer_cn']}') USERSRC(MAP) MCAUSER('{user}') CHCKCLNT(ASQMGR) ACTION(ADD)")
     verify_chlauth(mqsc(f"DISPLAY CHLAUTH('{channel}') ALL"),cfg)
     for user in sorted(cfg["bridge_users"].values()):
         for typ,name,rights in grants():
@@ -519,6 +531,7 @@ def main(*, security_entry=False, existing_entry=False):
     parser.add_argument("--plan", required=True)
     parser.add_argument("--node", required=True)
     parser.add_argument("--active", action="store_true")
+    parser.add_argument("--resume-security", action="store_true")
     parser.add_argument("--jks-only", action="store_true")
     parser.set_defaults(security_preflight=False, cms_enroll=False, authorize_active=False)
     if security_entry:
@@ -530,6 +543,7 @@ def main(*, security_entry=False, existing_entry=False):
     parser.add_argument("--mq-data-root", required=True)
     parser.add_argument("--mq-installation", required=True)
     args = parser.parse_args()
+    require(not args.resume_security or (security_entry and (args.security_preflight or args.cms_enroll or args.authorize_active)), "Resume requires security mode")
     require(not (security_entry and args.jks_only), "Conflicting security and JKS modes")
     global MQ
     mq_bin, data_root = validate_runtime_paths(args.mq_bin, args.mq_data_root, args.mq_installation)
@@ -589,10 +603,11 @@ def main(*, security_entry=False, existing_entry=False):
     if args.security_preflight or args.cms_enroll:
         role = "Active" if args.active else "Replica"
         check_local_role(qm,node,role,nodes)
-        inspect_cms(app,cfg,node)
+        present_remote = inspect_cms(app,cfg,node)
+        require(not args.resume_security or present_remote, "Resume requires existing pinned remote CA")
         if args.active:
             STAGE = "active_security"
-            fresh_security(p,cfg,node,data_root)
+            fresh_security(p,cfg,node,data_root,resume=args.resume_security)
         if args.cms_enroll:
             check_local_role(qm,node,role,nodes)
             enroll_cms(app,directory,password,cfg,node)
@@ -604,7 +619,7 @@ def main(*, security_entry=False, existing_entry=False):
         require(args.active,"Security mutation requires the agreed Active")
         STAGE = "active_enrollment"
         require(inspect_cms(app,cfg,node),"Remote CA not enrolled")
-        enroll_active(p,cfg,node,data_root)
+        enroll_active(p,cfg,node,data_root,resume=args.resume_security)
         print("WEB SECURITY ENROLLED")
         return
     if args.active:
