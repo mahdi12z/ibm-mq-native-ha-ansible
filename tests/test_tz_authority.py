@@ -1,0 +1,44 @@
+"""Offline tests for the temporary Web timezone queue OAM reader."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+from add_qm_web_verify import parse_tz_records, tz_record_rights
+
+TZ = "SYSTEM.REST.REPLY.QUEUE.TZ"
+
+
+def record(profile, entity, kind, rights):
+    return (f"profile: {profile}, type: queue\nentity: {entity}\n"
+            f"entity type: {kind}\nauthority: {rights}\n")
+
+
+class TzAuthorityTests(unittest.TestCase):
+    def test_exact_and_empty(self):
+        self.assertEqual(parse_tz_records("No matching authority records.", TZ, "bridge", "group"), set())
+        self.assertEqual(parse_tz_records(record(TZ, "bridge", "group", "inq dlt"),
+                                         TZ, "bridge", "group"), {"inq", "dlt"})
+
+    def test_generic_and_deny_rejected(self):
+        for profile, rights in (("SYSTEM.**", "put"), (TZ, "none")):
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                parse_tz_records(record(profile, "bridge", "group", rights), TZ, "bridge", "group")
+
+    def test_class_create_is_included(self):
+        outputs = [record(TZ, "bridge", "group", "inq dlt"),
+                   record("@CLASS", "bridge", "group", "crt")]
+        def query(argv, **kwargs):
+            profile = argv[argv.index("-n") + 1]
+            return SimpleNamespace(returncode=0, stdout=outputs.pop(0).encode(), stderr=b"")
+        with patch("add_qm_web_verify.MQ", Path("/opt/mqm/bin")), \
+             patch("add_qm_web_verify.subprocess.run", side_effect=query):
+            rights = tz_record_rights(lambda: None, ["-m", "QM", "-g", "bridge", "-t", "queue", "-n", TZ])
+        self.assertEqual(rights, {"inq", "dlt", "crt"})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
