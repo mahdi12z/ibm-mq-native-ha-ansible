@@ -9,12 +9,12 @@ ANSIBLE_PLAYBOOK="$ROOT/.venv/bin/ansible-playbook"
     exit 2
 }
 
-mode=${1:?plan, secure, apply or verify}
+mode=${1:?plan, preflight, secure, apply or verify}
 inv=$(realpath -e "${2:?original immutable inventory}")
 req=$(realpath -e "${3:?private add request}")
 web=$(realpath -e "${4:?private web request}")
 shift 4
-case "$mode" in plan|secure|apply|verify) ;; *) exit 2;; esac
+case "$mode" in plan|preflight|secure|apply|verify) ;; *) exit 2;; esac
 flags=()
 refresh=false
 for flag in "$@"; do
@@ -37,6 +37,12 @@ if [[ $mode != plan ]]; then
     source "$ROOT/bin/operation-lock.sh"
     mq_operation_lock "$inv"
 fi
-extra=$("$PYTHON" bin/add_qm_web.py "$mode" "$inv" "$req" "$web")
+plan_mode="$mode"
+preflight_only=false
+if [[ "$mode" == preflight ]]; then
+    plan_mode=secure
+    preflight_only=true
+fi
+extra=$("$PYTHON" bin/add_qm_web.py "$plan_mode" "$inv" "$req" "$web")
 if [[ "$mode" == plan ]]; then printf '%s\n' "$extra"; exit 0; fi
-"$ANSIBLE_PLAYBOOK" --forks 5 -i "$inv/hosts.yml" add-qm-web.yml -e "$extra" --ask-vault-pass -e "{\"web_security_refresh_authorized\":$refresh}" "${flags[@]}"
+"$ANSIBLE_PLAYBOOK" --forks 5 -i "$inv/hosts.yml" add-qm-web.yml -e "$extra" --ask-vault-pass -e "{\"web_security_refresh_authorized\":$refresh,\"web_security_preflight_only\":$preflight_only}" "${flags[@]}"
