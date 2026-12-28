@@ -67,7 +67,7 @@
         active_node: "{{ external_roles[qm.name] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | first }}"
     - name: Verify existing JKS and inspect CMS, App and Web policies before writes
       ansible.builtin.command:
-        argv: "{{ verify_args + ['--security-preflight'] + (['--active'] if inventory_hostname == active_node else []) }}"
+        argv: "{{ verify_args + ['--security-preflight'] + (['--resume-security'] if external_verify_existing | default(false) | bool else []) + (['--active'] if inventory_hostname == active_node else []) }}"
         expand_argument_vars: false
         stdin: "{{ remote_jks_password }}"
         stdin_add_newline: false
