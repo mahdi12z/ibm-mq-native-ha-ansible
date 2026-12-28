@@ -7,7 +7,10 @@ request=$(realpath -e "${2:?existing Web request}")
 app=$(realpath -e "${3:?private application contract}")
 shift 3
 approval=false
+verify=false
 if [[ ${1:-} == --authorize-tls-refresh ]]; then approval=true; shift; fi
+if [[ ${1:-} == --verify-only ]]; then verify=true; shift; fi
+[[ $approval != true || $verify != true ]] || exit 2
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) exit 2;; esac; done
 cd "$ROOT"
 source bin/operation-lock.sh
@@ -18,6 +21,11 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 .venv/bin/python bin/plan-existing-web-security.py --inventory "$inv" --request "$request" --app-contract "$app" > "$work/vars.json"
 play=(.venv/bin/ansible-playbook -i "$inv/hosts.yml" existing-qm-web-security.yml -e "@$work/vars.json" --ask-vault-pass)
+if [[ $verify == true ]]; then
+  "${play[@]}" -e external_phase=preflight -e external_verify_existing=true "$@"
+  echo 'EXISTING WEB SECURITY VERIFIED'
+  exit 0
+fi
 "${play[@]}" -e external_phase=preflight "$@"
 if [[ $approval != true ]]; then
   echo 'PREFLIGHT ONLY. Explicit --authorize-tls-refresh required for changes.'
