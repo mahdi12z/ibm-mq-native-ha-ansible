@@ -245,7 +245,7 @@
             argv:
               - /usr/bin/python3
               - -c
-              - "{{ lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_app_objects.py') }}"
+              - "{{ lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_app_objects.py') }}"
               - "{{ app_plan | to_json }}"
               - "{{ inventory_hostname }}"
               - "{{ 'verify' if app_complete else ('recover' if app_tls_ready and lookup('ansible.builtin.env', 'MQ_APP_RECOVERY_FINGERPRINT') == app_plan.fingerprint else 'apply') }}"
