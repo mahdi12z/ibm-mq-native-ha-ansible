@@ -338,3 +338,58 @@ For an explicitly approved new batch using the original CA, the
 monitoring roster/federation and Web enrollment in one repeatable command.
 The existing registration-only and managed-existing procedures remain
 available for QMs already created.
+
+### Registered QM missing from the browser
+
+Use the existing verified request in the selected private WORK directory.
+Refresh the Console Manage page, then repeat registration `verify` with the
+current complete inventory. Do not add another definition merely because the
+browser list is temporarily stale. If the entry remains missing, run the
+read-only observer:
+
+```bash
+umask 077
+AUDIT_DIR="$(mktemp -d "$ENV_DIR/web-audit-XXXXXXXX")"
+ansible-playbook -i "$CURRENT/hosts.yml" inspect-existing-qms.yml \
+  -e "mq_audit_report_path=$AUDIT_DIR/report.json" --ask-pass --ask-become-pass
+```
+
+Use the target name and channel from the frozen selected request to inspect
+the current Active only. The following command checks channel status without
+restarting mqweb, refreshing TLS or changing MQ objects:
+
+```bash
+export WEB_STATUS_INPUT="$(mktemp "$ENV_DIR/web-status-XXXXXXXX.json")"
+python - <<'PY'
+import os, json, re, yaml
+from pathlib import Path
+cfg = yaml.safe_load((Path(os.environ["WORK"]) / "existing.yml").read_text())
+qm, channel = cfg["queue_manager"], cfg["web"]["channel_name"]
+if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", qm):
+    raise SystemExit("Invalid QM")
+if not re.fullmatch(r"[A-Z][A-Z0-9_.]{0,19}", channel):
+    raise SystemExit("Invalid Web channel")
+Path(os.environ["WEB_STATUS_INPUT"]).write_text(json.dumps(
+    {"diag_qm": qm, "diag_channel": channel}))
+PY
+ansible -i "$CURRENT/hosts.yml" mq_nodes -b --ask-pass --ask-become-pass \
+  -e "@$WEB_STATUS_INPUT" -m ansible.builtin.shell -a '
+    BIN="{{ mq_install_path }}/bin"
+    QM="{{ diag_qm }}"
+    CH="{{ diag_channel }}"
+    status=$(runuser -u mqm -- "$BIN/dspmq" -m "$QM") || exit 1
+    if ! printf "%s\n" "$status" | grep -F "QMNAME($QM)" | grep -q "STATUS(Running)"; then
+      echo "SKIP: not Active"; exit 0
+    fi
+    printf "DISPLAY CHSTATUS(%s) STATUS\n" "$CH" |
+      runuser -u mqm -- "$BIN/runmqsc" "$QM"
+  '
+```
+
+No running channel instance in a snapshot can also mean that no browser
+connection is currently open. Inspect the UI after opening the selected QM.
+A log code count or the registration list alone cannot establish the cause
+of an authentication failure. Keep raw logs private and share only sanitized
+error codes and relevant evidence. Existing registered QMs must remain
+visible. Do not disable mTLS, CHLAUTH, OAM or TLS peer validation to resolve
+visibility problems.
