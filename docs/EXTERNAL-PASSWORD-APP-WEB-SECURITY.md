@@ -189,3 +189,7 @@ other QM exporters.
 Local tests cover signing, wrong identities, repeat signing and shell syntax.
 Live MQ, Web browser, failover, central scrape and production recovery require
 site acceptance. Checksums and pins do not replace approved CA provenance.
+
+## Site-driven existing QM workflow
+
+Use [Existing QM Web and Monitoring Runbook](EXISTING-QM-WEB-MONITORING-RUNBOOK.md) for the complete site-driven procedure. It preserves supported password or mTLS Application configurations. The workflow requires an existing compatible CMS, CA and healthy Native HA; review the runbook before changes.
