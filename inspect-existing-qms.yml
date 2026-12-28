@@ -1,0 +1,114 @@
+---
+- name: Inspect existing IBM MQ Native HA and Web configuration
+  hosts: "{{ mq_audit_host_group | default('mq_nodes') }}"
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    audit_web_config: >-
+      {{ mq_audit_web_config_path | default(
+           mq_data_root ~ '/web/installations/' ~ mq_installation ~
+           '/remoteqmgrs.json') }}
+  tasks:
+    - name: Require the three-node Native HA inventory and explicit MQ paths
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 3
+          - ansible_play_hosts_all | sort == groups[mq_audit_host_group | default('mq_nodes')] | sort
+          - mq_install_path is defined
+          - mq_data_root is defined
+          - mq_installation is defined
+          - mq_install_path.startswith('/')
+          - mq_data_root.startswith('/')
+          - mq_installation is match('^[A-Za-z0-9_.-]+$')
+    - name: Read local MQ registry, active MQSC metadata and Web registration metadata
+      ansible.builtin.script:
+        cmd: >-
+          bin/inspect_existing_qms.py collect
+          --mq-bin {{ (mq_install_path ~ '/bin') | quote }}
+          --os-user {{ mq_audit_os_user | default('mqm') | quote }}
+          --node {{ inventory_hostname | quote }}
+          --instance {{ mq_audit_instance_name | default(inventory_hostname) | quote }}
+          --web-config {{ audit_web_config | quote }}
+          --monitor-unit-template {{ mq_audit_monitor_unit_template | default('ibm-mq-monitoring@{qm}.timer') | quote }}
+        executable: "{{ mq_audit_python | default('/usr/bin/python3') }}"
+      register: mq_audit_view
+      changed_when: false
+      check_mode: false
+    - name: Build controller-side audit inputs
+      ansible.builtin.set_fact:
+        audit_nodes: >-
+          {{ (audit_nodes | default({})) | combine(
+               {item: hostvars[item].mq_audit_instance_name | default(item)}) }}
+        audit_views: >-
+          {{ (audit_views | default({})) | combine(
+               {item: hostvars[item].mq_audit_view.stdout | from_json}) }}
+      loop: "{{ ansible_play_hosts_all }}"
+      run_once: true
+    - name: Evaluate HA and configuration observations without changing MQ
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/bin/inspect_existing_qms.py"
+          - evaluate
+        stdin: >-
+          {{ {'nodes': audit_nodes, 'views': audit_views,
+              'expectations': mq_audit_expectations | default({})} | to_json }}
+      delegate_to: localhost
+      become: false
+      register: audit_result
+      changed_when: false
+      check_mode: false
+      run_once: true
+    - name: Display review decisions
+      ansible.builtin.debug:
+        msg:
+          qm: "{{ item.key }}"
+          ha: "{{ item.value.ha }}"
+          next_review: "{{ item.value.next_review }}"
+      loop: "{{ (audit_result.stdout | from_json).queue_managers | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      run_once: true
+    - name: Check optional report destination
+      ansible.builtin.stat:
+        path: "{{ mq_audit_report_path }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: audit_destination
+      when: mq_audit_report_path is defined
+      run_once: true
+    - name: Inspect private report directory
+      ansible.builtin.stat:
+        path: "{{ mq_audit_report_path | dirname }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: audit_parent
+      when: mq_audit_report_path is defined
+      run_once: true
+    - name: Refuse to overwrite an existing report or write inside the checkout
+      ansible.builtin.assert:
+        that:
+          - mq_audit_report_path.startswith('/')
+          - mq_audit_report_path | realpath == mq_audit_report_path
+          - not mq_audit_report_path.startswith((playbook_dir | realpath) ~ '/')
+          - audit_parent.stat.isdir | default(false)
+          - not (audit_parent.stat.islnk | default(false))
+          - audit_parent.stat.mode == '0700' 
+          - not audit_destination.stat.exists
+          - not (audit_destination.stat.islnk | default(false))
+      when: mq_audit_report_path is defined
+      run_once: true
+    - name: Save private report on the controller
+      ansible.builtin.copy:
+        content: "{{ audit_result.stdout | from_json | to_nice_json }}"
+        dest: "{{ mq_audit_report_path }}"
+        mode: '0600'
+        force: false
+      delegate_to: localhost
+      become: false
+      when: mq_audit_report_path is defined
+      run_once: true

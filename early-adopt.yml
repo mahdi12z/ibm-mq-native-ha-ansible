@@ -1,0 +1,73 @@
+---
+# Explicit, file-only maintenance. No queue manager or service is restarted.
+- name: Review or normalize early adoption for selected queue managers
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    early_adopt_mode: plan
+    early_adopt_approved: false
+  tasks:
+    - name: Require explicit scope and approval for changes
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - early_adopt_mode in ['plan', 'apply', 'verify', 'rollback']
+          - early_adopt_qms | length > 0
+          - early_adopt_qms | unique | list | length == early_adopt_qms | length
+          - early_adopt_protected_qms | length > 0
+          - early_adopt_qms | intersect(early_adopt_protected_qms) | length == 0
+          - early_adopt_qms | difference(mq_queue_managers | map(attribute='name') | list) | length == 0
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - early_adopt_mode not in ['apply', 'rollback'] or early_adopt_approved | bool
+    - name: Check Native HA health and role agreement before changes
+      ansible.builtin.script:
+        cmd: >-
+          {{ (playbook_dir ~ '/acceptance/check-add-qm.py') | quote }}
+          --inventory-qms {{ (mq_queue_managers | map(attribute='name') | list) | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: ha
+      changed_when: false
+      when: early_adopt_mode in ['plan', 'apply']
+    - name: Require consistent healthy role views
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract', hostvars, 'ha') | map(attribute='stdout') | map('trim') | unique | list | length == 1
+      when: early_adopt_mode in ['plan', 'apply']
+    - name: Check all selected files before any write
+      ansible.builtin.script:
+        cmd: >-
+          {{ (playbook_dir ~ '/bin/early_adopt.py') | quote }}
+          --qm {{ item | quote }} --root {{ mq_data_root | quote }}
+          --bin {{ (mq_install_path ~ '/bin') | quote }}
+          --installation {{ mq_installation | quote }}
+          --state {{ early_adopt_state_dir | quote }}
+          --change-id {{ early_adopt_change_id | quote }}
+          --node {{ inventory_hostname | quote }}
+          --mode {{ ('rollback-plan' if early_adopt_mode == 'rollback' else 'plan') | quote }}
+        executable: /usr/bin/python3
+      loop: "{{ early_adopt_qms }}"
+      changed_when: false
+      when: early_adopt_mode != 'verify'
+    - name: Execute requested file operation
+      ansible.builtin.script:
+        cmd: >-
+          {{ (playbook_dir ~ '/bin/early_adopt.py') | quote }}
+          --qm {{ item | quote }} --root {{ mq_data_root | quote }}
+          --bin {{ (mq_install_path ~ '/bin') | quote }}
+          --installation {{ mq_installation | quote }}
+          --state {{ early_adopt_state_dir | quote }}
+          --change-id {{ early_adopt_change_id | quote }}
+          --node {{ inventory_hostname | quote }}
+          --mode {{ early_adopt_mode | quote }}
+        executable: /usr/bin/python3
+      loop: "{{ early_adopt_qms }}"
+      register: result
+      changed_when: >-
+        early_adopt_mode in ['apply', 'rollback'] and
+        ('"file_changed": true' in result.stdout or
+        (early_adopt_mode == 'rollback' and '"restored": true' in result.stdout))

@@ -32,7 +32,10 @@ def web_plan(base, config):
         "server_ca_sha256", "client_ca_sha256", "node_client_sha256",
         "node_server_sha256", "vault_file",
     }
-    require(set(config) in (keys, keys | {"client_endpoints"}), "Missing or unexpected web config fields")
+    require(keys <= set(config) <= keys | {"client_endpoints", "authorize_security_refresh"},
+            "Missing or unexpected web config fields")
+    require(type(config.get("authorize_security_refresh", False)) is bool,
+            "Explicit boolean Web security refresh approval required")
     require(type(config["authorize_web"]) is bool, "Explicit boolean web approval required")
     require(object_name(config["channel_name"], 20), "Invalid dedicated web channel")
     require(isinstance(config["issuer_cn"], str) and
@@ -135,6 +138,7 @@ def main():
         p["application_channel"] = app["config"]["channel_name"]
         p["application_issuer"] = app["client_issuer"]
         p["application_users"] = [client["name"] for client in app["config"]["clients"]]
+        p["application_authentication"] = app["config"].get("authentication","mtls")
     # Runtime-only for legacy plans; an explicit map is already frozen in base.
     p["remote_admin_identities"] = web_identities(p)
     print(json.dumps({"add_qm_plan": base, "web_plan": p, "web_phase": args.phase}, sort_keys=True))
@@ -147,3 +151,4 @@ if __name__ == "__main__":
     except Exception as exc:
         # Never echo credential content or arbitrary exception arguments.
         raise SystemExit("STOP: web plan rejected (" + type(exc).__name__ + ")")
+

@@ -18,7 +18,10 @@ class ApplicationSigner(unittest.TestCase):
     def test_legacy_endpoint_overlay_bundle_and_resume(self):
         self.bundle(True)
 
-    def bundle(self, legacy):
+    def test_password_bundle_without_client_key_or_csr(self):
+        self.bundle(False, password=True)
+
+    def bundle(self, legacy, password=False):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); state=root/'add'; state.mkdir(mode=0o700)
             (state/'csr').mkdir(mode=0o700)
@@ -44,15 +47,21 @@ class ApplicationSigner(unittest.TestCase):
             for n,h in nodes.items(): csr(state/'csr'/(n+'.csr'),h['replication_address'])
             replication_sign(state,rp,rk)
             cfg={'authorize_application':True,'listener_name':'L.TEST','channel_name':'C.TEST','queues':[{'name':'Q.TEST','max_depth':100}],'clients':[{'name':'futureuser','permissions':{'Q.TEST':['put']}}],'server_ca_sha256':fingerprint(sc),'client_ca_sha256':fingerprint(cc)}
+            if password:
+                cfg.update(authentication='os_password', reuse_existing_users=['futureuser'])
             if legacy: cfg['client_endpoints']=endpoints
             p=application_plan(base,cfg); app=Path(p['state_dir']); app.mkdir(mode=0o700); (app/'csr').mkdir(mode=0o700)
             write_new(app/'app-plan.json',json.dumps(p).encode())
             for n,h in nodes.items(): csr(app/'csr'/('server-'+n+'.csr'),endpoints[n])
             clients=root/'clients'; clients.mkdir(mode=0o700); obj=csr(clients/'client-futureuser.csr','futureuser')
-            args=(p,sp,sk,cp,ck,clients,90)
+            args=(p,sp,sk,cp,None,None,90) if password else (p,sp,sk,cp,ck,clients,90)
             with self.assertRaises(ValueError): issue(obj,cc,serialization.load_pem_private_key(ck.read_bytes(),None),'wrong',None,'clientAuth',90)
             self.assertEqual(sign(*args),'SIGNING COMPLETE')
             self.assertTrue(sign(*args).startswith('UNCHANGED'))
             with self.assertRaises(ValueError): sign(*args[:-1],91)
-            (app/'signed'/'client-futureuser.crt').unlink()
+            if password:
+                self.assertFalse((app/'signed'/'client-futureuser.crt').exists())
+                (app/'signed'/'server-host-0.crt').unlink()
+            else:
+                (app/'signed'/'client-futureuser.crt').unlink()
             with self.assertRaises(ValueError): sign(*args)

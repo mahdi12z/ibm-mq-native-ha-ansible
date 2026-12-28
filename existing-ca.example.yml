@@ -1,0 +1,18 @@
+# Private controller configuration. Copy outside Git and replace every value.
+# Pins must be independently approved SHA256 DER fingerprints, lowercase hex.
+replication:
+  certificate: /absolute/path/to/existing/replication.crt
+  private_key: /absolute/path/to/existing/replication.key
+  sha256: REPLACE_WITH_APPROVED_SHA256
+application_server:
+  certificate: /absolute/path/to/existing/application-server.crt
+  private_key: /absolute/path/to/existing/application-server.key
+  sha256: REPLACE_WITH_APPROVED_SHA256
+application_client:
+  certificate: /absolute/path/to/existing/application-client.crt
+  private_key: /absolute/path/to/existing/application-client.key
+  sha256: REPLACE_WITH_APPROVED_SHA256
+remote_admin:
+  certificate: /absolute/path/to/existing/remote-admin.crt
+  private_key: /absolute/path/to/existing/remote-admin.key
+  sha256: REPLACE_WITH_APPROVED_SHA256

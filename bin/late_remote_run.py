@@ -22,6 +22,13 @@ import jsonschema
 PHASES = ('prepared', 'signed', 'import-started', 'verified')
 
 
+def application_leaf_paths(signed, app):
+    """Only mTLS application identities have issued client certificates."""
+    if app.get('authentication', 'mtls') == 'os_password':
+        return []
+    return [signed/('client-'+u['name']+'.crt') for u in app['clients']]
+
+
 def inputs(a):
     private_location(a.inventory)
     for path in (a.inventory/'hosts.yml', a.inventory/'group_vars/all/site.yml',
@@ -57,7 +64,7 @@ def inputs(a):
     existing = [state/'signed'/'replication-ca.crt', signed/'server-ca.crt', signed/'client-ca.crt']
     existing += [state/'signed'/(n+'.crt') for n in base['nodes']]
     existing += [signed/('server-'+n+'.crt') for n in base['nodes']]
-    existing += [signed/('client-'+u['name']+'.crt') for u in app['clients']]
+    existing += application_leaf_paths(signed, app)
     require(all(spki(read(secure_file(f))) != spki(ca) for f in existing), 'Remote CA key reuse')
     for n in base['nodes']:
         jsonschema.validate(ccdt(p), load(secure_file(state/'application'/('ccdt-schema-'+n+'.json'))))

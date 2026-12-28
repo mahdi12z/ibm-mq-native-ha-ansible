@@ -11,7 +11,7 @@
         that:
           - not ansible_check_mode
           - web_phase in ['secure', 'apply', 'verify']
-          - web_phase != 'secure' or web_security_refresh_authorized | default(false) | bool
+          - web_phase != 'secure' or (web_security_preflight_only | default(false) | bool) or (web_security_refresh_authorized | default(false) | bool)
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
     - name: Resolve approved Web identity map before any enrollment
@@ -55,7 +55,7 @@
         that:
           - not ansible_check_mode
           - web_phase in ['secure', 'apply', 'verify']
-          - web_phase != 'secure' or web_security_refresh_authorized | default(false) | bool
+          - web_phase != 'secure' or (web_security_preflight_only | default(false) | bool) or (web_security_refresh_authorized | default(false) | bool)
           - web_plan.base == add_qm_plan
           - groups.mq_nodes | length == 3
           - ansible_play_hosts_all | sort == groups.mq_nodes | sort
@@ -118,7 +118,7 @@
     - name: Verify the certificate-only bridge and per-node public certificate pins without mutating security
       ansible.builtin.command:
         argv: >-
-          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
                '--plan', web_plan | to_json, '--node', inventory_hostname,
                '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
                '--mq-installation', mq_installation]

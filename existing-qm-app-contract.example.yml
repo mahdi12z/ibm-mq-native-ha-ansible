@@ -1,0 +1,5 @@
+# Observed existing App configuration. This does not authorize App changes.
+authentication: os_password
+application_channel: REPLACE.APP.SVRCONN
+application_users:
+  - replaceapp

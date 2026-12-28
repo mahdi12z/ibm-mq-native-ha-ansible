@@ -210,16 +210,84 @@ def main():
     parser.add_argument('--keyfile', type=Path, required=True)
     parser.add_argument('--qm', required=True)
     parser.add_argument('--check-existing', action='store_true')
+    parser.add_argument('--managed-action', choices=['apply','rollback','probe'])
+    parser.add_argument('--ownership')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,47}', args.qm) or not all(p.is_absolute() for p in (args.bin_dir,args.remote_dir,args.config,args.keyfile)):
         return 2
     args.name = args.qm + '-remote'
     try:
         with registration_lock(args.config):
+            if args.managed_action:
+                return managed_registration(args)
             return register(args)
     except BlockingIOError:
         print("REGISTER_STOP=local_registration_busy")
         return 11
+
+
+def ownership_marker(args):
+    """Journal only registrations absent before our first write; never claim an existing entry."""
+    if not re.fullmatch(r'[a-f0-9]{64}', args.ownership or ''):
+        raise ValueError('Invalid registration ownership')
+    directory = args.remote_dir
+    st = directory.lstat()
+    if directory.resolve() != directory or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+        raise ValueError('Unsafe ownership directory')
+    path = directory / '.existing-web-registration.json'
+    expected = {'registration_id': args.ownership, 'name': args.name}
+    if path.exists() or path.is_symlink():
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1 or st.st_mode & 0o077:
+            raise ValueError('Unsafe registration journal')
+        if json.loads(path.read_text()) != expected:
+            raise ValueError('Registration journal belongs to another plan')
+        return path, expected, True
+    return path, expected, False
+
+
+def managed_registration(args):
+    if args.check_existing:
+        raise ValueError('Conflicting registration mode')
+    path, expected, owned = ownership_marker(args)
+    state = verify_existing(args)
+    if state not in (0, 10):
+        return state
+    if args.managed_action == 'probe':
+        return state
+    if args.managed_action == 'rollback':
+        if not owned:
+            print('NO OWNED REGISTRATION TO REMOVE')
+            return 0
+        if state == 10:
+            path.unlink()
+            print('NO OWNED REGISTRATION TO REMOVE')
+            return 0
+        # A shared file must never be restored from an old whole-file backup.
+        result = subprocess.run([str(args.bin_dir/'setmqweb'), 'remote', '-uniqueName', args.name, '-d'],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, check=False)
+        if result.returncode or verify_existing(args) != 10:
+            print('ROLLBACK_STOP=delete_not_verified')
+            return 5
+        path.unlink()
+        print('OWNED REGISTRATION REMOVED')
+        return 0
+    if state == 0:
+        print('EXISTING REMOTE DEFINITION PRESERVED')
+        return 0
+    if not owned:
+        fd = os.open(path, os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            json.dump(expected,f,sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        dirfd = os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    # Caller holds the per-node shared registration lock.
+    return register(args)
 
 
 def register(args):

@@ -1,0 +1,105 @@
+---
+# Restricted adoption: password App, canonical application CMS and pre-provisioned
+# node-local Web JKS. Invoke only through bin/existing-qm-web-security.sh.
+- name: Load encrypted Web credentials
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - external_phase in ['preflight', 'enroll']
+          - external_phase != 'enroll' or (external_tls_approved | default(false) | bool)
+          - groups.mq_nodes | length == 3
+          - external_web_plan.application_authentication in ['os_password', 'mtls']
+    - ansible.builtin.include_vars:
+        file: "{{ external_web_plan.config.vault_file }}"
+        name: external_vault
+      no_log: true
+    - ansible.builtin.assert:
+        that:
+          - external_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+          - external_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
+      no_log: true
+
+- name: Validate and enroll only dedicated Web security
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    web_plan: "{{ external_web_plan }}"
+    qm: "{{ web_plan.base.qm }}"
+    remote_jks_password: "{{ (hostvars.localhost.external_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
+    verifier: >-
+      {{ (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~
+          ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')) }}
+    verify_args: >-
+      {{ ['/usr/bin/python3','-c',
+          'import sys; exec(compile(sys.argv.pop(1), "external-web", "exec"), {"__name__":"external_security_entry"})',
+          verifier, '--plan', web_plan | to_json, '--node', inventory_hostname,
+          '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
+          '--mq-installation', mq_installation] }}
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - mq_queue_managers | map(attribute='name') | list | sort == external_web_qms | sort
+          - web_plan.base.nodes.keys() | list | sort == groups.mq_nodes | sort
+    - name: Read all local HA roles
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --inventory-qms {{ external_web_qms | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: ha
+      changed_when: false
+    - ansible.builtin.set_fact:
+        external_roles: "{{ ha.stdout | trim | from_json }}"
+    - ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract', hostvars, 'external_roles') | unique | list | length == 1
+      run_once: true
+    - ansible.builtin.set_fact:
+        active_node: "{{ external_roles[qm.name] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | first }}"
+    - name: Verify existing JKS and inspect CMS, App and Web policies before writes
+      ansible.builtin.command:
+        argv: "{{ verify_args + ['--security-preflight'] + (['--resume-security'] if external_verify_existing | default(false) | bool else []) + (['--active'] if inventory_hostname == active_node else []) }}"
+        expand_argument_vars: false
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      register: preflight
+      changed_when: false
+      failed_when: false
+      no_log: true
+    - name: Require all preflights
+      ansible.builtin.assert:
+        that:
+          - preflight.rc == 0
+          - "'WEB SECURITY PREFLIGHT VERIFIED' in preflight.stdout"
+        fail_msg: >-
+          Security preflight failed. Preserve state. Safe stage:
+          {{ preflight.stdout | default('') | regex_search('WEB_PREFLIGHT_STOP=[a-z_]+') | default('unknown', true) }}
+    - name: Import approved public remote CA into existing CMS
+      ansible.builtin.command:
+        argv: "{{ verify_args + ['--cms-enroll'] + (['--active'] if inventory_hostname == active_node else []) }}"
+        expand_argument_vars: false
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      throttle: 1
+      no_log: true
+      when: external_phase == 'enroll'
+    - name: Add dedicated Web channel and OAM on the current Active
+      ansible.builtin.command:
+        argv: "{{ verify_args + ['--authorize-active', '--active'] }}"
+        expand_argument_vars: false
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      no_log: true
+      when: external_phase == 'enroll' and inventory_hostname == active_node

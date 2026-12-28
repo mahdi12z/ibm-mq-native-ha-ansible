@@ -1,0 +1,203 @@
+---
+# Registration-only adoption of pre-provisioned, certificate-verified Web security.
+# Use bin/existing-qm-web.sh; do not invoke directly with invented plan fields.
+- name: Validate existing Web registration inputs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Validate explicit phase and scope
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - existing_web_phase in ['apply', 'verify', 'rollback']
+          - groups.mq_nodes | length == 3
+          - existing_web_plan.base.nodes.keys() | list | sort == groups.mq_nodes | sort
+          - existing_web_plan.base.qm.name in existing_web_qms
+    - name: Load encrypted original Vault
+      ansible.builtin.include_vars:
+        file: "{{ existing_web_plan.config.vault_file }}"
+        name: existing_web_vault
+      no_log: true
+    - name: Verify exact per-node credential map
+      ansible.builtin.assert:
+        that:
+          - existing_web_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+          - existing_web_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
+      no_log: true
+
+- name: Register an existing Native HA QM without changing application or replication
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    web_plan: "{{ existing_web_plan }}"
+    qm: "{{ web_plan.base.qm }}"
+    release_state_dir: "{{ web_plan.state_dir }}"
+    mqweb_pki_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security"
+    remote_dir: "{{ mqweb_pki_dir }}/remote/{{ qm.name }}"
+    remote_jks_password: "{{ (hostvars.localhost.existing_web_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
+    registration_args:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', playbook_dir + '/bin/register_remote.py') }}"
+      - --bin-dir
+      - "{{ mq_install_path }}/bin"
+      - --remote-dir
+      - "{{ remote_dir }}"
+      - --config
+      - "{{ mq_data_root }}/web/installations/{{ mq_installation }}/remoteqmgrs.json"
+      - --keyfile
+      - "{{ mqweb_pki_dir }}/remote-key"
+      - --qm
+      - "{{ qm.name }}"
+      - --ownership
+      - "{{ web_plan.registration_id }}"
+  tasks:
+    - name: Require complete current inventory and selected QM
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - mq_queue_managers | map(attribute='name') | list | sort == existing_web_qms | sort
+          - qm in mq_queue_managers
+    - name: Read current complete Native HA registry and health
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --inventory-qms {{ existing_web_qms | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: ha
+      changed_when: false
+    - ansible.builtin.set_fact:
+        existing_roles: "{{ ha.stdout | trim | from_json }}"
+    - name: Require independent agreement
+      ansible.builtin.assert:
+        that:
+          - groups.mq_nodes | map('extract', hostvars, 'existing_roles') | unique | list | length == 1
+      run_once: true
+    - ansible.builtin.set_fact:
+        active_node: "{{ existing_roles[qm.name] | dict2items | selectattr('value','equalto','Active') | map(attribute='key') | first }}"
+    - name: Resolve all approved CCDT names on every Web backend
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, "{{ (web_plan.config.client_endpoints[item] if web_plan.config.client_endpoints is defined else web_plan.base.nodes[item].mq_client_connection_host) }}"]
+      loop: "{{ groups.mq_nodes | sort }}"
+      register: web_dns
+      changed_when: false
+    - ansible.builtin.assert:
+        that: item.stdout_lines | map('regex_replace','\s.*$','') | unique | list | length == 1
+      loop: "{{ web_dns.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - ansible.builtin.set_fact:
+        web_dns_addresses: "{{ web_dns.results | map(attribute='stdout_lines') | map('first') | map('regex_replace','\\s.*$','') | list }}"
+    - ansible.builtin.setup:
+        gather_subset: [network]
+    - ansible.builtin.assert:
+        that:
+          - web_dns_addresses | unique | list | length == 3
+          - groups.mq_nodes | map('extract',hostvars,'web_dns_addresses') | unique | list | length == 1
+          - web_dns_addresses[(groups.mq_nodes | sort).index(inventory_hostname)] in ansible_facts.all_ipv4_addresses
+    - name: Verify locked and isolated bridge identities
+      ansible.builtin.script:
+        cmd: "bin/add_qm_app_users.py {{ item | quote }} verify"
+        executable: /usr/bin/python3
+      loop: "{{ web_plan.remote_admin_identities | dictsort | map(attribute=1) | list }}"
+      changed_when: false
+    - name: Verify live security, CMS, JKS, CCDT schema and exact channel before registration
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/python3','-c','import sys; exec(compile(sys.argv.pop(1), "existing-web", "exec"), {"__name__":"existing_web_entry"})',
+              (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+              '--plan', web_plan | to_json, '--node', inventory_hostname, '--mq-bin', mq_install_path + '/bin',
+              '--mq-data-root', mq_data_root, '--mq-installation', mq_installation] + (['--active'] if inventory_hostname == active_node else []) }}
+        expand_argument_vars: false
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      changed_when: false
+      no_log: true
+      register: security_probe
+      failed_when: false
+      when: existing_web_phase != 'rollback'
+    - name: Require security preflight on all peers
+      ansible.builtin.assert:
+        that:
+          - security_probe.rc == 0
+          - "'WEB PREFLIGHT VERIFIED' in security_probe.stdout"
+        fail_msg: "Existing security preflight failed; do not change application policy or trust implicitly."
+      when: existing_web_phase != 'rollback'
+    - name: Check selected registration and journal under the shared registration lock
+      ansible.builtin.command:
+        argv: "{{ registration_args + ['--managed-action','probe'] }}"
+      become_user: mqm
+      no_log: true
+      changed_when: false
+      failed_when: false
+      register: registration_probe
+    - ansible.builtin.assert:
+        that:
+          - registration_probe.rc in [0,10]
+          - existing_web_phase != 'verify' or registration_probe.rc == 0
+    - name: Verify actual CCDT before preserving an existing registration
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/ccdt.json"
+        checksum_algorithm: sha256
+        follow: false
+      register: existing_ccdt
+    - ansible.builtin.assert:
+        that:
+          - not existing_ccdt.stat.exists or existing_ccdt.stat.isreg | default(false)
+          - not existing_ccdt.stat.exists or existing_ccdt.stat.checksum == web_plan.ccdt_sha256
+          - registration_probe.rc != 0 or existing_ccdt.stat.exists
+    - name: Probe listener on the agreed Active from every backend
+      ansible.builtin.wait_for:
+        host: "{{ (web_plan.config.client_endpoints[active_node] if web_plan.config.client_endpoints is defined else web_plan.base.nodes[active_node].mq_client_connection_host) }}"
+        port: "{{ qm.listener_port }}"
+        timeout: 30
+        connect_timeout: 3
+      when: existing_web_phase != 'rollback'
+    - name: Install only absent CCDT on approved registration
+      ansible.builtin.copy:
+        src: "{{ release_state_dir }}/{{ qm.name }}.web.ccdt.json"
+        dest: "{{ remote_dir }}/ccdt.json"
+        owner: mqm
+        group: mqm
+        mode: '0600'
+        force: false
+      when: existing_web_phase == 'apply' and not existing_ccdt.stat.exists
+    - name: Apply or rollback only selected registration (never touch shared keys or other definitions)
+      ansible.builtin.command:
+        argv: "{{ registration_args + ['--managed-action', existing_web_phase] }}"
+        stdin: "{{ remote_jks_password }}"
+        stdin_add_newline: false
+      become_user: mqm
+      no_log: true
+      register: registration_change
+      changed_when: "'REGISTER_RC=' in registration_change.stdout or 'OWNED REGISTRATION REMOVED' in registration_change.stdout"
+      when: existing_web_phase in ['apply','rollback']
+    - name: Verify exact registered definition
+      ansible.builtin.include_tasks: tasks/remote-readback.yml
+      when: existing_web_phase != 'rollback'
+    - name: Report live role and registration outcome (not UI authentication proof)
+      ansible.builtin.debug:
+        msg:
+          queue_manager: "{{ qm.name }}"
+          active: "{{ active_node }}"
+          action: "{{ existing_web_phase }}"
+          authenticated_console_connection: not_verified
+    - name: Re-read complete native HA health after registration
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --inventory-qms {{ existing_web_qms | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: after_ha
+      changed_when: false
+    - name: Detect role movement during the transaction; repeat read-only verification if needed
+      ansible.builtin.assert:
+        that: (after_ha.stdout | trim | from_json) == existing_roles

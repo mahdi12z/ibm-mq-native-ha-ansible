@@ -1,0 +1,193 @@
+---
+# Invoke only through bin/bootstrap-existing-web.sh. New node-local stores only.
+- name: Load approved Web Vault
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - bootstrap_phase in ['prepare', 'import']
+          - bootstrap_authorized | default(false) | bool
+          - bootstrap.identities.keys() | list | sort == groups.mq_nodes | sort
+    - ansible.builtin.include_vars:
+        file: "{{ bootstrap.vault }}"
+        name: bootstrap_vault
+      no_log: true
+    - ansible.builtin.assert:
+        that:
+          - bootstrap_vault.mqweb_keystore_passwords.keys() | list | sort == groups.mq_nodes | sort
+          - bootstrap_vault.mqweb_keystore_passwords.values() | select('match', '^[A-Za-z0-9_-]{24,}$') | list | length == 3
+      no_log: true
+    - name: Validate signed public certificates before import
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/bin/external-web-pki.py"
+          - verify
+          - --inventory
+          - "{{ bootstrap.inventory }}"
+          - --draft
+          - "{{ bootstrap.draft }}"
+          - --contract
+          - "{{ bootstrap.contract }}"
+          - --days
+          - "{{ bootstrap.days | string }}"
+      changed_when: false
+      when: bootstrap_phase == 'import'
+
+- name: Prepare or import isolated Web keys without changing App
+  hosts: mq_nodes
+  become: true
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  vars:
+    qm: {name: "{{ bootstrap.qm }}"}
+    release_state_dir: "{{ bootstrap.state }}/bootstrap"
+    remote_dir: "{{ mq_data_root }}/web/installations/{{ mq_installation }}/servers/mqweb/fourvm-security/remote/{{ qm.name }}"
+    remote_jks_password: "{{ (hostvars.localhost.bootstrap_vault.mqweb_keystore_passwords[inventory_hostname] ~ ':remote:' ~ qm.name) | hash('sha256') }}"
+    web_bridge_identity: "{{ bootstrap.identities[inventory_hostname] }}"
+    endpoint:
+      key: "{{ inventory_hostname }}"
+      value:
+        cn: "{{ web_bridge_identity }}"
+        trust_domain: "remote-admin-{{ qm.name }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | sort == groups.mq_nodes | sort
+          - bootstrap.identities.keys() | list | sort == groups.mq_nodes | sort
+          - mq_queue_managers | map(attribute='name') | list | sort == bootstrap.qms | sort
+    - name: Verify complete Native HA registry and synchronized roles
+      ansible.builtin.script:
+        cmd: >-
+          acceptance/check-add-qm.py --inventory-qms {{ bootstrap.qms | to_json | quote }}
+          --nodes {{ groups.mq_nodes | to_json | quote }}
+          --local {{ inventory_hostname | quote }} --mq-path {{ mq_install_path | quote }}
+        executable: /usr/bin/python3
+      register: bootstrap_ha
+      changed_when: false
+    - ansible.builtin.set_fact:
+        bootstrap_roles: "{{ bootstrap_ha.stdout | trim | from_json }}"
+    - ansible.builtin.assert:
+        that: groups.mq_nodes | map('extract',hostvars,'bootstrap_roles') | unique | list | length == 1
+      run_once: true
+    - name: Require existing isolated Web identities
+      ansible.builtin.script:
+        cmd: "bin/add_qm_app_users.py {{ item | quote }} verify"
+        executable: /usr/bin/python3
+      loop: "{{ bootstrap.identities | dictsort | map(attribute=1) | list }}"
+      changed_when: false
+    - name: Inspect installed Web security root
+      ansible.builtin.stat:
+        path: "{{ remote_dir | dirname | dirname }}"
+        follow: false
+      register: security_root
+    - name: Require an existing canonical Web security root
+      ansible.builtin.command:
+        argv: [realpath, -e, "{{ remote_dir | dirname | dirname }}"]
+      register: resolved_security_root
+      changed_when: false
+    - ansible.builtin.assert:
+        that:
+          - security_root.stat.isdir | default(false)
+          - not (security_root.stat.islnk | default(false))
+          - resolved_security_root.stdout == (remote_dir | dirname | dirname)
+    - name: Inspect remote parent before optional creation
+      ansible.builtin.stat:
+        path: "{{ remote_dir | dirname }}"
+        follow: false
+      register: initial_parent
+    - name: Create absent remote parent without changing an existing directory
+      ansible.builtin.file:
+        path: "{{ remote_dir | dirname }}"
+        state: directory
+        owner: mqm
+        group: mqm
+        mode: '0700'
+      when:
+        - bootstrap_phase == 'prepare'
+        - not initial_parent.stat.exists
+        - not (initial_parent.stat.islnk | default(false))
+    - name: Check existing Web parent without following links
+      ansible.builtin.stat:
+        path: "{{ remote_dir | dirname }}"
+        follow: false
+      register: web_parent
+    - name: Resolve the Web parent
+      ansible.builtin.command:
+        argv: [realpath, -e, "{{ remote_dir | dirname }}"]
+      register: resolved_parent
+      changed_when: false
+    - ansible.builtin.assert:
+        that:
+          - web_parent.stat.isdir | default(false)
+          - not web_parent.stat.islnk | default(false)
+          - resolved_parent.stdout == (remote_dir | dirname)
+    - name: Inspect dedicated Web directory
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}"
+        follow: false
+      register: remote_directory
+    - name: Inspect dedicated files
+      ansible.builtin.stat:
+        path: "{{ remote_dir }}/{{ item }}"
+        follow: false
+      loop: [client.jks, request.csr, trust.jks, ca.crt, leaf.crt, server-ca.crt]
+      register: remote_files
+    - name: Refuse existing or partial stores on prepare
+      ansible.builtin.assert:
+        that:
+          - not remote_directory.stat.exists
+          - not remote_directory.stat.islnk | default(false)
+      when: bootstrap_phase == 'prepare'
+    - name: Require only prepared key and CSR on import
+      ansible.builtin.assert:
+        that:
+          - remote_directory.stat.isdir | default(false)
+          - not remote_directory.stat.islnk | default(false)
+          - remote_directory.stat.pw_name == 'mqm'
+          - remote_directory.stat.mode == '0700'
+          - remote_files.results[0].stat.isreg | default(false)
+          - remote_files.results[1].stat.isreg | default(false)
+          - not (remote_files.results | selectattr('stat.islnk','defined') | selectattr('stat.islnk') | list | length)
+          - not remote_files.results[2].stat.exists
+          - not remote_files.results[3].stat.exists
+          - not remote_files.results[4].stat.exists
+          - not remote_files.results[5].stat.exists
+      when: bootstrap_phase == 'import'
+    - name: Generate key and CSR locally on each MQ node
+      ansible.builtin.include_tasks: tasks/remote-csr.yml
+      when: bootstrap_phase == 'prepare'
+    - name: Restrict node-local key and CSR permissions
+      ansible.builtin.file:
+        path: "{{ remote_dir }}/{{ item }}"
+        owner: mqm
+        group: mqm
+        mode: '0600'
+        follow: false
+      loop: [client.jks, request.csr]
+      when: bootstrap_phase == 'prepare'
+    - name: Restrict controller CSR permissions
+      ansible.builtin.file:
+        path: "{{ release_state_dir }}/csr/{{ inventory_hostname }}.csr"
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      when: bootstrap_phase == 'prepare'
+    - name: Import signed public certificate and create dedicated truststore
+      ansible.builtin.include_tasks: tasks/remote-receive.yml
+      vars:
+        endpoint_qm: "{{ qm.name }}"
+      when: bootstrap_phase == 'import'
+    - name: Restrict imported truststore permissions
+      ansible.builtin.file:
+        path: "{{ remote_dir }}/trust.jks"
+        owner: mqm
+        group: mqm
+        mode: '0600'
+        follow: false
+      when: bootstrap_phase == 'import'

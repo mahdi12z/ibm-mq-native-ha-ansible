@@ -112,3 +112,14 @@ class RemoteRunner(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class ApplicationLeafPaths(unittest.TestCase):
+    def test_password_mode_has_no_client_leaf(self):
+        self.assertEqual(runner.application_leaf_paths(Path('/signed'), {
+            'authentication': 'os_password', 'clients': [{'name': 'appuser'}]}), [])
+
+    def test_mtls_and_legacy_keep_client_leaves(self):
+        for mode in ({}, {'authentication': 'mtls'}):
+            self.assertEqual(runner.application_leaf_paths(Path('/signed'), dict(
+                mode, clients=[{'name': 'appuser'}])), [Path('/signed/client-appuser.crt')])

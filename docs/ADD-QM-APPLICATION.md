@@ -96,3 +96,27 @@ Web OAM must be separately provisioned and verified for this new QM before
 does not create them implicitly or relax access. Existing bridge identities and
 certificates must match the immutable identity mapping. See
 [WEB-CONSOLE.md](WEB-CONSOLE.md) and [STAGE10-INTEGRATION.md](STAGE10-INTEGRATION.md).
+
+## Explicit reuse of a locked application identity
+
+For approved shared application identities, add an optional
+`reuse_existing_users` list to the private application request. Every entry
+must also appear in `clients` with explicit queue permissions. The default
+remains creation of new dedicated users. Reuse verifies the existing locked,
+non-interactive system account and primary group on every node and never
+creates or modifies that account. A missing or incompatible account stops
+preparation. Review existing effective MQ authorities across all QMs before
+approval. Sharing an identity increases the impact of credential compromise.
+Application certificates must still satisfy the approved client CA and CN
+policy. Retain client private keys at the client. Do not change an already
+frozen request or checkpoint to enable reuse.
+
+
+## Optional Linux OS password authentication
+
+The default workflow remains mTLS. For a new QM, an explicit
+`authentication: os_password` request can reuse approved existing restricted
+OS identities and require MQCSP passwords over TLS. See
+[OS application passwords](OS-APPLICATION-PASSWORDS.md) for prerequisites,
+limitations, Web mTLS separation and live acceptance. Frozen plans cannot be
+edited to change authentication mode.

@@ -34,6 +34,11 @@ def validated(p):
         require(safe_object(entry["name"],48) and entry["name"] not in queues
                 and type(entry["max_depth"]) is int and 1<=entry["max_depth"]<=999999999,"Invalid queue")
         queues.add(entry["name"])
+    auth=cfg.get("authentication","mtls")
+    require(auth in {"mtls","os_password"},"Unsupported authentication mode")
+    if auth=="os_password":
+        require(set(cfg.get("reuse_existing_users",[]))=={u["name"] for u in cfg["clients"]},
+                "Password identities must be explicitly reused")
     identities=runtime(p)
     blocked=RESERVED|set(identities.values())
     users=set()
@@ -57,12 +62,17 @@ def commands(p, qm_dir):
     repo=str(directory/"ssl"/"application"/"keystore")
     # Deny unspecified and default admin channels, then allow only approved certificate DN+issuer.
     deny_names=["*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel]
+    password_mode=cfg.get("authentication","mtls")=="os_password"
+    tls_client_auth="OPTIONAL" if password_mode else "REQUIRED"
     out=[f"ALTER QMGR CHLAUTH(ENABLED) SSLKEYR('{repo}') CERTLABL('qm-application')",
-         f"DEFINE CHANNEL('{channel}') CHLTYPE(SVRCONN) TRPTYPE(TCP) SSLCIPH('ANY_TLS12') SSLCAUTH(REQUIRED) MCAUSER('nobody')"]
+         f"DEFINE CHANNEL('{channel}') CHLTYPE(SVRCONN) TRPTYPE(TCP) SSLCIPH('ANY_TLS12') SSLCAUTH({tls_client_auth}) MCAUSER('nobody')"]
     out += [f"SET CHLAUTH('{name}') TYPE(ADDRESSMAP) ADDRESS('*') USERSRC(NOACCESS) ACTION(REPLACE)" for name in deny_names]
     for user in cfg["clients"]:
         name=user["name"]
-        out += [f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={name}') SSLCERTI('{p['client_issuer']}') USERSRC(MAP) MCAUSER('{name}') CHCKCLNT(ASQMGR) ACTION(ADD)"]
+        if password_mode:
+            out += [f"SET CHLAUTH('{channel}') TYPE(USERMAP) CLNTUSER('{name}') USERSRC(MAP) MCAUSER('{name}') CHCKCLNT(REQUIRED) ACTION(ADD)"]
+        else:
+            out += [f"SET CHLAUTH('{channel}') TYPE(SSLPEERMAP) SSLPEER('CN={name}') SSLCERTI('{p['client_issuer']}') USERSRC(MAP) MCAUSER('{name}') CHCKCLNT(ASQMGR) ACTION(ADD)"]
     out += [f"DEFINE QLOCAL('{x['name']}') DEFPSIST(YES) MAXDEPTH({x['max_depth']})" for x in cfg["queues"]]
     out += [f"DEFINE LISTENER('{listener}') TRPTYPE(TCP) PORT({q['listener_port']}) CONTROL(MANUAL)"]
     return out
@@ -113,6 +123,26 @@ def check_conn_auth(qm,local):
     require(info.get("AUTHTYPE")=="IDPWOS" and info.get("CHCKCLNT") in {"OPTIONAL","REQDADM"},
             "Existing authentication policy is not compatible with certificate-only nonprivileged client; no weakening")
 
+def check_auth(p,local):
+    cfg,q=validated(p); qm=q["name"]
+    if cfg.get("authentication","mtls")!="os_password":
+        return check_conn_auth(qm,local)
+    auth=fields(mqsc(qm,local,"DISPLAY QMGR CONNAUTH")).get("CONNAUTH","")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,48}",auth),"Unrecognized CONNAUTH")
+    info=fields(mqsc(qm,local,f"DISPLAY AUTHINFO('{auth}') AUTHTYPE CHCKCLNT ADOPTCTX"))
+    require(info.get("AUTHTYPE")=="IDPWOS" and info.get("ADOPTCTX")=="YES"
+            and info.get("CHCKCLNT") in {"OPTIONAL","REQDADM"},
+            "Password mode requires IDPWOS and ADOPTCTX(YES); no global policy changes")
+    # Require an explicit on-disk setting. Operators must also verify it is effective
+    # after any required QM restart in a qualified change window.
+    ini=qm_data_dir(qm)/"qm.ini"
+    require(ini.is_file() and not ini.is_symlink(),"Missing or unsafe qm.ini")
+    sections=re.split(r"(?m)^([A-Za-z][A-Za-z0-9]*):\s*(?:#.*)?$",ini.read_text())
+    channels=[sections[i+1] for i in range(1,len(sections)-1,2) if sections[i].lower()=="channels"]
+    require(len(channels)==1,"Require one Channels stanza")
+    values=re.findall(r"(?im)^\s*ChlauthEarlyAdopt\s*=\s*([^#\s]+)\s*(?:#.*)?$",channels[0])
+    require(values==["Y"],"Password mode requires explicit ChlauthEarlyAdopt=Y; review effective settings")
+
 def check_fresh(qm,local):
     for query,key in (("DISPLAY CHANNEL(*) CHLTYPE","CHANNEL"),
                       ("DISPLAY LISTENER(*) TRPTYPE","LISTENER")):
@@ -161,14 +191,14 @@ def grant_or_verify(p,local,apply):
 
 def verify(p,local,control):
     cfg,q=validated(p);qm=q["name"];channel=cfg["channel_name"];listener=cfg["listener_name"]
-    check_conn_auth(qm,local)
+    check_auth(p,local)
     expected_key_repo = str(qm_data_dir(qm)/"ssl"/"application"/"keystore")
     require_attrs(mqsc(qm,local,"DISPLAY QMGR CHLAUTH SSLKEYR CERTLABL"),
                   {"CHLAUTH":"ENABLED","SSLKEYR":expected_key_repo,
                    "CERTLABL":"qm-application"})
     require_attrs(mqsc(qm,local,f"DISPLAY CHANNEL('{channel}') CHLTYPE TRPTYPE SSLCIPH SSLCAUTH MCAUSER"),
                   {"CHANNEL":channel,"CHLTYPE":"SVRCONN","TRPTYPE":"TCP","SSLCIPH":"ANY_TLS12",
-                   "SSLCAUTH":"REQUIRED","MCAUSER":"nobody"})
+                   "SSLCAUTH":("OPTIONAL" if cfg.get("authentication","mtls")=="os_password" else "REQUIRED"),"MCAUSER":"nobody"})
     # Read exact rule sets. Unexpected mappings are a stop condition.
     for name in ("*","SYSTEM.*","SYSTEM.ADMIN.SVRCONN","SYSTEM.DEF.SVRCONN",channel):
         text=mqsc(qm,local,f"DISPLAY CHLAUTH('{name}') ALL")
@@ -177,12 +207,19 @@ def verify(p,local,control):
         require(any(r.get("TYPE")=="ADDRESSMAP" and r.get("ADDRESS")=="*" and r.get("USERSRC")=="NOACCESS"
                     for r in exact),"Missing explicit deny rule")
         if name==channel:
-            maps=[r for r in exact if r.get("TYPE")=="SSLPEERMAP"]
-            require(len(maps)==len(cfg["clients"]),"Unexpected TLS mapping count")
+            password_mode=cfg.get("authentication","mtls")=="os_password"
+            map_type="USERMAP" if password_mode else "SSLPEERMAP"
+            maps=[r for r in exact if r.get("TYPE")==map_type]
+            require(len(maps)==len(cfg["clients"]),"Unexpected mapping count")
             for u in cfg["clients"]:
-                expected={"SSLPEER":"CN="+u["name"],"SSLCERTI":p["client_issuer"],"USERSRC":"MAP","MCAUSER":u["name"],"CHCKCLNT":"ASQMGR"}
-                require(sum(all(r.get(k)==v for k,v in expected.items()) for r in maps)==1,"TLS mapping readback mismatch")
-            require(all(r.get("TYPE") in {"SSLPEERMAP","ADDRESSMAP","BLOCKUSER"} for r in exact)
+                expected={"USERSRC":"MAP","MCAUSER":u["name"],
+                          "CHCKCLNT":"REQUIRED" if password_mode else "ASQMGR"}
+                if password_mode:
+                    expected["CLNTUSER"]=u["name"]
+                else:
+                    expected.update(SSLPEER="CN="+u["name"],SSLCERTI=p["client_issuer"])
+                require(sum(all(r.get(k)==v for k,v in expected.items()) for r in maps)==1,"Identity mapping readback mismatch")
+            require(all(r.get("TYPE") in {map_type,"ADDRESSMAP","BLOCKUSER"} for r in exact)
                     and all(r.get("USERSRC")=="NOACCESS" for r in exact if r.get("TYPE")=="ADDRESSMAP"),
                     "Unexpected application channel allow rule")
     for qdef in cfg["queues"]:
@@ -209,7 +246,8 @@ def verify_recovery_chlauth(p,local):
                 "SYSTEM.DEF.SVRCONN",channel}
 
     denies=[r for r in records if r.get("TYPE")=="ADDRESSMAP"]
-    maps=[r for r in records if r.get("TYPE")=="SSLPEERMAP"]
+    password_mode=cfg.get("authentication","mtls")=="os_password"
+    maps=[r for r in records if r.get("TYPE")==("USERMAP" if password_mode else "SSLPEERMAP")]
     blocks=[r for r in records if r.get("TYPE")=="BLOCKUSER"]
 
     require(len(records)==len(denies)+len(maps)+len(blocks),
@@ -234,13 +272,12 @@ def verify_recovery_chlauth(p,local):
 
     for user in cfg["clients"]:
         name=user["name"]
-        expected={"CHLAUTH":channel,
-                  "SSLPEER":"CN="+name,
-                  "SSLCERTI":p["client_issuer"],
-                  "USERSRC":"MAP",
-                  "MCAUSER":name,
-                  "CHCKCLNT":"ASQMGR",
-                  "ADDRESS":" "}
+        expected={"CHLAUTH":channel,"USERSRC":"MAP","MCAUSER":name,
+                  "CHCKCLNT":"REQUIRED" if password_mode else "ASQMGR","ADDRESS":" "}
+        if password_mode:
+            expected["CLNTUSER"]=name
+        else:
+            expected.update(SSLPEER="CN="+name,SSLCERTI=p["client_issuer"])
         # IBM MQ represents an unrestricted SSLPEERMAP address
         # as blank; accept the equivalent wildcard representation.
         for record in maps:
@@ -386,7 +423,7 @@ def configure(p,local,mode,mq_bin_value,data_root_value,installation):
         verify(p,local,"QMGR");running(p,local)
         print("UNCHANGED: application readback verified");return
     require(mode in {"apply","recover"},"Invalid application operation")
-    active(qm,local);check_conn_auth(qm,local)
+    active(qm,local);check_auth(p,local)
     if mode=="recover":
         recover_existing(p,local)
         print("RECOVERY: Existing application objects verified")
@@ -433,3 +470,4 @@ if __name__=="__main__":
     args=a.parse_args()
     try: configure(json.loads(args.plan),args.node,args.mode,args.mq_bin,args.mq_data_root,args.mq_installation)
     except Exception as exc: raise SystemExit("STOP: "+str(exc))
+

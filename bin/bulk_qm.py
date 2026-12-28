@@ -28,7 +28,7 @@ MANIFEST_FIELDS = {'state_dir', 'authorize_add', 'replication_ca_sha256',
                    'port_pools', 'capacity', 'defaults', 'queue_managers'}
 STAGES = {'pending', 'preparing', 'prepared', 'activating', 'isolated_ready',
           'monitoring', 'monitored', 'app_preparing', 'app_prepared', 'app_activating',
-          'app_ready', 'web_applying', 'complete'}
+          'app_ready', 'web_securing', 'web_secured', 'web_applying', 'complete'}
 FLAGS = {'--ask-pass', '--ask-become-pass'}
 
 
@@ -181,7 +181,7 @@ def configure_integrations(inv, steps, config):
     require(isinstance(apps, dict) and set(apps) <= names and isinstance(web, dict)
             and set(web) <= set(apps), 'Web integration requires approved application config for same QM')
     monitoring = integration_input(integrations['monitoring_config']) if 'monitoring_config' in integrations else None
-    identities = set()
+    identities = {}
     for step in steps:
         name = step_name(step)
         request = step['request']
@@ -198,8 +198,12 @@ def configure_integrations(inv, steps, config):
             require(not config['authorize_add'] or app['authorize_application'] is True,
                     'Application approval required for requested integration')
             users = {u['name'] for u in app['clients']}
-            require(not identities & users, 'Application identity reused across batch')
-            identities |= users
+            shared = (set(app.get('reuse_existing_users', []))
+                      if app.get('authentication', 'mtls') == 'os_password' else set())
+            for user in users:
+                require(user not in identities or (identities[user] and user in shared),
+                        'Application identity reused without explicit OS-password approval')
+                identities[user] = user in shared
             step['application_config'] = app
         if name in web:
             cfg = integration_input(web[name])
@@ -394,8 +398,10 @@ def application_signed_ready(step):
     private_dir(state)
     inv = load(Path(step['inventory_path']) / 'hosts.yml')
     nodes = inv['all']['children']['mq_nodes']['hosts']
+    app = step['application_config']
+    clients = app['clients'] if app.get('authentication', 'mtls') == 'mtls' else []
     names = ['server-ca.crt', 'client-ca.crt', *(f'server-{n}.crt' for n in nodes),
-             *(f"client-{u['name']}.crt" for u in step['application_config']['clients'])]
+             *(f"client-{u['name']}.crt" for u in clients)]
     for name in names:
         path = state / name
         if not present(path):
@@ -459,9 +465,13 @@ def run_phase(step, action, flags):
     elif action in {'app_prepare','app_activate'}:
         argv = ['bash', str(ROOT / 'bin/add-qm-app.sh'), action.split('_')[1], *common,
                 str(root / 'application_config.yml')]
-    elif action in {'web_apply','web_verify'}:
+    elif action in {'web_secure','web_apply','web_verify'}:
         argv = ['bash', str(ROOT / 'bin/add-qm-web.sh'), action.split('_')[1], *common,
                 step.get('late_web_config_path', str(root / 'web_config.yml'))]
+        if action == 'web_secure':
+            require(step['web_config'].get('authorize_security_refresh') is True,
+                    'Explicit Web TLS refresh authorization required')
+            argv += ['--authorize-tls-refresh']
     else:
         raise ValueError('Unsafe phase')
     if action != 'sign':
@@ -493,7 +503,9 @@ def sign_application_if_configured(step, flags):
         return
     private_file(path)
     cfg = load(path)
-    fields = ('server-cert', 'server-key', 'client-cert', 'client-key', 'client-csrs')
+    fields = ('server-cert', 'server-key', 'client-cert')
+    if step['application_config'].get('authentication', 'mtls') != 'os_password':
+        fields += ('client-key', 'client-csrs')
     require(isinstance(cfg, dict) and set(cfg) == set(fields) | {'days', 'authorize_signing'},
             'Invalid application signing inputs')
     require(cfg['authorize_signing'] is True and type(cfg['days']) is int and 31 <= cfg['days'] <= 3650,
@@ -539,7 +551,7 @@ def advance(result, flags, *, validate_only):
             # completing a batch entry or performing optional integrations.
             if progress[name] in {'isolated_ready','monitoring','monitored','app_preparing','app_prepared'}:
                 run_phase(step, 'health', flags)
-            elif progress[name] in {'app_ready','web_applying'}:
+            elif progress[name] in {'app_ready','web_securing','web_secured','web_applying'}:
                 run_phase(step, 'app_health' if 'application_config' in step else 'health', flags)
             if progress[name] in {'pending', 'preparing'}:
                 progress[name] = 'preparing'
@@ -586,7 +598,17 @@ def advance(result, flags, *, validate_only):
                 run_phase(step, 'app_health', flags)
                 progress[name] = 'app_ready'
                 write_progress(result, progress)
-            if progress[name] in {'app_ready','web_applying'}:
+            if progress[name] == 'web_securing':
+                require(step.get('web_config', {}).get('authorize_security_refresh') is True,
+                        'Web security checkpoint lacks approval')
+            if progress[name] in {'app_ready','web_securing'} and 'web_config' in step:
+                if step['web_config'].get('authorize_security_refresh') is True:
+                    progress[name] = 'web_securing'
+                    write_progress(result, progress)
+                    run_phase(step, 'web_secure', flags)
+                    progress[name] = 'web_secured'
+                    write_progress(result, progress)
+            if progress[name] in {'app_ready','web_secured','web_applying'}:
                 if 'web_config' in step:
                     progress[name] = 'web_applying'
                     write_progress(result, progress)
@@ -724,3 +746,4 @@ if __name__ == '__main__':
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, yaml.YAMLError) as exc:
         # Child wrappers show their own controlled diagnostics; do not dump host config or commands.
         sys.exit('STOP: ' + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__) + '; preserve state for review')
+

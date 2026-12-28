@@ -87,3 +87,47 @@ Source adapted from `logical-minds-foundry/mq-resiliency-lab-for-linux`, commit 
 ## Local Prometheus
 
 The optional [local Prometheus playbook](docs/LOCAL-PROMETHEUS.md) installs a loopback-only Prometheus on each MQ node from approved offline Ubuntu packages. It follows the existing local MQ discovery service, including newly enrolled QMs. Web and Native HA settings remain unchanged.
+
+
+### Existing installations
+
+Use the [read-only existing QM audit](docs/EXISTING-QM-OBSERVATION.md) to
+inspect Native HA health, application policy, Web registrations and
+monitoring before planning changes to an existing site.
+
+For existing Native HA queue managers, see the
+[existing-QM Web enrollment and rollback runbook](docs/EXISTING-QM-WEB.md).
+It preserves the existing application authentication method, reuses approved
+trust roots, and registers the selected compatible QM on all three mqweb
+nodes. External nonconforming security configurations require reviewed adoption.
+
+## New managed bulk lifecycle (opt-in)
+
+See [Managed bulk lifecycle with existing CA](docs/BULK-MANAGED-LIFECYCLE.md)
+for a single controller command integrating approved new QM creation, App,
+monitoring, roster/federation and Web enrollment. Live browser and failover
+acceptance remain separate.
+
+## Offline operations
+
+See the [offline lifecycle runbook](docs/OPERATIONS-OFFLINE-LIFECYCLE.md) for managed new QMs, existing QM enrollment, prerequisites, validation and recovery. Live browser and failover acceptance remain separate.
+
+
+### English offline runbooks
+
+- [Installation and operations](docs/INSTALL-TO-OPERATIONS-EN.md)
+- [Existing site, Web and monitoring](docs/EXISTING-SITE-WEB-MONITORING-EN.md)
+- [Two QM scenarios](docs/TWO-QM-SCENARIOS-EN.md)
+
+## Offline bundle downloader
+
+See [Offline bundle download](docs/OFFLINE-BUNDLE-DOWNLOAD.md).
+
+## External password-App Web security candidate
+
+See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). The constrained bootstrap creates node-local JKS from the existing CA and enrolls Web while preserving password App. Isolated Web OS identities must already exist. The combined workflow also applies MQ monitoring. Live qualification remains required.
+
+
+## Site-driven existing QM workflow
+
+Use [Existing QM Web and Monitoring Runbook](docs/EXISTING-QM-WEB-MONITORING-RUNBOOK.md) for the complete site-driven procedure. It preserves supported password or mTLS Application configurations. The workflow requires an existing compatible CMS, CA and healthy Native HA; review the runbook before changes.

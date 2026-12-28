@@ -209,7 +209,7 @@
     - name: Verify exact node-local JKS aliases, entry types, certificate pins and chain
       ansible.builtin.command:
         argv: >-
-          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ '\n' ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
+          {{ ['/usr/bin/python3', '-c', (lookup('ansible.builtin.file', playbook_dir + '/bin/remote_identity.py') ~ ('%c' | format(10)) ~ lookup('ansible.builtin.file', playbook_dir + '/bin/add_qm_web_verify.py')),
                '--plan', web_plan | to_json, '--node', inventory_hostname,
                '--mq-bin', mq_install_path + '/bin', '--mq-data-root', mq_data_root,
                '--mq-installation', mq_installation, '--jks-only'] }}
@@ -219,6 +219,21 @@
       become_user: mqm
       changed_when: false
       no_log: true
+      register: jks_verification
+      failed_when: false
+      when: web_pki_phase in ['import', 'verify']
+    - name: Require JKS verification and report only the safe stage code
+      ansible.builtin.assert:
+        that:
+          - (jks_verification.rc | default(1) | int) == 0
+        fail_msg: >-
+          JKS verification failed.
+          rc={{ jks_verification.rc | default(-1) | int }}
+          {{ (jks_verification.stdout | default('') | regex_search('WEB_PREFLIGHT_STOP=(input|bridge_identities|jks(_[a-z]+)*)'))
+             | default('stage unavailable', true) }}
+          {{ (jks_verification.stderr | default('') | regex_search('SyntaxError|IndentationError|ModuleNotFoundError|ImportError|PermissionError|FileNotFoundError|NameError|TypeError|ValueError|Traceback'))
+             | default('no recognized stderr category', true) }}.
+          Preserve the existing state and investigate before retrying.
       when: web_pki_phase in ['import', 'verify']
     - name: Report only the staged outcome
       ansible.builtin.debug:

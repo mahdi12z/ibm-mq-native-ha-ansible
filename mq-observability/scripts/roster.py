@@ -64,6 +64,7 @@ def main():
     pub.add_argument("--inventory",required=True)
     pub.add_argument("--monitoring",required=True)
     pub.add_argument("--output",required=True)
+    pub.add_argument("--preserve-unchanged", action="store_true")
     serve=sub.add_parser("serve")
     serve.add_argument("--file",required=True)
     serve.add_argument("--port",required=True,type=int)
@@ -72,7 +73,16 @@ def main():
         import yaml
         inv=json.loads(subprocess.check_output(["ansible-inventory","-i",args.inventory,"--list"],text=True,timeout=60))
         cluster=yaml.safe_load(Path(args.monitoring).read_text())["monitoring_cluster"]
-        atomic_write(args.output,from_inventory(inv,cluster))
+        data = from_inventory(inv,cluster)
+        output = Path(args.output)
+        if args.preserve_unchanged and output.exists():
+            if output.is_symlink() or not output.is_file():
+                raise ValueError("unsafe existing roster output")
+            previous = validate(json.loads(output.read_text()))
+            if all(previous[k] == data[k] for k in ("cluster", "nodes", "qmgrs")):
+                print("Expected roster unchanged")
+                return
+        atomic_write(args.output,data)
         print("Expected roster published")
     else:
         class Handler(http.server.BaseHTTPRequestHandler):

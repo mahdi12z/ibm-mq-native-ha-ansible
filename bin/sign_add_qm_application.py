@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from add_qm_app import application_plan, private_dir, validate_signed, client_dns
 from add_qm_plan import load, plan, verify_certificates, require
-from pki_policy import EKU, check_leaf, fingerprint, spki, validity_deadline
+from pki_policy import EKU, check_ca, check_leaf, fingerprint, read, spki, validity_deadline
 from sign_add_qm import load_ca, secure_file, write_new, publish_noreplace, fsync_directory
 
 
@@ -49,9 +49,13 @@ def sign(p, server_cert, server_key, client_cert, client_key, client_csrs, days)
     require(type(days) is int and 31 <= days <= 3650, 'Invalid validity days')
     state = Path(p['state_dir']); root = Path(p['base']['state_dir'])
     require(state.is_absolute() and state.resolve() == state and state == root/'application', 'Unsafe state path')
-    for directory in (root, state, state/'csr', client_csrs):
+    password_mode = p['config'].get('authentication', 'mtls') == 'os_password'
+    for directory in (root, state, state/'csr'):
         private_dir(directory)
-    require(client_csrs.resolve() == client_csrs, 'Unsafe client CSR directory')
+    if not password_mode:
+        require(client_csrs is not None, 'Client CSR directory required')
+        private_dir(client_csrs)
+        require(client_csrs.resolve() == client_csrs, 'Unsafe client CSR directory')
     lock = os.open(state/'.application-sign.lock', os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW, 0o600)
     try:
         st = os.fstat(lock)
@@ -61,7 +65,12 @@ def sign(p, server_cert, server_key, client_cert, client_key, client_csrs, days)
         require(json.loads(secure_file(state/'app-plan.json').read_text()) == p, 'Application checkpoint mismatch')
         verify_certificates(p['base'])
         sc, sk = load_ca(server_cert, server_key, p['config']['server_ca_sha256'])
-        cc, ck = load_ca(client_cert, client_key, p['config']['client_ca_sha256'])
+        if password_mode:
+            cc = read(secure_file(client_cert)); ck = None
+            check_ca(cc, datetime.now(timezone.utc))
+            require(fingerprint(cc) == p['config']['client_ca_sha256'], 'Client CA pin mismatch')
+        else:
+            cc, ck = load_ca(client_cert, client_key, p['config']['client_ca_sha256'])
         repl = [x509.load_pem_x509_certificate((root/'signed'/name).read_bytes()) for name in ['replication-ca.crt', *(n+'.crt' for n in p['base']['nodes'])]]
         keys = {spki(c) for c in repl + [sc,cc]}
         require(len(keys)==len(repl)+2, 'Trust or replication key reuse')
@@ -72,7 +81,7 @@ def sign(p, server_cert, server_key, client_cert, client_key, client_csrs, days)
             require(re.fullmatch(r'[A-Za-z0-9_.-]+',node) and node not in ('.','..'), 'Unsafe node name')
             dns = client_dns(p['base'], p['config'])[node]; name = 'server-'+node
             specs.append((name,state/'csr'/(name+'.csr'),sc,sk,dns,dns,'serverAuth'))
-        for user in p['config']['clients']:
+        for user in (p['config']['clients'] if not password_mode else []):
             name = 'client-'+user['name']
             specs.append((name,client_csrs/(name+'.csr'),cc,ck,user['name'],None,'clientAuth'))
         inputs = []
@@ -129,3 +138,4 @@ if __name__=='__main__':
     os.umask(0o077)
     try: main()
     except Exception as exc: raise SystemExit('STOP: '+str(exc))
+

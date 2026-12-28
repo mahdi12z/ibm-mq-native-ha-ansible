@@ -1,0 +1,16 @@
+# Copy outside Git and keep mode 0600. Registration-only path.
+authorize_registration: false
+queue_manager: REPLACE_ME
+state_dir: /private/path/to/existing-web-state
+ca_config: /private/path/to/existing-ca-preflight.yml
+schema: /private/path/to/approved-installed-ccdt-schema.json
+web:
+  authorize_web: false
+  channel_name: EXAMPLE.WEB.SVRCONN
+  issuer_cn: REPLACE WITH EXISTING REMOTE CA CN
+  remote_ca_sha256: REPLACE
+  server_ca_sha256: REPLACE
+  client_ca_sha256: REPLACE
+  node_client_sha256: {}
+  node_server_sha256: {}
+  vault_file: /private/path/to/mqweb.vault.yml

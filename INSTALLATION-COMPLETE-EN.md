@@ -3999,3 +3999,12 @@ For existing manual deployments, do not run the clean installation path. Verify 
 
 See [Architecture](docs/ARCHITECTURE.md) for the monitoring diagram, external HAProxy boundary, supported names and known unresolved items.
 
+
+## Managed bulk lifecycle after the initial installation
+
+For future approved managed QMs using an existing CA, follow
+[the integrated bulk lifecycle](docs/BULK-MANAGED-LIFECYCLE.md). It reuses
+the original CA and the existing offline packages, preserves the original
+inventory, registers each approved new QM on all Web backends and refreshes
+the observability roster after monitoring enrollment. Existing QMs continue
+to use the [existing QM Web procedure](docs/EXISTING-QM-WEB.md).
