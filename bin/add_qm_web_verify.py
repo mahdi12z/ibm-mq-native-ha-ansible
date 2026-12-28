@@ -381,6 +381,10 @@ def parse_tz_records(raw, profile, entity, entity_type):
         match = re.fullmatch(r"authority:\s*([a-z, ]+)", tail[2])
         require(match is not None, "Unknown OAM authority record")
         values = set(match.group(1).replace(",", " ").split())
+        # A retained exact record can have no granted rights.
+        # Accept only the sole 'none' value after profile/entity validation.
+        if values == {"none"}:
+            continue
         require(values and "none" not in values, "Explicit deny or empty authority requires review")
         rights.update(values)
     return rights
