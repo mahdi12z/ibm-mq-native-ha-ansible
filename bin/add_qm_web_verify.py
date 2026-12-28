@@ -361,11 +361,11 @@ def tz_record_rights(active, args):
     entity = args[args.index(entity_flag) + 1]
     entity_type = "group" if entity_flag == "-g" else "principal"
     result = set()
-    for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@CLASS"):
+    for profile in ("SYSTEM.REST.REPLY.QUEUE.TZ", "@class"):
         active()
         command = [MQ / "dmpmqaut", "-m", args[args.index("-m")+1],
                    "-t", "queue", "-n", profile, entity_flag, entity]
-        if profile != "@CLASS":
+        if profile != "@class":
             command.append("-x")
         env = {k:v for k,v in os.environ.items()
                if not k.startswith("MQ") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH")}
@@ -375,7 +375,7 @@ def tz_record_rights(active, args):
         require(proc.returncode == 0, "OAM dump failed")
         output = (proc.stdout + proc.stderr).decode("utf-8").strip()
         values = parse_tz_records(output, profile, entity, entity_type)
-        if profile == "@CLASS":
+        if profile == "@class":
             require(values <= {"crt"}, "Unexpected queue class authority")
         result.update(values)
     return result
@@ -472,8 +472,15 @@ def enroll_active(p, cfg, node, data_root):
             args=authority_args(qm,user,typ,name)
             missing=rights-read_authority(active,args)
             if missing:
-                active()
-                run([MQ/"setmqaut",*args,*("+"+right for right in sorted(missing))])
+                # Linux uses the lowercase @class profile for queue create.
+                if typ == "queue" and "crt" in missing:
+                    active()
+                    class_args = authority_args(qm, user, "queue", "@class")
+                    run([MQ/"setmqaut", *class_args, "+crt"])
+                    missing = missing - {"crt"}
+                if missing:
+                    active()
+                    run([MQ/"setmqaut",*args,*("+"+right for right in sorted(missing))])
             require(read_authority(active,args)==rights and
                     read_authority(active,["-p" if x=="-g" else x for x in args])==rights,"OAM readback differs")
     mqsc(f"DEFINE CHANNEL('{channel}') CHLTYPE(SVRCONN) TRPTYPE(TCP) "
