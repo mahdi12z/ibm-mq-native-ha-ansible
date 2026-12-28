@@ -21,3 +21,9 @@
 Keep approved MQ media, package bundles, Python wheels, schemas and encrypted Vault locally. Do not commit private keys, passwords or site inventory. No network access is needed by the reviewed deployment paths when prerequisites are staged.
 
 This is source review and an operator checklist. It does not certify live federation, failover, automatic enrollment or production readiness. Browser visibility must be recorded independently for each QM. Do not infer authenticated connectivity from a registration list alone.
+
+## Follow-up implementation
+
+The opt-in [managed bulk lifecycle](BULK-MANAGED-LIFECYCLE.md) now orchestrates the existing stages and generates the Web selection for every approved new QM. The base bulk command remains unchanged. The roster deployment rejects a foreign or stale inventory before writing, and the lifecycle preserves an unchanged roster timestamp. HA acceptance now validates and uses the configured absolute MQ paths instead of limiting them to the default vendor layout.
+
+Controller validation on a subset of the checked-out source: five lifecycle tests, three existing Web batch tests, two acceptance-path tests, one roster reconciliation test, and 29 existing bulk tests (one skipped due to root requirements). A real two-QM planner fixture with monitoring and password App integration also passed. Shell syntax, Python compilation and YAML parsing passed. A complete Ansible syntax run, the full unit suite and live MQ acceptance remain to be run on the target controller. No VM changes were made by this review.
