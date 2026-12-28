@@ -118,3 +118,7 @@ See the [offline lifecycle runbook](docs/OPERATIONS-OFFLINE-LIFECYCLE.md) for ma
 - [Installation and operations](docs/INSTALL-TO-OPERATIONS-EN.md)
 - [Existing site, Web and monitoring](docs/EXISTING-SITE-WEB-MONITORING-EN.md)
 - [Two QM scenarios](docs/TWO-QM-SCENARIOS-EN.md)
+
+## Offline bundle downloader
+
+See [Offline bundle download](docs/OFFLINE-BUNDLE-DOWNLOAD.md).
