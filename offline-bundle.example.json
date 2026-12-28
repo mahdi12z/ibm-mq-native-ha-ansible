@@ -1,0 +1,17 @@
+{
+  "mq_version": "10.0.0.5",
+  "prometheus_version": "REPLACE_WITH_APT_VERSION",
+  "grafana_version": "REPLACE_WITH_APT_VERSION",
+  "artifacts": {
+    "mq_media": {"source": "/absolute/approved/IBM-MQ.tar.gz", "sha256": "REPLACE_WITH_APPROVED_SHA256"},
+    "go_toolchain": {"source": "/absolute/approved/go-linux-amd64.tar.gz", "sha256": "REPLACE_WITH_APPROVED_SHA256"},
+    "mq_exporter": {"source": "/absolute/approved/mq_prometheus", "sha256": "REPLACE_WITH_APPROVED_SHA256"}
+  },
+  "status_files": {
+    "mq": "/absolute/private/status-mq",
+    "nginx": "/absolute/private/status-nginx",
+    "node": "/absolute/private/status-node",
+    "prometheus": "/absolute/private/status-prometheus",
+    "grafana": "/absolute/private/status-grafana"
+  }
+}
