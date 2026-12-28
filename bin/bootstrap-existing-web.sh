@@ -8,8 +8,13 @@ contract=$(realpath -e "${3:?private App contract}")
 days=${4:?certificate validity days}
 shift 4
 approved=false
+identities=false
 if [[ ${1:-} == --authorize-pki && ${2:-} == --authorize-tls-refresh ]]; then
   approved=true; shift 2
+fi
+if [[ ${1:-} == --authorize-identities ]]; then
+  [[ $approved == true ]] || exit 2
+  identities=true; shift
 fi
 for flag in "$@"; do case "$flag" in --ask-pass|--ask-become-pass) ;; *) exit 2;; esac; done
 cd "$ROOT"
@@ -45,6 +50,10 @@ fi
 mkdir -m 0700 "$stage" || { echo 'STOP: partial bootstrap exists; inspect journal' >&2; exit 2; }
 install -m 0600 "$work/vars.json" "$stage/plan.json"
 mkdir -m 0700 "$stage/csr"
+if [[ $identities == true ]]; then
+  .venv/bin/ansible-playbook -i "$inv/hosts.yml" existing-qm-web-identities.yml \
+    -e "@$stage/plan.json" -e bootstrap_identities_authorized=true "$@"
+fi
 play=(.venv/bin/ansible-playbook -i "$inv/hosts.yml" existing-qm-web-pki.yml -e "@$stage/plan.json" -e bootstrap_authorized=true --ask-vault-pass)
 "${play[@]}" -e bootstrap_phase=prepare "$@"
 .venv/bin/python bin/external-web-pki.py sign "${args[@]}"
