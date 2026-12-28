@@ -107,3 +107,7 @@ See [Managed bulk lifecycle with existing CA](docs/BULK-MANAGED-LIFECYCLE.md)
 for a single controller command integrating approved new QM creation, App,
 monitoring, roster/federation and Web enrollment. Live browser and failover
 acceptance remain separate.
+
+## Offline operations
+
+See the [Persian offline lifecycle runbook](docs/OPERATIONS-OFFLINE-LIFECYCLE.md) for managed new QMs, existing QM enrollment, prerequisites, validation and recovery. Live browser and failover acceptance remain separate.
