@@ -450,10 +450,12 @@ def fresh_security(p, cfg, node, data_root, resume=False):
     qm, channel = p["base"]["qm"]["name"], cfg["channel_name"]
     STAGE = "active_channels"
     channels = re.findall(r"CHANNEL\(([^)]*)\)", mqsc("DISPLAY CHANNEL(*) CHLTYPE"))
-    require(channels and channel not in channels, "Web channel already exists; refuse implicit adoption")
+    require(channels and (channel in channels if resume else channel not in channels),
+            "Web channel state differs from explicit enrollment mode")
     app_channel=p["application_channel"]
     require(re.fullmatch(r"[A-Z][A-Z0-9_.]{0,19}",app_channel) and app_channel!=channel
-            and app_channel in channels and all(n.startswith("SYSTEM.") or n==app_channel for n in channels),
+            and app_channel in channels and all(n.startswith("SYSTEM.") or n==app_channel or
+                (resume and n==channel) for n in channels),
             "Unexpected existing non-system channel; do not extend shared trust")
     STAGE = "active_chlauth"
     raw = mqsc("DISPLAY CHLAUTH(*) ALL")
@@ -663,6 +665,11 @@ def main(*, security_entry=False, existing_entry=False):
         if args.active:
             STAGE = "active_security"
             fresh_security(p,cfg,node,data_root,resume=args.resume_security)
+        if args.resume_security and args.security_preflight:
+            require(present_remote, "Existing remote CA missing")
+            verify_cms(app,cfg,node)
+            if args.active:
+                verify_active(p,cfg,node,data_root)
         if args.cms_enroll:
             check_local_role(qm,node,role,nodes)
             enroll_cms(app,directory,password,cfg,node)
@@ -691,6 +698,7 @@ if __name__ in {"__main__", "web_security_entry", "existing_web_entry", "externa
         print("WEB_PREFLIGHT_STOP=" + STAGE)
         print("WEB_FAILURE=" + SAFE_FAILURE)
         raise SystemExit(1)
+
 
 
 
