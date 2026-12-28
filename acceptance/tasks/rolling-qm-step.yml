@@ -1,0 +1,33 @@
+---
+- name: Refresh full health before stopping an instance
+  ansible.builtin.include_tasks: native-ha-health.yml
+- name: Require the pinned role matrix to remain unchanged before this step
+  ansible.builtin.assert:
+    that:
+      - ha_agreement.roles == initial_roles
+      - ha_agreement.roles[rolling_qm][rolling_node] in ['Active', 'Replica']
+- name: Stop only this QM instance and always attempt to restore it
+  block:
+    - name: Stop selected monitor unit
+      ansible.builtin.systemd_service:
+        name: "mqmonitor@{{ rolling_qm }}.service"
+        state: stopped
+      delegate_to: "{{ rolling_node }}"
+      connection: "{{ hostvars[rolling_node].ansible_connection | default('ssh') }}"
+      become: true
+  always:
+    - name: Start selected monitor unit
+      ansible.builtin.systemd_service:
+        name: "mqmonitor@{{ rolling_qm }}.service"
+        state: started
+      delegate_to: "{{ rolling_node }}"
+      connection: "{{ hostvars[rolling_node].ansible_connection | default('ssh') }}"
+      become: true
+    - name: Wait for all members and all QMs to recover
+      ansible.builtin.include_tasks: native-ha-health.yml
+      vars:
+        ha_health_retries: 90
+- name: Reject unrelated QM role changes
+  ansible.builtin.assert:
+    that: item.value == ha_agreement.roles[item.key]
+  loop: "{{ initial_roles | dict2items | rejectattr('key','equalto',rolling_qm) | list }}"
