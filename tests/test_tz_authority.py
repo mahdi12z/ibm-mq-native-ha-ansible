@@ -30,6 +30,23 @@ class TzAuthorityTests(unittest.TestCase):
                "type: group\nauthority: inq, dlt\n")
         self.assertEqual(parse_tz_records(raw, TZ, "bridge", "group"), {"inq", "dlt"})
 
+    def test_linux_principal_checks_primary_group(self):
+        import os
+        from types import SimpleNamespace
+        def query(argv, **kwargs):
+            profile = argv[argv.index("-n") + 1]
+            flag = "-g" if "-g" in argv else "-p"
+            raw = (record(profile, "bridge", "group", "crt" if profile == "@class" else "inq dlt")
+                   if flag == "-g" else "No matching authority records.")
+            return SimpleNamespace(returncode=0, stdout=raw.encode(), stderr=b"")
+        with patch("add_qm_web_verify.MQ", Path("/opt/mqm/bin")), \
+             patch("pwd.getpwnam", return_value=SimpleNamespace(pw_gid=123)), \
+             patch("grp.getgrgid", return_value=SimpleNamespace(gr_name="bridge")), \
+             patch("os.getgrouplist", return_value=[123]), \
+             patch("add_qm_web_verify.subprocess.run", side_effect=query):
+            rights = tz_record_rights(lambda: None, ["-m", "QM", "-p", "bridge", "-t", "queue", "-n", TZ])
+        self.assertEqual(rights, {"inq", "dlt", "crt"})
+
     def test_generic_and_deny_rejected(self):
         for profile, rights in (("SYSTEM.**", "put"), (TZ, "none")):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
@@ -50,5 +67,6 @@ class TzAuthorityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
 
