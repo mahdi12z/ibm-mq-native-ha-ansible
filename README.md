@@ -127,3 +127,7 @@ See [Offline bundle download](docs/OFFLINE-BUNDLE-DOWNLOAD.md).
 
 See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURITY.md). The constrained bootstrap creates node-local JKS from the existing CA and enrolls Web while preserving password App. Isolated Web OS identities must already exist. The combined workflow also applies MQ monitoring. Live qualification remains required.
 
+
+## Site-driven existing QM workflow
+
+Use [Existing QM Web and Monitoring Runbook](docs/EXISTING-QM-WEB-MONITORING-RUNBOOK.md) for the complete site-driven procedure. It preserves supported password or mTLS Application configurations. The workflow requires an existing compatible CMS, CA and healthy Native HA; review the runbook before changes.
