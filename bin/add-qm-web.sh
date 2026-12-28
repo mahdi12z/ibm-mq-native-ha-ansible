@@ -31,7 +31,7 @@ if [[ "$mode" == secure ]]; then
 else
     [[ "$refresh" == false ]] || exit 2
 fi
-if [[ "$resume" == true && "$mode" != secure ]]; then exit 2; fi
+if [[ "$resume" == true && "$mode" != secure && "$mode" != preflight ]]; then exit 2; fi
 cd "$ROOT"
 export ANSIBLE_CONFIG="$ROOT/ansible.cfg" ANSIBLE_HOST_KEY_CHECKING=True
 unset ANSIBLE_LOG_PATH ANSIBLE_DEBUG || true
