@@ -640,3 +640,48 @@ printf 'DISPLAY CHANNEL(*) CHLTYPE\n' | runmqsc "$QM"
 
 Compare the number of queues, channels and listeners. They do not need
 to match. Keep output private. Never stop a production QM to practice.
+
+
+## 23. Does a different data type require a new queue manager?
+
+```mermaid
+flowchart LR
+    A[Payment app] --> Q
+    B[Order app] --> Q
+    subgraph Q[One queue manager]
+        P[Payment queue]
+        O[Order queue]
+    end
+```
+
+Imagine payments and orders use the same MQ server. Usually you create
+two queues so each consumer reads its own messages. JSON and XML can
+also use separate queues when their consumers or processing policies differ.
+MQ does not automatically choose a queue by inspecting the message format.
+The application selects the destination.
+
+| What changed? | What to consider |
+|---|---|
+| Payment versus order | Separate queues |
+| JSON versus XML | Separate queues if consumers or policies differ |
+| Password app versus certificate client | Separate channels and security rules |
+| Separate network entry point | Another listener if required |
+| Independent maintenance or recovery | Separate queue manager |
+| Heavy traffic | Measure capacity and isolation needs first |
+
+A queue manager owns its queues and manages their operations. Many queues
+can share it. A listener accepts TCP connections for the QM, and multiple
+channels can use that listener. Each channel can have its own security
+settings. Queue permissions still need to be granted to the effective
+identity.
+
+For example, if a reporting consumer stops, its queue can grow while the
+payment consumer continues. Set queue depth limits and alerts. Shared QM
+resources can still affect both workloads. If payment must remain independent
+of reporting during QM maintenance or recovery, evaluate a separate QM and
+the underlying host and storage isolation.
+
+**Practice:** A new inventory app sends JSON and a billing app sends XML.
+Both have similar availability requirements and sufficient shared capacity.
+Start by evaluating separate queues and permissions on the existing QM.
+If billing needs an independent recovery window, evaluate a separate QM.
