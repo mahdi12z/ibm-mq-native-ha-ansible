@@ -503,3 +503,75 @@ the underlying host and storage isolation.
 Both have similar availability requirements and sufficient shared capacity.
 Start by evaluating separate queues and permissions on the existing QM.
 If billing needs an independent recovery window, evaluate a separate QM.
+
+
+## 24. Persistent and nonpersistent messages
+
+![Persistence and recovery](mq-lesson-images/persistence.svg)
+
+A persistent message is logged for recovery. If it remains on a recoverable
+queue and the queue manager recovers normally, MQ can recover it after a
+restart. This does not protect against every disaster, expiry or application
+error. Check the queue type, logging, backup and recovery design.
+
+Nonpersistent messages can be lost on failure. In Native HA, a leader change
+discards nonpersistent messages regardless of NPMCLASS. Use nonpersistent
+messages only when the business accepts possible loss.
+
+A payment normally needs persistence. A frequently refreshed sensor reading
+might tolerate loss. Review performance and durability requirements together.
+
+Persistence does not guarantee exactly-once business processing. If a consumer
+updates a database and crashes before committing its MQ get under syncpoint,
+the message can be delivered again. Use a transaction design and idempotency
+keys to handle duplicates safely.
+
+## 25. Dead-letter queue and backout queue
+
+![Backout and retry flow](mq-lesson-images/backout.svg)
+
+A dead-letter queue (DLQ) holds messages that cannot be delivered to their
+intended destination in certain routing failures. Inspect the MQDLH reason
+and destination before deciding how to handle them. A DLQ must be configured;
+not every failed MQPUT sends a message there. Some errors are returned to
+the caller.
+
+A backout queue isolates messages that a consumer repeatedly cannot process.
+For example, a payment message with a missing required field may fail every
+time. A consumer using syncpoint can back out the get, which returns the
+message to the input queue and increments its backout count.
+
+BOTHRESH and BOQNAME on the input queue provide a threshold and backout queue
+name. IBM MQ classes for JMS can use these attributes to move poison messages.
+A plain MQI application must implement its own handling. Check the client
+library behavior and permissions before relying on automatic movement.
+
+| Situation | First investigation |
+|---|---|
+| Destination cannot be reached or resolved | Routing, channel and DLQ reason |
+| Consumer repeatedly rejects one message | Backout count and consumer logs |
+| Database temporarily unavailable | Controlled retry with backoff |
+| Invalid message format | Quarantine and investigate |
+
+Avoid endless retries. Alert on DLQ and backout queue depth and age. Protect
+message contents and require an approved replay process that checks for
+duplicates. Do not clear queues to silence alerts.
+
+### Read-only checks
+
+Run with an authorized account in the correct MQ environment. Replace the
+queue name with an existing local queue. These commands do not change objects.
+
+```bash
+read -r -p 'Queue manager: ' QM
+read -r -p 'Local queue: ' QUEUE
+printf 'DISPLAY QMGR DEADQ\n' | runmqsc "$QM"
+printf 'DISPLAY QLOCAL(%s) BOTHRESH BOQNAME CURDEPTH MAXDEPTH\n' "$QUEUE" | runmqsc "$QM"
+```
+
+### References
+
+- [IBM MQ message persistence and queue attributes](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=reference-define-queues)
+- [IBM MQ classes for JMS poison messages](https://www.ibm.com/docs/en/ibm-mq/9.3.x?topic=applications-handling-poison-messages-in-mq-classes-jms)
+- [IBM MQ dead-letter queue considerations](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=troubleshooting-dead-letter-queue-considerations)
+- [IBM MQ queue attributes](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=properties-mq-queue)
