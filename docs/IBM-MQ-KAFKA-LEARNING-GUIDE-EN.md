@@ -592,3 +592,48 @@ consumer must implement its own retry and quarantine logic.
 The other payments can then continue. Investigate the invalid payment before
 an approved replay. A DLQ serves a different purpose, such as handling certain
 undeliverable messages during routing. Check its reason code first.
+
+
+## 26. Message expiry, priority and identifiers
+
+![Message metadata](mq-lesson-images/message-fields.svg)
+
+### Expiry
+
+A verification code might be useful for only two minutes. MQ message
+expiry is expressed in tenths of a second in MQMD. An expiry of `1200`
+means 120 seconds. `MQEI_UNLIMITED` means no expiry. An expired message
+becomes eligible for discard. The application must still enforce business
+validity, especially after delivery.
+
+### Priority
+
+MQ priorities range from 0 to 9. If a queue uses priority delivery, a
+higher-priority eligible message is normally selected before a lower-priority
+one, with FIFO ordering within a priority. A FIFO queue does not reorder
+messages by priority. Selection criteria and concurrent consumers can affect
+observed processing order.
+
+### Message and correlation identifiers
+
+`MsgId` identifies a message. MQ can generate it on put. `CorrelId` can
+link a reply to its request. A common request/reply convention copies the
+request's MsgId into the reply's CorrelId. Both fields are 24 bytes in MQMD.
+Use a separate business idempotency key when duplicate business processing
+must be prevented.
+
+| Field | Question |
+|---|---|
+| Expiry | How long can this message remain eligible? |
+| Priority | Which eligible message should be selected first? |
+| MsgId | Which message is this? |
+| CorrelId | Which request does this reply relate to? |
+
+**Practice:** A request has MsgId A. A reply uses CorrelId A. The requester
+can match the reply to its outstanding request. A financial transaction
+should have an explicit business policy for expiry and duplicate handling.
+
+### References
+
+- [IBM MQ message descriptor fields](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=descriptor-field-details-mqmd)
+- [IBM MQ message priorities](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=messages-message-priorities)
