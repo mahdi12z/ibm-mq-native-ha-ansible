@@ -6,11 +6,7 @@ identified as project context. Consult the inventory for real values.
 
 ## 1. What IBM MQ does
 
-```mermaid
-flowchart LR
-    A[Payment app] --> B[IBM MQ]
-    B --> C[Accounting app]
-```
+![MQ architecture diagram 1](mq-lesson-images/diagram-01.svg)
 
 A producer puts a message on a queue. A consumer gets it when ready.
 The queue manager owns queues, stores messages and controls access.
@@ -20,12 +16,7 @@ communication link. One queue manager can own many queues.
 
 ## 2. A channel is a connection
 
-```mermaid
-flowchart LR
-    A[Application] --> B[SVRCONN]
-    B --> C[Queue manager]
-    C --> D[Queue]
-```
+![MQ architecture diagram 2](mq-lesson-images/diagram-02.svg)
 
 A remote MQ client connects through a server-connection channel. The application
 provides the connection details and channel name. Its effective identity needs
@@ -33,25 +24,13 @@ permissions on each queue it uses. One client connection can access multiple
 queues if authorized. Separate application and Web channels make security
 policies easier to manage.
 
-```mermaid
-flowchart LR
-    A[MQ Web] --> B[Web SVRCONN]
-    B --> C[Queue manager]
-    D[Application] --> E[App SVRCONN]
-    E --> C
-```
+![MQ architecture diagram 3](mq-lesson-images/diagram-03.svg)
 
 MQ Web uses a client connection to administer a remote queue manager. In this
 project's intended Web design, Web-to-MQ uses mutual TLS. The browser-to-Web
 HTTPS connection is a separate connection.
 
-```mermaid
-flowchart LR
-    A[QM A] --> B[Transmission queue]
-    B --> C[Sender]
-    C --> D[Receiver]
-    D --> E[QM B]
-```
+![MQ architecture diagram 4](mq-lesson-images/diagram-04.svg)
 
 For distributed queuing, a sender and matching receiver channel transfer
 messages between queue managers. The receiving queue manager routes messages
@@ -68,14 +47,7 @@ opposite direction. Cluster sender and receiver channels serve MQ clusters.
 
 ## 3. Syncpoint, Commit and Backout
 
-```mermaid
-flowchart TB
-    A[Message in queue] --> B[Get under syncpoint]
-    B --> C{Processing succeeded?}
-    C -->|Yes| D[Commit]
-    C -->|No| E[Backout]
-    E --> A
-```
+![MQ architecture diagram 5](mq-lesson-images/diagram-05.svg)
 
 Think of a payment message. When a consumer gets it under syncpoint, the
 removal is pending. Commit makes the MQ get final. Backout undoes the
@@ -92,22 +64,14 @@ threshold and queue name alone do not move all poison messages automatically.
 
 ## 4. Native HA
 
-```mermaid
-flowchart TB
-    A[Active] --> B[Replica 1]
-    A --> C[Replica 2]
-```
+![MQ architecture diagram 6](mq-lesson-images/diagram-06.svg)
 
 In the three-node design, each queue manager has one active instance and two
 replicas. MQ replicates recovery log data. With quorum and the required
 conditions, a replica can take over if the active instance fails. The returning
 node can rejoin as a replica. Each queue manager has its own active role.
 
-```mermaid
-flowchart LR
-    A[Node 1 fails] --> B[Node 2 becomes active]
-    B --> C[Client reconnects]
-```
+![MQ architecture diagram 7](mq-lesson-images/diagram-07.svg)
 
 A client can experience a connection interruption. Reconnection depends on
 client support and configuration. The CCDT can provide connection definitions
@@ -117,12 +81,7 @@ deletion or a site-wide disaster.
 
 ## 5. Application and Web security
 
-```mermaid
-flowchart LR
-    A[Application] --> B[TLS]
-    B --> C[MQ security]
-    C --> D[Queue access]
-```
+![MQ architecture diagram 8](mq-lesson-images/diagram-08.svg)
 
 TLS encrypts the connection and normally authenticates the server to the client.
 In mutual TLS, the server also validates the client certificate. An application
@@ -139,12 +98,7 @@ coexist depending on policy.
 | CONNAUTH | Controls connection authentication |
 | OAM | Checks effective identity permissions on MQ objects |
 
-```mermaid
-flowchart LR
-    A[Client] --> B[TLS and MQ security]
-    B --> C[Effective identity]
-    C --> D[OAM permissions]
-```
+![MQ architecture diagram 9](mq-lesson-images/diagram-09.svg)
 
 Examples of permissions include connect on the queue manager, put for sending,
 get for receiving, browse for viewing without removing, and inq for inquiry.
@@ -158,25 +112,14 @@ names and cipher compatibility when troubleshooting.
 
 ## 6. Web, NGINX and CCDT
 
-```mermaid
-flowchart LR
-    A[Browser] --> B[NGINX]
-    B --> C[MQ Web]
-    C --> D[Active QM]
-```
+![MQ architecture diagram 10](mq-lesson-images/diagram-10.svg)
 
 NGINX proxies browser HTTPS to Web backends. MQ Web connects separately to
 the queue manager. Seeing the registered name in the UI does not prove
 that the backend can authenticate or manage the queue manager. Verify the
 CCDT, listener, TLS, CHLAUTH and OAM as well as the actual UI.
 
-```mermaid
-flowchart TB
-    A[Client] --> B[CCDT]
-    B --> C[Node 1]
-    B --> D[Node 2]
-    B --> E[Node 3]
-```
+![MQ architecture diagram 11](mq-lesson-images/diagram-11.svg)
 
 CCDT means client channel definition table. Its definitions provide client
 connection information. Project Web and compatible clients can use CCDT
@@ -185,12 +128,7 @@ appropriate reconnect behavior.
 
 ## 7. Monitoring
 
-```mermaid
-flowchart LR
-    A[IBM MQ] --> B[Exporter]
-    B --> C[Prometheus]
-    C --> D[Grafana]
-```
+![MQ architecture diagram 12](mq-lesson-images/diagram-12.svg)
 
 Monitor queue depth, message rates where available, channel health, Native HA
 roles and synchronization, disk capacity, and exporter scrape health. Use real
@@ -200,13 +138,7 @@ producer and consumer rates.
 
 ## 8. IBM MQ and Kafka
 
-```mermaid
-flowchart LR
-    A[Business app] --> B[IBM MQ]
-    B --> C[Worker]
-    C --> D[Kafka]
-    D --> E[Analytics]
-```
+![MQ architecture diagram 13](mq-lesson-images/diagram-13.svg)
 
 IBM MQ is often chosen for reliable business messaging, transactional gets
 and puts, and integration with enterprise systems. A committed get normally
@@ -223,13 +155,7 @@ recovery and deduplication strategy.
 
 ## 9. Listener, port and channel
 
-```mermaid
-flowchart LR
-    A[Client] --> B[TCP port]
-    B --> C[Listener]
-    C --> D[SVRCONN]
-    D --> E[Queue manager]
-```
+![MQ architecture diagram 14](mq-lesson-images/diagram-14.svg)
 
 A listener accepts network connections on an address and port. A port is a
 network endpoint number. A channel defines the MQ communication settings.
@@ -275,12 +201,7 @@ Back up configuration and recovery data using the site's tested procedures.
 
 ## 12. Do different queue managers need different ports?
 
-```mermaid
-flowchart TB
-    A[Host 1] --> B[QM A port 14101]
-    A --> C[QM B port 14102]
-    D[Host 2] --> E[QM A port 14101]
-```
+![MQ architecture diagram 15](mq-lesson-images/diagram-15.svg)
 
 On one host, listeners for different queue managers normally need distinct
 TCP listening endpoints. Two listeners cannot normally bind the same
@@ -303,13 +224,7 @@ existing services. Do not change a working listener just to match an example.
 
 ## 13. Listener, port and channel in practice
 
-```mermaid
-flowchart LR
-    A[Application] --> B[Host and TCP port]
-    B --> C[Listener]
-    C --> D[SVRCONN]
-    D --> E[Queue manager]
-```
+![MQ architecture diagram 16](mq-lesson-images/diagram-16.svg)
 
 The host identifies the machine. The port identifies the TCP endpoint.
 The listener accepts network connections. The client supplies the channel
@@ -319,13 +234,7 @@ Several application or Web channels can share the listener for one QM.
 A successful network connection does not prove that TLS, channel
 authentication or queue permissions are correct.
 
-```mermaid
-flowchart LR
-    A[App] --> L[Listener]
-    B[Web] --> L
-    L --> C[App channel]
-    L --> D[Web channel]
-```
+![MQ architecture diagram 17](mq-lesson-images/diagram-17.svg)
 
 Use read-only MQSC commands on the active queue manager with an authorized
 MQ account and the correct installation environment.
@@ -345,10 +254,7 @@ An empty status result can mean there is no active connection.
 
 ## 14. TLS and mutual TLS
 
-```mermaid
-flowchart LR
-    A[Application] <-->|TLS| B[MQ server]
-```
+![MQ architecture diagram 18](mq-lesson-images/diagram-18.svg)
 
 With TLS the client verifies the server certificate against trusted CA
 material and expected identity. The connection is encrypted. With password
@@ -356,10 +262,7 @@ authentication the client also supplies credentials, and the MQ security
 policy must require and validate them. Client certificates are optional only
 when the configured channel policy allows this.
 
-```mermaid
-flowchart LR
-    A[MQ Web] <-->|Mutual TLS| B[MQ server]
-```
+![MQ architecture diagram 19](mq-lesson-images/diagram-19.svg)
 
 With mTLS both endpoints present certificates and verify trust. MQ can map
 the client certificate identity through CHLAUTH and check its effective
@@ -376,30 +279,14 @@ work around a failed handshake.
 
 ## 15. Queue versus queue manager ports
 
-```mermaid
-flowchart LR
-    A[Application] --> B[Listener port]
-    B --> C[Queue manager A]
-    C --> D[Queue 1]
-    C --> E[Queue 2]
-    C --> F[Queue 3]
-```
+![MQ architecture diagram 20](mq-lesson-images/diagram-20.svg)
 
 A local queue is an object inside a queue manager. It does not listen on a
 TCP port. After connecting to a queue manager, the application selects a
 queue by name and must have permission to use it. One listener can serve
 many queues and channels.
 
-```mermaid
-flowchart TB
-    A[Host IP] --> B[Port 14101]
-    A --> C[Port 14102]
-    B --> D[QM A]
-    C --> E[QM B]
-    D --> F[Queue 1]
-    D --> G[Queue 2]
-    E --> H[Queue 3]
-```
+![MQ architecture diagram 21](mq-lesson-images/diagram-21.svg)
 
 Different queue managers on the same host and IP normally use separate
 listener ports to avoid a TCP bind conflict. A queue manager may also have
@@ -418,10 +305,7 @@ replication ports separately and check for conflicts with other services.
 
 ## 16. TLS and mTLS in plain language
 
-```mermaid
-flowchart LR
-    A[Application] <-->|TLS| B[MQ]
-```
+![MQ architecture diagram 22](mq-lesson-images/diagram-22.svg)
 
 TLS protects data in transit. The client checks that the server certificate
 is trusted and appropriate for the server identity. With password-based
@@ -429,10 +313,7 @@ application authentication, MQ also validates the user credentials according
 to its connection policy. A client certificate is not required when the
 channel permits a client without one.
 
-```mermaid
-flowchart LR
-    A[Web client] <-->|Mutual TLS| B[MQ]
-```
+![MQ architecture diagram 23](mq-lesson-images/diagram-23.svg)
 
 With mTLS both endpoints authenticate using certificates. The client presents
 its certificate and proves possession of the corresponding private key.
@@ -440,11 +321,7 @@ MQ can use certificate attributes in channel authentication rules to map
 the connection to a restricted identity. Other authentication requirements
 can still apply.
 
-```mermaid
-flowchart TB
-    A[Trusted CA] --> B[Server certificate]
-    A --> C[Client certificate]
-```
+![MQ architecture diagram 24](mq-lesson-images/diagram-24.svg)
 
 A CA signs certificates. The trust stores contain trusted CA certificates.
 A key store holds the local identity and private key. The two sides can
@@ -461,14 +338,7 @@ expiration and names, and never disable verification to resolve an error.
 
 ## 17. Troubleshoot one layer at a time
 
-```mermaid
-flowchart LR
-    A[DNS] --> B[TCP port]
-    B --> C[Listener]
-    C --> D[TLS]
-    D --> E[MQ security]
-    E --> F[Queue permission]
-```
+![MQ architecture diagram 25](mq-lesson-images/diagram-25.svg)
 
 Check the destination hostname and port, the listener status, TLS trust,
 channel rules, connection authentication and object permissions. This is
@@ -490,28 +360,14 @@ keys or stash files into a support conversation.
 
 ## 18. Choosing a queue, channel, listener or queue manager
 
-```mermaid
-flowchart LR
-    A[Payment app] --> Q1[Payment queue]
-    B[Reporting app] --> Q2[Report queue]
-    subgraph QM[Shared queue manager]
-        Q1
-        Q2
-    end
-```
+![MQ architecture diagram 26](mq-lesson-images/diagram-26.svg)
 
 Start with the requirement for a new application. A new message destination
 usually needs a queue on an existing queue manager. Grant only the required
 object permissions. A different application name or message type alone is
 not a reason to create a queue manager.
 
-```mermaid
-flowchart LR
-    A[Password app] --> B[App channel]
-    C[Certificate client] --> D[Web channel]
-    B --> E[Shared queue manager]
-    D --> E
-```
+![MQ architecture diagram 27](mq-lesson-images/diagram-27.svg)
 
 Use a separate SVRCONN channel when connection policies, TLS requirements,
 identity mapping or channel limits need to differ. One channel can support
@@ -519,24 +375,14 @@ multiple clients when policy permits. Channels do not require separate
 TCP ports. Restrict identities with CHLAUTH, CONNAUTH and object authorities
 as appropriate. Channel separation alone does not grant queue access.
 
-```mermaid
-flowchart LR
-    A[Client] --> B[Listener 1]
-    C[Other network] --> D[Listener 2]
-    B --> E[Same queue manager]
-    D --> E
-```
+![MQ architecture diagram 28](mq-lesson-images/diagram-28.svg)
 
 One listener is often sufficient for a queue manager. Consider another
 listener when a separate IP address or port is needed for an approved
 network path. Apply firewall and channel controls as well. A second listener
 does not create another queue manager or a separate security boundary.
 
-```mermaid
-flowchart TB
-    A[Production app] --> B[Production QM]
-    C[Test app] --> D[Test QM]
-```
+![MQ architecture diagram 29](mq-lesson-images/diagram-29.svg)
 
 Consider a separate QM for independent administration, maintenance,
 recovery, security policy or measured capacity isolation. Production and
@@ -558,13 +404,7 @@ and a channel. Do not create a QM for every application by default.
 
 ## 19. Example capacity and port planning
 
-```mermaid
-flowchart TB
-    A[Host IP] --> B[14101]
-    A --> C[14102]
-    B --> D[QM A]
-    C --> E[QM B]
-```
+![MQ architecture diagram 30](mq-lesson-images/diagram-30.svg)
 
 On the same host and IP, two listeners normally cannot bind the same
 TCP port. Separate IPs or separate hosts can reuse a port number.
@@ -572,15 +412,7 @@ The numbers here are examples. In Native HA, the same QM can use the
 same client port on each of its three hosts. The active instance handles
 client connections. Plan replication ports separately.
 
-```mermaid
-flowchart TB
-    A[Node 1] --> B[QM A active]
-    A --> C[QM B replica]
-    D[Node 2] --> E[QM A replica]
-    D --> F[QM B active]
-    G[Node 3] --> H[QM A replica]
-    G --> I[QM B replica]
-```
+![MQ architecture diagram 31](mq-lesson-images/diagram-31.svg)
 
 Three instances of one Native HA QM form one logical queue manager.
 Adding ten independent QMs in this design means thirty instances.
@@ -601,13 +433,7 @@ one node is unavailable, since surviving nodes may carry more active QMs.
 
 ## 21. Security and connection exercises
 
-```mermaid
-flowchart LR
-    A[Client] --> B[TLS]
-    B --> C[MQ identity checks]
-    C --> D[Object permissions]
-    D --> E[Queue]
-```
+![MQ architecture diagram 32](mq-lesson-images/diagram-32.svg)
 
 TLS protects traffic and authenticates the server when correctly configured.
 Mutual TLS also authenticates the client certificate. Password-based
@@ -644,15 +470,7 @@ to match. Keep output private. Never stop a production QM to practice.
 
 ## 23. Does a different data type require a new queue manager?
 
-```mermaid
-flowchart LR
-    A[Payment app] --> Q
-    B[Order app] --> Q
-    subgraph Q[One queue manager]
-        P[Payment queue]
-        O[Order queue]
-    end
-```
+![MQ architecture diagram 33](mq-lesson-images/diagram-33.svg)
 
 Imagine payments and orders use the same MQ server. Usually you create
 two queues so each consumer reads its own messages. JSON and XML can
