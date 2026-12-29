@@ -372,3 +372,117 @@ work around a failed handshake.
 - [IBM MQ client listener configuration](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=pismcja-configuring-your-queue-manager-so-that-mq-classes-jms-applications-can-connect-in-client-mode)
 - [IBM MQ listener port checks](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=problems-mq-supplied-tests)
 - [IBM Native HA creation](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=ha-creating-native-queue-manager)
+
+
+## 15. Queue versus queue manager ports
+
+```mermaid
+flowchart LR
+    A[Application] --> B[Listener port]
+    B --> C[Queue manager A]
+    C --> D[Queue 1]
+    C --> E[Queue 2]
+    C --> F[Queue 3]
+```
+
+A local queue is an object inside a queue manager. It does not listen on a
+TCP port. After connecting to a queue manager, the application selects a
+queue by name and must have permission to use it. One listener can serve
+many queues and channels.
+
+```mermaid
+flowchart TB
+    A[Host IP] --> B[Port 14101]
+    A --> C[Port 14102]
+    B --> D[QM A]
+    C --> E[QM B]
+    D --> F[Queue 1]
+    D --> G[Queue 2]
+    E --> H[Queue 3]
+```
+
+Different queue managers on the same host and IP normally use separate
+listener ports to avoid a TCP bind conflict. A queue manager may also have
+more than one listener. On different hosts or separately bound IP addresses,
+the same port number can be reused. In a three-node Native HA deployment,
+the same QM can use the same client port on all three hosts. Allocate
+replication ports separately and check for conflicts with other services.
+
+| Object | Separate client port required? |
+|---|---|
+| Queue | No |
+| Channel | No |
+| Application | No |
+| Queue manager on the same IP | Normally yes |
+| Same HA queue manager on separate hosts | Same port number can be reused |
+
+## 16. TLS and mTLS in plain language
+
+```mermaid
+flowchart LR
+    A[Application] <-->|TLS| B[MQ]
+```
+
+TLS protects data in transit. The client checks that the server certificate
+is trusted and appropriate for the server identity. With password-based
+application authentication, MQ also validates the user credentials according
+to its connection policy. A client certificate is not required when the
+channel permits a client without one.
+
+```mermaid
+flowchart LR
+    A[Web client] <-->|Mutual TLS| B[MQ]
+```
+
+With mTLS both endpoints authenticate using certificates. The client presents
+its certificate and proves possession of the corresponding private key.
+MQ can use certificate attributes in channel authentication rules to map
+the connection to a restricted identity. Other authentication requirements
+can still apply.
+
+```mermaid
+flowchart TB
+    A[Trusted CA] --> B[Server certificate]
+    A --> C[Client certificate]
+```
+
+A CA signs certificates. The trust stores contain trusted CA certificates.
+A key store holds the local identity and private key. The two sides can
+trust different issuing CAs. Protect private keys, validate certificate
+expiration and names, and never disable verification to resolve an error.
+
+| Check | Simple question |
+|---|---|
+| TLS | Is the connection encrypted and the server trusted? |
+| mTLS | Does the server also trust the client's certificate? |
+| CONNAUTH | How are connection credentials checked? |
+| CHLAUTH | Which channel rules apply to this identity? |
+| OAM | What may the effective identity do on this object? |
+
+## 17. Troubleshoot one layer at a time
+
+```mermaid
+flowchart LR
+    A[DNS] --> B[TCP port]
+    B --> C[Listener]
+    C --> D[TLS]
+    D --> E[MQ security]
+    E --> F[Queue permission]
+```
+
+Check the destination hostname and port, the listener status, TLS trust,
+channel rules, connection authentication and object permissions. This is
+a diagnostic checklist, not a claim about the exact MQ security evaluation
+order. TCP success alone cannot verify a queue operation.
+
+```bash
+read -r -p 'Queue manager: ' QM
+printf 'DISPLAY LISTENER(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY LSSTATUS(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY CHANNEL(*) CHLTYPE SSLCIPH SSLCAUTH\n' | runmqsc "$QM"
+printf 'DISPLAY QMGR CHLAUTH CONNAUTH SSLKEYR CERTLABL\n' | runmqsc "$QM"
+```
+
+Run these read-only commands with the authorized MQ account on the active
+instance. Keep operational output private. Never paste passwords, private
+keys or stash files into a support conversation.
