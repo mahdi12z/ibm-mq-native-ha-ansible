@@ -575,3 +575,20 @@ printf 'DISPLAY QLOCAL(%s) BOTHRESH BOQNAME CURDEPTH MAXDEPTH\n' "$QUEUE" | runm
 - [IBM MQ classes for JMS poison messages](https://www.ibm.com/docs/en/ibm-mq/9.3.x?topic=applications-handling-poison-messages-in-mq-classes-jms)
 - [IBM MQ dead-letter queue considerations](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=troubleshooting-dead-letter-queue-considerations)
 - [IBM MQ queue attributes](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=properties-mq-queue)
+
+
+### Worked example — one invalid payment
+
+Suppose a consumer reads five payments under syncpoint. Payment 3 has an
+invalid account number. If processing fails and the consumer backs out the
+get, the message becomes available again. Repeated backouts can create a loop.
+
+With an appropriate JMS configuration, a threshold such as `BOTHRESH(3)`
+and a defined `BOQNAME(PAYMENT.BACKOUT.Q)` let the provider move the
+repeatedly backed-out message to the backout queue. Verify the exact client
+behavior, threshold and authorities in your environment. A plain MQI
+consumer must implement its own retry and quarantine logic.
+
+The other payments can then continue. Investigate the invalid payment before
+an approved replay. A DLQ serves a different purpose, such as handling certain
+undeliverable messages during routing. Check its reason code first.
