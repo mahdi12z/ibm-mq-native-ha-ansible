@@ -271,3 +271,104 @@ Back up configuration and recovery data using the site's tested procedures.
 - [Apache Kafka introduction](https://kafka.apache.org/0101/getting-started/introduction/)
 - [Project architecture](ARCHITECTURE.md)
 - [Project Web and monitoring runbook](EXISTING-QM-WEB-MONITORING-RUNBOOK.md)
+
+
+## 12. Do different queue managers need different ports?
+
+```mermaid
+flowchart TB
+    A[Host 1] --> B[QM A port 14101]
+    A --> C[QM B port 14102]
+    D[Host 2] --> E[QM A port 14101]
+```
+
+On one host, listeners for different queue managers normally need distinct
+TCP listening endpoints. Two listeners cannot normally bind the same
+IP address and TCP port at the same time. Different dedicated IP addresses
+can use the same port number if configured to bind separately. Different
+hosts can reuse the same port freely. A Native HA queue manager can use the
+same client listener port on each of its three nodes, so clients can try the
+same port at each node. The active instance accepts application connections.
+
+| Example | Result |
+|---|---|
+| Host 1, same IP, QM A 14101 and QM B 14102 | Separate endpoints |
+| Host 1, same IP and port for two active listeners | Bind conflict |
+| Host 1 and Host 2, each port 14101 | Separate hosts |
+| Same QM, one listener, two SVRCONN channels | Supported |
+
+These are example client ports. Native HA replication ports are separate
+from client listener ports. Allocate and validate both against the site's
+existing services. Do not change a working listener just to match an example.
+
+## 13. Listener, port and channel in practice
+
+```mermaid
+flowchart LR
+    A[Application] --> B[Host and TCP port]
+    B --> C[Listener]
+    C --> D[SVRCONN]
+    D --> E[Queue manager]
+```
+
+The host identifies the machine. The port identifies the TCP endpoint.
+The listener accepts network connections. The client supplies the channel
+name and the queue manager checks the channel and security configuration.
+Several application or Web channels can share the listener for one QM.
+
+A successful network connection does not prove that TLS, channel
+authentication or queue permissions are correct.
+
+```mermaid
+flowchart LR
+    A[App] --> L[Listener]
+    B[Web] --> L
+    L --> C[App channel]
+    L --> D[Web channel]
+```
+
+Use read-only MQSC commands on the active queue manager with an authorized
+MQ account and the correct installation environment.
+
+```bash
+read -r -p 'Queue manager: ' QM
+dspmq -m "$QM"
+printf 'DISPLAY LISTENER(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY LSSTATUS(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY CHANNEL(*) CHLTYPE\n' | runmqsc "$QM"
+printf 'DISPLAY CHSTATUS(*) ALL\n' | runmqsc "$QM"
+```
+
+LISTENER displays definitions, LSSTATUS shows running listener status,
+CHANNEL displays definitions and CHSTATUS shows current channel instances.
+An empty status result can mean there is no active connection.
+
+## 14. TLS and mutual TLS
+
+```mermaid
+flowchart LR
+    A[Application] <-->|TLS| B[MQ server]
+```
+
+With TLS the client verifies the server certificate against trusted CA
+material and expected identity. The connection is encrypted. With password
+authentication the client also supplies credentials, and the MQ security
+policy must require and validate them. Client certificates are optional only
+when the configured channel policy allows this.
+
+```mermaid
+flowchart LR
+    A[MQ Web] <-->|Mutual TLS| B[MQ server]
+```
+
+With mTLS both endpoints present certificates and verify trust. MQ can map
+the client certificate identity through CHLAUTH and check its effective
+permissions through OAM. CONNAUTH may still require credentials depending
+on configuration. Never share private keys or disable verification to
+work around a failed handshake.
+
+## Additional references
+
+- [IBM MQ client listener configuration](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=pismcja-configuring-your-queue-manager-so-that-mq-classes-jms-applications-can-connect-in-client-mode)
+- [IBM MQ listener port checks](https://www.ibm.com/docs/en/ibm-mq/9.4.x?topic=problems-mq-supplied-tests)
+- [IBM Native HA creation](https://www.ibm.com/docs/en/ibm-mq/10.0.x?topic=ha-creating-native-queue-manager)
