@@ -486,3 +486,157 @@ printf 'DISPLAY QMGR CHLAUTH CONNAUTH SSLKEYR CERTLABL\n' | runmqsc "$QM"
 Run these read-only commands with the authorized MQ account on the active
 instance. Keep operational output private. Never paste passwords, private
 keys or stash files into a support conversation.
+
+
+## 18. Choosing a queue, channel, listener or queue manager
+
+```mermaid
+flowchart LR
+    A[Payment app] --> Q1[Payment queue]
+    B[Reporting app] --> Q2[Report queue]
+    subgraph QM[Shared queue manager]
+        Q1
+        Q2
+    end
+```
+
+Start with the requirement for a new application. A new message destination
+usually needs a queue on an existing queue manager. Grant only the required
+object permissions. A different application name or message type alone is
+not a reason to create a queue manager.
+
+```mermaid
+flowchart LR
+    A[Password app] --> B[App channel]
+    C[Certificate client] --> D[Web channel]
+    B --> E[Shared queue manager]
+    D --> E
+```
+
+Use a separate SVRCONN channel when connection policies, TLS requirements,
+identity mapping or channel limits need to differ. One channel can support
+multiple clients when policy permits. Channels do not require separate
+TCP ports. Restrict identities with CHLAUTH, CONNAUTH and object authorities
+as appropriate. Channel separation alone does not grant queue access.
+
+```mermaid
+flowchart LR
+    A[Client] --> B[Listener 1]
+    C[Other network] --> D[Listener 2]
+    B --> E[Same queue manager]
+    D --> E
+```
+
+One listener is often sufficient for a queue manager. Consider another
+listener when a separate IP address or port is needed for an approved
+network path. Apply firewall and channel controls as well. A second listener
+does not create another queue manager or a separate security boundary.
+
+```mermaid
+flowchart TB
+    A[Production app] --> B[Production QM]
+    C[Test app] --> D[Test QM]
+```
+
+Consider a separate QM for independent administration, maintenance,
+recovery, security policy or measured capacity isolation. Production and
+test frequently need separate operational boundaries. A QM on the same
+host still shares host resources and failure risk. Strong isolation may
+require separate hosts, storage, network and administrative controls.
+
+| Requirement | First option to evaluate |
+|---|---|
+| Another message destination | Queue |
+| Different connection policy | Channel and identity permissions |
+| Another approved network endpoint | Listener |
+| Independent QM maintenance or recovery | Separate QM |
+| Survive a node failure | Native HA for the QM |
+| Heavy workload affecting other applications | Measure, then evaluate capacity and isolation |
+
+These choices can be combined. A new application may need both a queue
+and a channel. Do not create a QM for every application by default.
+
+## 19. Example capacity and port planning
+
+```mermaid
+flowchart TB
+    A[Host IP] --> B[14101]
+    A --> C[14102]
+    B --> D[QM A]
+    C --> E[QM B]
+```
+
+On the same host and IP, two listeners normally cannot bind the same
+TCP port. Separate IPs or separate hosts can reuse a port number.
+The numbers here are examples. In Native HA, the same QM can use the
+same client port on each of its three hosts. The active instance handles
+client connections. Plan replication ports separately.
+
+```mermaid
+flowchart TB
+    A[Node 1] --> B[QM A active]
+    A --> C[QM B replica]
+    D[Node 2] --> E[QM A replica]
+    D --> F[QM B active]
+    G[Node 3] --> H[QM A replica]
+    G --> I[QM B replica]
+```
+
+Three instances of one Native HA QM form one logical queue manager.
+Adding ten independent QMs in this design means thirty instances.
+Review CPU, RAM, disk I/O, recovery logs, replication traffic, connection
+limits, licensing and monitoring before adding more. Test capacity when
+one node is unavailable, since surviving nodes may carry more active QMs.
+
+## 20. A repeatable design review
+
+1. Identify the producer, consumer and message destination.
+2. Check whether an existing QM has compatible security and sufficient capacity.
+3. Define the queue and grant only needed put, get, browse or inquiry rights.
+4. Decide whether a dedicated channel and identity are needed.
+5. Reuse the listener unless a separate network endpoint is required.
+6. If a separate QM is justified, allocate ports, storage and HA capacity.
+7. Review Web access, monitoring, backups, reconnect behavior and recovery.
+8. Validate in a test environment before approved production changes.
+
+## 21. Security and connection exercises
+
+```mermaid
+flowchart LR
+    A[Client] --> B[TLS]
+    B --> C[MQ identity checks]
+    C --> D[Object permissions]
+    D --> E[Queue]
+```
+
+TLS protects traffic and authenticates the server when correctly configured.
+Mutual TLS also authenticates the client certificate. Password-based
+authentication can be used over TLS when MQ is configured to validate it.
+CHLAUTH applies channel rules and identity mapping. CONNAUTH controls
+connection authentication. Their interaction depends on configuration.
+OAM checks the effective identity's permissions on MQ objects.
+
+If TCP connects but TLS fails, inspect trust, certificate identity, expiry
+and compatible cipher settings. If authentication fails, inspect the
+configured identity and channel rules without sharing passwords. If
+connection succeeds but MQPUT fails, check the effective identity's
+permissions on the destination queue. Check the actual MQ error and logs
+before drawing conclusions.
+
+## 22. Read-only practice
+
+Use the installed MQ environment and an authorized account on the active
+instance. These commands do not alter definitions.
+
+```bash
+dspmq
+read -r -p 'Queue manager: ' QM
+dspmq -m "$QM" -o nativeha -x
+printf 'DISPLAY QLOCAL(*) CURDEPTH MAXDEPTH\n' | runmqsc "$QM"
+printf 'DISPLAY LISTENER(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY LSSTATUS(*) ALL\n' | runmqsc "$QM"
+printf 'DISPLAY CHANNEL(*) CHLTYPE\n' | runmqsc "$QM"
+```
+
+Compare the number of queues, channels and listeners. They do not need
+to match. Keep output private. Never stop a production QM to practice.
