@@ -131,3 +131,7 @@ See [constrained external Web enrollment](docs/EXTERNAL-PASSWORD-APP-WEB-SECURIT
 ## Site-driven existing QM workflow
 
 Use [Existing QM Web and Monitoring Runbook](docs/EXISTING-QM-WEB-MONITORING-RUNBOOK.md) for the complete site-driven procedure. It preserves supported password or mTLS Application configurations. The workflow requires an existing compatible CMS, CA and healthy Native HA; review the runbook before changes.
+
+## Learning guide
+
+[IBM MQ and Kafka illustrated learning guide](docs/IBM-MQ-KAFKA-LEARNING-GUIDE-EN.md) covers messaging, syncpoint, channels, Native HA, security and production operations.
